@@ -1,0 +1,43 @@
+.DS_Store
+Thumbs.db
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+auth.json
+credentials*
+id_rsa*
+id_ed25519*
+.idea/
+.vscode/
+*.swp
+*.log
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.venv/
+venv/
+node_modules/
+
+# tests stay local; they are not shipped
+tests/
+test/
+
+# agent folders and private process notes
+.claude/
+.codex/
+.cursor/
+.grok/
+Docs/
+
+# local data and archives
+*.sqlite
+*.sqlite3
+*.db
+*.tgz
+*.zip
+*.bak
+secrets*
