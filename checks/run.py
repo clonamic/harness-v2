@@ -330,6 +330,13 @@ class Checks(unittest.TestCase):
             _, differ, errors = filecmp.cmpfiles(dist, fresh, files(fresh), shallow=False)
             self.assertEqual(differ + errors, [], "dist/의 내용이 새로 만든 것과 다르다")
 
+    def test_git_ignores_nothing_in_dist(self):
+        """설치는 저장소의 dist/에서 읽는다. 전역 무시 규칙에 걸린 파일은 만들어져도 커밋되지 않는다."""
+        listed = subprocess.run(["git", "ls-files", "--others", "--ignored", "--exclude-standard", "--", "dist"], cwd=ROOT, capture_output=True, text=True)
+        if listed.returncode:
+            self.skipTest("git 저장소가 아니다")
+        self.assertEqual([line for line in listed.stdout.splitlines() if "__pycache__" not in line], [], "dist/에 git이 무시하는 파일이 있다")
+
     def test_always_on_fits_the_limit(self):
         text = (COMMON / "always-on.md").read_text(encoding="utf-8")
         self.assertLessEqual(len(text), ALWAYS_ON_LIMIT, f"상시 글이 {len(text)}자다")
