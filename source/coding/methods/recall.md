@@ -12,7 +12,7 @@ The context lives in two records. Your own conversation history holds what was d
 1. **Classify, then route.** One specific earlier session to resume is `playbooks/session-pickup.md`, not this. A write-up of the work for people to read is a different task. If the user already gave the full state (paths, branch, the change), use it and skip the mining.
 2. **Lock the scope before you search.** Fix the window ("recent" is a real range: the last seven days unless told), the topic if one was named, and the project: this one, and never another project's history unless asked. Say the scope back. Never turn "all" into "the latest N" quietly.
 3. **Mine the conversation history.** It lives where this environment keeps it. Find that place from what the environment tells you. If you cannot find it for this project, say so and work from the other two sources. Fan out delegates in the 문서·대량 반복 slot, each on a slice. Tell each one to order candidates by real modification time and never by file name, to search for the topic first and read only the matching conversations and only their relevant parts, and to skip this conversation and obvious noise (delegate, eval, and test sessions). Each returns one block per conversation in the same shape: topic, the user's goal, decisions, open threads, struggles and corrections, and artifacts (PRs, tickets, branches), citing the conversation. For one or two conversations, search directly. Raw history stays in the delegates, per `principles/guard-the-context-window.md`.
-4. **Sweep the shared record** whenever the topic names a feature, a file, a subsystem, an area, or a bug. This is the default, and "my work on X" does not exempt it. Use one delegate per source this session can reach, alongside step 3. Ask each: what is the current state, what was tried and did not hold, what are users still reporting. "Nothing found" is a finding. Skip a source you cannot reach and say so. Skip the sweep only for pure activity recall with no named target, such as "이번 주에 뭐 했지".
+4. **Sweep the shared record** whenever the topic names a feature, a file, a subsystem, an area, or a bug. This is the default, and "my work on X" does not exempt it. Query a source yourself when a command or two answers it (`git log`, `gh search`). Give a source its own delegate only when its reading is long, alongside step 3. Ask each: what is the current state, what was tried and did not hold, what are users still reporting. "Nothing found" is a finding. Skip a source you cannot reach and say so. Skip the sweep only for pure activity recall with no named target, such as "이번 주에 뭐 했지".
 5. **Check against live state.** Take the PRs, branches, and tickets that surfaced and check them with `git` and `gh`. When the answer hinges on what a session actually did (what it ran, read, or hit), read that conversation in full.
 6. **Write the brief.**
 
@@ -29,7 +29,7 @@ A neighboring feature or ticket stays out unless it blocks this one. Cite a conv
 
 ```text
 결제 재시도 작업은 절반쯤 왔어. 재시도 로직은 들어갔고 알림 쪽이 남았어.
-재시도 로직은 머지됨(PR 118). 실패 알림은 PR 열림(PR 131, 리뷰 대기). 관리자 화면 표시는 계획만 있음.
+재시도 로직은 머지됐어(PR 118). 실패 알림은 PR이 열려 있고 리뷰를 기다려(PR 131). 관리자 화면 표시는 계획만 있어.
 되풀이된 문제는 둘이야. 중복 결제 신고가 지난주에도 두 건 들어왔고(이슈 402), 타임아웃을 늘린 수정은 한 번 나갔다가 되돌려졌어(PR 109).
 다음은 PR 131의 리뷰 지적 둘을 처리하는 거야.
 ```

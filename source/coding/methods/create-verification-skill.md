@@ -1,6 +1,6 @@
 ---
 name: 검증 스킬 만들기
-when: A project has no scripted way to prove its UI, CLI, or service works, or the user asks for a skill that drives the app. Generate a project skill that launches the real app, drives it like a user, and captures evidence.
+when: The user asks for a scripted way to prove the app works, or for a skill that drives it. Generate a project skill that launches the real app, drives it like a user, and captures evidence.
 ---
 
 # 검증 스킬 만들기

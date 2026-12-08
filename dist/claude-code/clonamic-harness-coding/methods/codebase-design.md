@@ -11,7 +11,7 @@ This is a reference to consult wherever code is designed or restructured, not a 
 
 ## 낱말
 
-Use these terms exactly. Do not substitute "component", "service", "API", or "boundary". Consistent language is the whole point. In Korean text write 모듈, 인터페이스, 구현, 깊이, 이음매, 어댑터, 지렛대, 국소성.
+Use these terms exactly. Do not substitute "component", "service", "API", or "boundary". Consistent language is the whole point. In Korean text write 모듈, 인터페이스, 구현, 깊이, 이음매, 어댑터. Say leverage and locality as plain phrases: "부르는 쪽이 얻는 것", "한곳에 모인다".
 
 - **Module.** Anything with an interface and an implementation, at any scale: a function, a class, a package, a slice that spans tiers. Avoid: unit, component, service.
 - **Interface.** Everything a caller must know to use the module correctly: the type signature, and also invariants, ordering constraints, error modes, required configuration, and performance characteristics. Avoid: API, signature. They name only the type-level surface.

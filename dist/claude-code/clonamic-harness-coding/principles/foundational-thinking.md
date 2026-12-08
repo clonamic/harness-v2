@@ -13,5 +13,5 @@ Get the data shape right before you write logic. With the right structures, the 
 - Scaffold first. Whatever helps every later phase (CI, tests, shared types) goes in first, after dead code is removed. When you commit, keep each commit small and single-purpose.
 
 ```text
-코드를 쓰기 전에 주문 상태의 타입부터 정했어. 화면 셋이 모두 상태별로 묶어서 읽길래, 목록이 아니라 상태를 열쇠로 하는 맵으로 잡았어.
+코드를 쓰기 전에 주문 상태의 타입부터 정했어. 화면 셋이 모두 상태별로 묶어서 읽길래, 목록이 아니라 상태를 키로 하는 맵으로 잡았어.
 ```

@@ -10,9 +10,9 @@ Sort each thread before you act. First check its claim against the code at the P
 |---|---|---|
 | 고친다 | The comment names a plausible fault in correctness, security, privacy, data loss, auth, billing, migration, idempotency, a race, or shipped behavior | Fix it in the lowest PR that owns the code. Reply with the commit and resolve |
 | 닫는다 | The comment matches a pattern below, and the current code proves no change is needed | Reply with that proof in a sentence or two and resolve |
-| 묻는다 | The comment is novel, high-severity, ambiguous, or about security, privacy, or data | Leave the thread open, go on with the rest, and take it to the user. Do not guess |
+| 남긴다 | The comment is novel, high-severity, ambiguous, or about security, privacy, or data | Leave the thread open, go on with the rest, and name it in the report as the user's call. Do not guess |
 
-When in doubt, ask. Skipping a noisy style comment is cheap. Skipping a real data or security bug is not.
+When in doubt, leave it open for the user. Skipping a noisy style comment is cheap. Skipping a real data or security bug is not.
 
 ## 스스로 닫지 않는 것
 
@@ -47,4 +47,4 @@ These are candidates, earned from real dismissals. Each one still has to be prov
 
 ## 새 무늬
 
-A noisy pattern becomes a lesson only when it recurs. Do not write it into this file. Put it in the report in the shape of the table above, with where you saw it, and let the user decide whether to keep it.
+A noisy pattern becomes a lesson only when it recurs. Do not write it into this file. Put it in the report as one sentence (the pattern, when it is safe to close, when it is not, and where you saw it), and let the user decide whether to keep it.

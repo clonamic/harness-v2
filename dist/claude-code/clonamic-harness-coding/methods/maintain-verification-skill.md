@@ -1,6 +1,6 @@
 ---
 name: 검증 스킬 점검
-when: A project's verification skill or its feature map may have drifted from the app, or the user asks to audit it. Check every feature from source and live, and correct only the skill.
+when: The user asks to audit or refresh a project's verification skill or its feature map. Check every feature from source and live, and correct only the skill.
 ---
 
 # 검증 스킬 점검

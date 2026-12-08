@@ -17,7 +17,7 @@ Name the mode before the first poll. Take it from the request. When the request 
 | 리뷰만 | Works the review threads and nothing else. |
 | 머지 준비까지 | Loops until the PR is merge-ready, per `playbooks/autonomous-run.md` with merge-ready as the exit condition. |
 
-A pushed commit and a thread reply reach outside. Do them only when `할 일` names them. When it does not, prepare the fix locally and stop at the 되돌림 gate.
+A pushed commit, a thread reply, a resolved thread, and a rerun check reach outside. In the 리뷰만 and 머지 준비까지 modes, write them into `할 일` before the start confirmation ("고친 것 푸시, 리뷰 답글과 닫기, 실패한 검사 다시 돌리기"), so that one confirmation covers them. Whatever `할 일` does not name stops at the 되돌림 gate, with the fix prepared locally.
 
 ## 읽는 법
 

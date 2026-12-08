@@ -49,13 +49,13 @@ A 30-second flaky loop is barely better than none. A 2-second deterministic one 
 
 If you catch yourself reading code to build a theory before this command exists, stop. Jumping to a hypothesis is the failure this method prevents.
 
-**When you cannot build one,** do not go on to hypotheses. Stop, list what you tried, and ask for one of three things with a 갈림길 카드.
+**When you cannot build one,** do not go on to hypotheses. That is the 방향 gate, because the planned method cannot run. List what you tried and write a 갈림길 카드 that asks for one of three things.
 
 ```text
 이 버그를 여기서는 재현하지 못했어. 로컬 서버, 저장해 둔 요청 재생, 무작위 입력 1000번을 해 봤는데 한 번도 나지 않았어.
-① 문제가 나는 환경에 들어갈 방법을 준다 (추천): 스테이징이면 충분하다.
-② 그때의 기록을 준다: HAR 파일, 로그, 시각이 찍힌 화면 녹화 가운데 하나. 비밀 값은 가린다.
-③ 운영에 임시 로그를 넣게 한다: 원인을 찾으면 바로 뺀다.
+① 문제가 나는 환경에 내가 들어갈 수 있게 해 준다 (추천): 스테이징이면 충분하다.
+② 그때의 기록을 나한테 준다: HAR 파일, 로그, 시각이 찍힌 화면 녹화 가운데 하나. 비밀 값은 가린다.
+③ 내가 운영에 임시 로그를 넣게 해 준다: 원인을 찾으면 바로 뺀다.
 ```
 
 ## 2. 재현하고 줄인다
@@ -79,7 +79,7 @@ Each probe maps to one prediction. Change one variable at a time.
 - Prefer a debugger or a REPL when the environment has one. One breakpoint beats ten logs.
 - Otherwise add targeted logs at the boundaries that tell the hypotheses apart. Never log everything and grep.
 - Tag every debug log with one unique prefix, such as `[DEBUG-a4f2]`. Cleanup is then a single grep.
-- For a performance regression, logs are usually the wrong probe. Take a baseline measurement and bisect, per `playbooks/perf-issue.md`.
+- For a performance regression, logs are usually the wrong probe. Take a baseline measurement per `playbooks/perf-issue.md`, then bisect.
 
 ## 4. 회귀 테스트와 뒷정리
 

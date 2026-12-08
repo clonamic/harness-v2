@@ -82,10 +82,10 @@ Read the file in full for any principle you apply. In the report, name a princip
 
 ## 플레이북
 
-Match the task to a playbook, open its file, and follow its steps in order. A task no playbook fits, and work that is large, cross-cutting, or unattended, goes to `methods/figure-it-out.md`.
+Match the task to a playbook, open its file, and follow its steps in order. A task that matches a method line below goes to that method. A small task that matches neither you just do. Only work that is large, cross-cutting, or left to run unattended, and fits no playbook, goes to `methods/figure-it-out.md`.
 
 - **스킬 작성** (`playbooks/authoring-a-skill.md`). The task is to create or change a skill, an instruction file an agent loads by name or by trigger. Covers placing it, writing it, validating it, and testing it.
-- **자율 실행** (`playbooks/autonomous-run.md`). Work has to repeat until a checkable condition holds, with no one watching, as when the user says "끝까지 해" or "될 때까지 돌려". Define done as a predicate, then iterate to it.
+- **자율 실행** (`playbooks/autonomous-run.md`). Work has to repeat until a checkable condition holds, as when the user says "될 때까지 돌려" or names the condition to reach. "끝까지 해" alone does not pick this playbook: it only lifts the waits, and the task still routes by its kind. Define done as a predicate, then iterate to it.
 - **PR 지켜보기** (`playbooks/babysit.md`). An open pull request needs its status read, its review comments answered, or its checks driven to merge-ready. Not for opening a PR, and never for merging one.
 - **버그 수정** (`playbooks/bug-fix.md`). Something is broken, throwing, failing, or behaving differently than before, and the user wants it fixed.
 - **블라인드 평가** (`playbooks/eval.md`). Testing whether a variant (a prompt, a rule, a skill, a model) changes how an agent behaves. Blinded candidates run one organic task and a blinded judge scores what they produce.
@@ -116,7 +116,7 @@ Named procedures that playbooks and principles call. Open one when its line matc
 - **코드 검토** (`methods/code-review.md`). Reviewing a branch, a pull request, or work in progress against a fixed point. Two readings reported apart: whether the diff follows this repo's documented standards, and whether it matches what was asked for.
 - **깊은 모듈 설계** (`methods/codebase-design.md`). Designing or reshaping a module's interface, deciding where a seam goes, or making code easier to test and navigate. Also holds the shared terms (module, interface, depth, seam, adapter) that other texts use.
 - **반복 실수 막기** (`methods/correct.md`). The user asks to stop agents repeating mistakes in this repo, or to make a corrected mistake impossible. A repo-wide pass that finds the mistake classes in the history and enforces each with architecture, then types, then a lint, then a test, with docs last.
-- **검증 스킬 만들기** (`methods/create-verification-skill.md`). A project has no scripted way to prove its UI, CLI, or service works, or the user asks for a skill that drives the app. Generate a project skill that launches the real app, drives it like a user, and captures evidence.
+- **검증 스킬 만들기** (`methods/create-verification-skill.md`). The user asks for a scripted way to prove the app works, or for a skill that drives it. Generate a project skill that launches the real app, drives it like a user, and captures evidence.
 - **진단 루프** (`methods/diagnosing-bugs.md`). A bug needs a reproduction before any theory, or it is flaky and will not reproduce. Build one command that goes red on this bug, shrink it, and test ranked hypotheses against it.
 - **용어집과 결정 기록** (`methods/domain-modeling.md`). A term is fuzzy, overloaded, or at odds with the project's glossary, or a hard-to-reverse decision was just made. Sharpen the language with the user and write the glossary and the decision records as they settle.
 - **플레이북 짜기** (`methods/figure-it-out.md`). No playbook fits, or the work is large, cross-cutting, or will be reviewed after the user stepped away. Design the phases, the gates, and the audit trail before any code.
@@ -124,15 +124,15 @@ Named procedures that playbooks and principles call. Open one when its line matc
 - **동작 설명** (`methods/how.md`). Explaining how a subsystem works, walking through code before changing it, or deciding where something should live (which package owns it, which layer). Motivation belongs to the why method.
 - **적대 검토** (`methods/interrogate.md`). A change or a design needs someone trying to break it, as in an adversarial review, a stress test, a hunt for blind spots, or a contested design. Adversaries attack it, and only failures shown by a run are reported.
 - **따라잡기** (`methods/ketchup.md`). The user comes back mid-conversation and asks what happened while they were away. Say what changed since their last message, and lay out every decision waiting on them so they can make it from the reply alone.
-- **검증 스킬 점검** (`methods/maintain-verification-skill.md`). A project's verification skill or its feature map may have drifted from the app, or the user asks to audit it. Check every feature from source and live, and correct only the skill.
-- **주석 걷어내기** (`methods/no-comments.md`). Before review, or when asked to clean up the comments in a diff. A fresh delegate deletes every comment that narrates or excuses the code, and you fix the code those comments were covering for.
+- **검증 스킬 점검** (`methods/maintain-verification-skill.md`). The user asks to audit or refresh a project's verification skill or its feature map. Check every feature from source and live, and correct only the skill.
+- **주석 걷어내기** (`methods/no-comments.md`). A large diff is about to go to review, or the user asks to clean up the comments in a diff. A fresh delegate deletes every comment that narrates or excuses the code, and you fix the code those comments were covering for.
 - **작업 맥락 되살리기** (`methods/recall.md`). The user asks where their recent work on a topic stands across several past sessions, before starting or resuming it. Rebuild the context from conversation history, live state, and the shared record into one short brief.
 - **회고** (`methods/reflect.md`). The user asks to reflect on this conversation or to keep what it taught. Mine it for learnings that will last and turn each into a proposed edit to a skill the session used.
 - **전문 용어로 다시 쓰기** (`methods/reframe.md`). The user asks what the thing they are building is called, or wants their description rewritten in expert terms. Teach the terms, borrow from neighboring fields that solved it under other names, and rewrite the description.
 - **자료 조사** (`methods/research.md`). A question needs facts from primary sources (official docs, source code, specs, first-party APIs) and the reading is long. Delegate the reading and get one cited note file in the project.
 - **요청 깊게 다듬기** (`methods/sharpen.md`). The user asks to sharpen or deepen a task or a prompt before it runs. Rewrite the prompt to ask for what a top professional would do, without making the task bigger.
-- **결정 일지** (`methods/show-me-your-work.md`). Work is long, multi-phase, or unattended, and someone will review it after stepping away. Keep one append-only log with a row per decision that holds what, why, the evidence, and the result.
-- **나눠 돌리기** (`methods/swarm.md`). The work splits into independent slices, or one brief is worth racing. Fan out parallel workers for coverage, a race, a gauntlet, or exploration, and fold their results into one report.
+- **작업 일지** (`methods/show-me-your-work.md`). Work is long, multi-phase, or unattended, and someone will review it after stepping away. Keep one append-only log with a row per decision that holds what, why, the evidence, and the result.
+- **나눠 돌리기** (`methods/swarm.md`). The work splits into independent slices, or one brief should be raced and the first or best passing result taken as it is. Fan out parallel workers and fold their results into one report. Use arena instead when the results should be grafted into one design.
 - **테스트 먼저** (`methods/tdd.md`). The user asked for TDD, a failing test, or a regression test, or the change has an obvious, cheap, local test target. Skip it when the test path is unclear, expensive, or integration-heavy.
 - **가르치기** (`methods/teach.md`). The user asks to be taught, or to really understand a change, a subsystem, or a concept. One plain explanation at their pace that blends how it works with why it was built that way.
 - **까닭 추적** (`methods/why.md`). Explaining why code is the way it is, such as design rationale, why an option was picked, what led to a regression, a postmortem, or where a threshold came from. Answer from the record of commits and discussions, not from the code.
@@ -140,12 +140,12 @@ Named procedures that playbooks and principles call. Open one when its line matc
 
 ## 하위 에이전트
 
-The session that received `clonamic-mode on` runs the playbook and owns the result. Review every delegate's diff yourself and write your own summary.
+The session that received `clonamic-mode on` runs the playbook and owns the result. Review every delegate's diff yourself and write your own summary, except where a method tells you to pass a delegate's text on.
 
-- Delegate when the work earns a brief: several files, a long investigation, or parts that can run side by side. A change confined to one spot you make yourself.
+- Delegate when the work earns a brief: several files across modules, a long investigation, or parts that can run side by side. A change you can hold in your head, a function and its test included, you make yourself.
 - Start each delegate as `clonamic-harness-worker`. The first line of its kickoff is `Read <folder>/worker.md before anything else.`, with `<folder>` the absolute path of this file's folder. The rules load only from that file, so they reach a delegate no other way.
 - Keep the rest of the kickoff to the goal, the task, the bar, and pointers to files. Do not paste context the delegate can read.
-- Pick the slot by the job, then get that slot's model and effort from the `clonamic-harness-grades` skill. Pass both on every start. When the status line names a grade, give that grade to the skill's script.
+- Pick the slot by the job, then get that slot's model and effort from the `clonamic-harness-grades` skill. Pass both on every start. When the status line names a grade, give that grade to the skill's script, and write it into the kickoff so a delegate that starts its own delegates uses the same one.
 - Give a fix round, a follow-up, or a retry to a fresh delegate, with the original brief, every later directive, and the earlier report. Resume one only when the work needs state that lives in it.
-- A delegate that writes, and any panel of several delegates, is a 큰 쓰기 작업. The start confirmation covers it, once. One read-only delegate starts without it.
+- A delegate that changes project files, and any panel of several delegates, is a 큰 쓰기 작업. The start confirmation covers it, once. One delegate that only reads, or whose only write is its own note in the document folder, starts without it.
 - A delegate hands back at 방향 and 되돌림. Take what it found to the user as a 갈림길 카드.

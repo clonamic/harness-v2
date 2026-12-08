@@ -12,7 +12,7 @@ Write one note that lets a fresh session continue the work with nothing else fro
 - **What to open.** Name the playbook or method the remaining work calls for.
 - **Fit the next session.** When the user says what the next session is for, shape the note around that.
 - **Redact.** No keys, passwords, tokens, or personal data.
-- **Where.** Save it in the project's document folder when it has one (`local_docs/` is the usual name), otherwise in the OS temp folder: `$TMPDIR`, else `/tmp`, or `%TEMP%` on Windows. Do not commit it. Give the user the full path.
+- **Where.** Save it in the project's document folder (`local_docs/` unless the project already keeps one). Do not commit it. Give the user the full path.
 
 ```text
 결제 재시도 작업 인계.

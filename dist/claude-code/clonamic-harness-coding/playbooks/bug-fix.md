@@ -5,7 +5,7 @@ when: Something is broken, throwing, failing, or behaving differently than befor
 
 # 버그 수정
 
-You own this task: plan, review, verify. Do a small fix yourself. Delegate a long investigation or a fix that spans files, and stay in the lead.
+You own this task: plan, review, verify. Do a small fix yourself, its test included. Delegate a long investigation or a fix that spans modules, and stay in the lead.
 
 Be scientific. Every line you ship traces to something you saw the program do. A change that "might help" is a hypothesis, not a fix, and it does not ship. When evidence refutes a hypothesis, revert what it motivated. Ship the smallest change the evidence justifies.
 
@@ -22,6 +22,6 @@ Say what was broken, the root cause, the fix, and how you checked it. The reprod
 
 ```text
 로그인하면 가끔 빈 화면이 뜨던 문제를 고쳤어. 확인하지 못한 건 없어.
-원인은 세션을 저장하기 전에 화면을 그리는 순서였어. 저장이 끝난 뒤에 그리도록 바꿨고, 같은 순서를 쓰던 설정 화면도 함께 고쳤어.
+원인은 세션을 저장하기 전에 화면을 그리는 순서였어. 저장이 끝난 뒤에 그리도록 바꿨어. 설정 화면도 같은 순서를 쓰는데, 요청에 없어서 손대지 않았어.
 재현 명령이 고치기 전에는 20번 가운데 7번 실패했고, 지금은 200번 모두 통과해.
 ```

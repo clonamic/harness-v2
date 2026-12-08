@@ -1,6 +1,6 @@
 ---
 name: 자율 실행
-when: Work has to repeat until a checkable condition holds, with no one watching, as when the user says "끝까지 해" or "될 때까지 돌려". Define done as a predicate, then iterate to it.
+when: Work has to repeat until a checkable condition holds, as when the user says "될 때까지 돌려" or names the condition to reach. "끝까지 해" alone does not pick this playbook: it only lifts the waits, and the task still routes by its kind. Define done as a predicate, then iterate to it.
 ---
 
 # 자율 실행

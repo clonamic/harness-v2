@@ -7,9 +7,9 @@ when: Migrating or rewriting UI that must look exactly the same afterward. A scr
 
 You own pixel-exact equivalence. The baseline is the spec, and you do not touch it. Equivalence is proven by image diff, not by eye.
 
-1. **Establish the baseline before any migration.** Build a visual regression harness that screenshots the current component across its states, plus the target when you are matching two implementations. This blocks everything after it: no baseline, no parity claim. If this session has no way to take screenshots, say so before you migrate anything.
+1. **Establish the baseline before any migration.** Build a visual regression harness that screenshots the current component across its states, plus the target when you are matching two implementations. This blocks everything after it: no baseline, no parity claim. If this session has no way to take screenshots, say so before you migrate anything. A screenshot tool that would be a new dependency is the 방향 gate.
 2. **Hold the anti-shortcut rules.** No changes to the harness, no tampering with the baseline, no restructuring a component to make a diff pass. A baseline that looks wrong is the 방향 gate. Stop with a 갈림길 카드. Do not edit it.
-3. **Migrate one component at a time.** Shared primitives go first, as a blocking phase. After that, run several components in parallel worktrees with one owner each (`principles/separate-before-serializing-shared-state.md`), as delegates in the 작업 slot.
+3. **Migrate one component at a time.** Shared primitives go first, as a blocking phase. After that, run several components in parallel worktrees with one owner each (`principles/separate-before-serializing-shared-state.md`), as delegates in the 작업 slot. One or two components you migrate yourself.
 4. **Diff each component against its baseline** on the surface the baseline was taken on. A nonzero diff is a fail. Investigate the pixel delta, fix, and diff again until it is zero.
 5. **Hand off.** Open a pull request only when `할 일` names one, per `playbooks/opening-a-pr.md`, per component or per safe batch.
 

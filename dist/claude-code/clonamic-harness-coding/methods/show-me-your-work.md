@@ -1,9 +1,9 @@
 ---
-name: 결정 일지
+name: 작업 일지
 when: Work is long, multi-phase, or unattended, and someone will review it after stepping away. Keep one append-only log with a row per decision that holds what, why, the evidence, and the result.
 ---
 
-# 결정 일지
+# 작업 일지
 
 Keep one log. It is a TSV file with one row per decision. Every cell stays on one line, and evidence is a pointer, not prose. Other playbooks and methods send their audit trail here and do not restate the columns.
 
@@ -46,7 +46,7 @@ A run is one conversation, including its later turns and any summary of it. A pi
 
 ## 두는 곳
 
-The log is a working file. Keep it as `decisions.tsv` in the project's document folder (`local_docs/` is the usual name), or at the root of the work folder when there is none. Use `.audit/<task>.tsv` when several efforts run at once. Do not edit `.gitignore` for it. Commit it only when `할 일` includes commits and the work is ambitious enough that a reviewer needs the trail to trust the result.
+The log is a working file. Keep it as `decisions.tsv` in the project's document folder (`local_docs/` unless the project already keeps one). Use `decisions-<task>.tsv` in the same folder when several efforts run at once. Do not edit `.gitignore` for it. Commit it only when `할 일` includes commits and the work is ambitious enough that a reviewer needs the trail to trust the result.
 
 Prefer evidence that a committed script produced over a one-off made by hand, per `principles/encode-lessons-in-structure.md`.
 
@@ -60,7 +60,7 @@ Prefer evidence that a committed script produced over a one-off made by hand, pe
 
 Correct the log, not the story. Never edit or remove a row, even an invented one: add a row that supersedes it, with what happened and a pointer that resolves. Leave other runs' rows alone unless this run's own work shows one is wrong.
 
-**Have another model read the trail.** Start a fresh delegate in the 설계 slot to read the log and the run's record. When that slot runs the model that did the work, use a neighboring slot whose model differs. Reading your own trail does not count. The reviewer does not redo the work. It flags what the user should look at:
+**Have another model read the trail.** Start a fresh delegate in the 설계 slot to read the log and the run's record. When that slot runs the model that did the work, use a neighboring slot whose model differs. If none differs, or you cannot tell, keep 설계 and say that the reader shares the model that did the work. Reading your own trail does not count. The reviewer does not redo the work. It flags what the user should look at:
 
 - decisions with weak or missing evidence;
 - checks skipped, or claimed without proof in the record;

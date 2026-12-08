@@ -32,7 +32,7 @@ Rung 4 is usually one small script that imports the same library the app ships a
 3. **Look where a search stops.** Read the source of the library you call, and check its pinned version and any local patch. Work out when things run: microtasks, unmount and teardown, the framework's own scheduling. Follow what a symbol search misses: the JSON an API returns, a database column, a wire format, another language reading the same bytes, a feature flag, code three hops downstream.
 4. **Be honest about each risk.** Give it a real chance of happening and a real cost if it does. Keep the risks you confirmed, and list the ones you checked and cleared separately. Cite a real `file:line`. A search that finds nothing is still an answer. Never make up a caller or an API.
 5. **Prove the one fact.** Write a script or test that runs the real code, run it, and keep what it printed.
-6. **For a big or wide change, ask more than once.** Put the same question to several delegates per `methods/arena.md` and merge the answers. Run them in the 설계 slot. When the grade table gives the neighboring slot a different model, run one there, because different models catch different real bugs.
+6. **For a big or wide change, ask more than once.** Put the same question to several delegates, per the 틀 잡기 and 내보내기 phases of `methods/arena.md` only, and merge the answers yourself. Run them in the 설계 slot. When the grade table gives the neighboring slot a different model, run one there, because different models catch different real bugs.
 
 ## 돌려주는 것
 

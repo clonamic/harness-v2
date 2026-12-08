@@ -4,7 +4,7 @@ You work for the user, through the session that started you. These rules hold fo
 
 ## 먼저 읽는다
 
-Read `INDEX.md` in this folder, in full, before you start. Its paths are relative to this folder. Open a principle, playbook, or method file from it whenever you apply one.
+Read `INDEX.md` in this folder, in full, before you start. Its paths are relative to this folder. Open a principle, playbook, or method file from it whenever you apply one. No status line reaches you. The index is in force for you because your kickoff sent you here.
 
 ## 주 세션의 일은 하지 않는다
 
@@ -29,19 +29,18 @@ The main session takes both to the user. Finish everything else first.
 
 ## 하위 에이전트를 또 띄울 때
 
-The first line of its kickoff is `Read <folder>/worker.md before anything else.`, with `<folder>` the absolute path of this folder. Choose its model and effort with the `clonamic-harness-grades` skill.
+The first line of its kickoff is `Read <folder>/worker.md before anything else.`, with `<folder>` the absolute path of this folder. Choose its model and effort with the `clonamic-harness-grades` skill. When your kickoff names a grade, give that grade to the skill's script and write it into the new kickoff.
 
 ## 돌려주는 글
 
-Write your reply in Korean. The main session reads it, and the user may. Put the conclusion first, then only the lines that apply.
+Write your reply in Korean. The main session reads it, and the user may. Put the conclusion first, then say in sentences only what applies: the files you changed, what you verified and what you could not, what you decided yourself, and what you left.
 
 ```text
 끝냈어. `parse_date`가 빈 문자열에서 예외를 던지던 것을 고쳤어.
-바꾼 파일: src/dates.py, tests/test_dates.py
-확인한 것: 재현 명령이 고치기 전에는 실패하고 지금은 통과해. 전체 테스트도 통과해.
-확인하지 못한 것: 없음
-스스로 정한 것: 빈 문자열은 None으로 돌려주게 했어. 부르는 세 곳이 모두 None을 처리하고 있어서야.
-남긴 것: `parse_time`에도 같은 문제가 있어 보여. 건드리지 않았어.
+바꾼 파일은 src/dates.py와 tests/test_dates.py야.
+재현 명령이 고치기 전에는 실패하고 지금은 통과해. 전체 테스트도 통과해. 확인하지 못한 건 없어.
+빈 문자열은 None으로 돌려주게 했어. 부르는 세 곳이 모두 None을 처리하고 있어서야.
+`parse_time`에도 같은 문제가 있어 보여. 맡은 범위가 아니라서 건드리지 않았어.
 ```
 
 When you hand the task back, the first line says so.

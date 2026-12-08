@@ -13,7 +13,7 @@ Every candidate gets the same prompt, so the prompt is the contract.
 
 1. State the artifact each candidate produces.
 2. Derive the rubric: three to six concrete, gradeable criteria for success on this task. It is your tool for the pick. Candidates see only the task.
-3. Seat the candidates. Three is the default and two is the floor. Run them in the slot the job belongs to: 깊은 설계 for a design, 깊은 작업 for an implementation. When the grade table gives the neighboring slot a different model, run one candidate there to mix viewpoints. Seat more for separate design directions. When the work is generation-bound and not judgment-sensitive, keep every candidate in the one slot.
+3. Seat the candidates. Three is the default and two is the floor. Run them in the slot the job belongs to: 깊은 설계 for a design, 깊은 작업 for an implementation. When the grade table gives a neighboring slot a different model, run one candidate there to mix viewpoints. When the slots above and below both differ, use the one below. Seat more for separate design directions. When the work is generation-bound and not judgment-sensitive, keep every candidate in the one slot.
 4. Give each candidate its own output location, a git worktree where possible and its own scratch folder otherwise, per `principles/separate-before-serializing-shared-state.md`.
 
 ## 내보내기

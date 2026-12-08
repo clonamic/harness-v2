@@ -19,7 +19,7 @@ The intent is the user's goal. Read it from the `이해` and `할 일` lines of 
 
 A change confined to one spot does not earn a panel. Attack it yourself under the brief below, with the same proof rule.
 
-For anything wider, seat three adversaries as delegates and start them together, per `methods/arena.md`. Each works in its own worktree, with the scope's uncommitted changes copied in. A code change runs in the 설계 slot, and a design in the 깊은 설계 slot. Run that slot several times. When the grade table gives the neighboring slot a different model, run one adversary there to mix viewpoints.
+For anything wider, seat three adversaries as delegates and start them together, per the 틀 잡기 and 내보내기 phases of `methods/arena.md` only. Each works in its own worktree, with the scope's uncommitted changes copied in. A code change runs in the 설계 slot, and a design in the 깊은 설계 slot. Run that slot several times. When the grade table gives the neighboring slot a different model, run one adversary there to mix viewpoints.
 
 Give each adversary the scope, the intent, and this brief:
 

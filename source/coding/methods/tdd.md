@@ -42,7 +42,7 @@ When the shape of the interface is itself in question (how deep the module is, w
 5. Make the smallest production change that passes it while nearby contracts hold. Do not anticipate future tests or add speculative features.
 6. Run it again and confirm it passes.
 
-One slice per cycle: one seam, one test, one minimal implementation. Refactoring is not part of the loop. It belongs to the review that follows, per `methods/code-review.md`.
+One slice per cycle: one seam, one test, one minimal implementation. Refactoring is not part of the loop. Leave it, and name in the report what you would reshape.
 
 ## 지킬 것
 

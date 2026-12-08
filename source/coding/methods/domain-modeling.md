@@ -12,14 +12,12 @@ Build and sharpen the project's domain model while you design: challenge terms, 
 The glossary and the decision records live in the project's document folder.
 
 - A project that already has a glossary, decision records, or a `local_docs/` folder has its document folder. Use it without asking. Continue existing records in place and in their own form, whatever they are named.
-- Otherwise ask once. The default is `local_docs/`. When no one can answer, use the default and say so.
+- Otherwise use `local_docs/`. Create it when the first file is written and say so in the report. Do not stop to ask. Inside a grill round the folder question rides along with the round.
 - Create files lazily, only when there is something to write: `용어집.md` at the first resolved term, `결정-기록.md` at the first decision.
 - Never edit `.gitignore` for this folder.
 
 ```text
-용어집과 결정 기록을 둘 문서 폴더가 아직 없어. 어디에 둘까?
-① `local_docs/` (추천): 프로젝트 안에 새로 만든다. `.gitignore`는 건드리지 않는다.
-② 다른 폴더: 경로를 알려 줘.
+용어집은 `local_docs/용어집.md`에 새로 만들었어. 문서 폴더가 없어서 `local_docs/`를 만들었고 `.gitignore`는 건드리지 않았어. 다른 폴더가 좋으면 말해 줘.
 ```
 
 ## 대화하는 동안
@@ -30,7 +28,7 @@ The glossary and the decision records live in the project's document folder.
 - **Cross-reference with code.** When the user states how something works, check whether the code agrees. Surface any contradiction.
 
 ```text
-용어집에는 "취소"가 주문 전체를 없애는 것으로 적혀 있는데, 지금은 품목 하나만 빼는 뜻으로 쓴 것 같아. 어느 쪽이야?
+용어집에는 "취소"가 주문 전체를 없애는 것으로 적혀 있는데, 지금은 품목 하나만 빼는 뜻으로 쓴 것 같아. 어느 쪽이야? 코드는 품목 단위로 다루고 있어서 나는 품목 하나만 빼는 뜻으로 읽었어.
 "계정"이 고객을 말하는 거야, 로그인하는 사용자를 말하는 거야? 둘은 다른 거야.
 부분 취소가 된다고 했는데 코드는 주문을 통째로 취소해. 어느 쪽이 맞아?
 ```

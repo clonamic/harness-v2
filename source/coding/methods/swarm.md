@@ -1,6 +1,6 @@
 ---
 name: 나눠 돌리기
-when: The work splits into independent slices, or one brief is worth racing. Fan out parallel workers for coverage, a race, a gauntlet, or exploration, and fold their results into one report.
+when: The work splits into independent slices, or one brief should be raced and the first or best passing result taken as it is. Fan out parallel workers and fold their results into one report. Use arena instead when the results should be grafted into one design.
 ---
 
 # 나눠 돌리기
@@ -18,7 +18,7 @@ Add the four phases below to the todo list before you start anyone.
 
 Start all workers at once. When a worker must start from a branch other than the default, name that branch in its brief.
 
-Every brief stands alone: the goal, the scope, the exact slice or race arm, how to verify, and what to report. A report opens with one verdict, 통과, 문제, or 막힘, followed by its evidence. A worker that can prove a defect reports 문제 and lists every issue it can prove, not only the first.
+Every brief stands alone: the goal, the scope, the exact slice or race arm, how to verify, and what to report. A report opens with one verdict, 통과, 문제, or 막힘, followed by its evidence. A worker that can prove a defect reports 문제 and lists every issue it can prove, not only the first. A worker that hands back at a gate reports 막힘 and says which gate.
 
 If a worker drops out, go on with the rest and note it.
 

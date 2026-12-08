@@ -5,7 +5,7 @@ when: Building new behavior whose goal and approach are already settled: a new c
 
 # 기능 추가
 
-You own the design: plan, review, verify. Make a change confined to one spot yourself. Delegate the code when it spans files, and stay in the lead.
+You own the design: plan, review, verify. Make a change you can hold in your head yourself, a function and its test included. Delegate the code when it earns a brief: several files across modules, or parts that can run side by side. Stay in the lead.
 
 1. **Trace the affected subsystem** before you design anything.
 2. **Settle the shape.** If the change crosses a function boundary, sketch it per `methods/architect.md`. Name the data shape and the structure that organizes it before any logic exists, per `principles/model-the-domain.md`: a state machine over scattered booleans, a table over branching, a typed model over a repeated shape assumption. If the shape needs a structure change or a dependency that `할 일` does not name, stop at the 방향 gate.
@@ -13,7 +13,7 @@ You own the design: plan, review, verify. Make a change confined to one spot you
    - 먼저 끝내야 하는 단계. Gates run before any fan-out.
    - 독립된 작업 줄기. Disjoint files, services, or layers run side by side. Shared writes run in sequence.
    - 함께 쓰는 상태. Split the target first, per `principles/separate-before-serializing-shared-state.md`. Serialize only for a real invariant.
-   - 가장 작은 안전한 분해. If one worker is best, say why.
+   - 더 나누면 위험해지는 가장 작은 단위. If one worker is best, say why.
 4. **Build.** Go test-first per `methods/tdd.md` when the behavior has a cheap local test. Delegate in the 작업 slot, or 깊은 작업 when the logic is hard, with a specific scope: the file paths, the shape from step 2, and the success criteria. When the delegated work admits several valid shapes and the pick is costly to change later (an interface other code will build on, an abstraction layer, a data model, the error contract of a boundary), delegate through `methods/arena.md` instead. There it is not optional, and `principles/laziness-protocol.md` does not excuse it: the gain is a pick the author did not make, not fewer lines. A shape confined to one module and cheap to redo does not need it. Keep edits surgical. For a file derived from an upstream source, reread the source before you change it. An improvement to a shared primitive goes to every consumer, and each one gets verified.
 5. **Verify on the matching surface.** Run the feature where the user will meet it. "Inconclusive" and a check on a different surface are not a pass. Say so when that is all you have. See `principles/prove-it-works.md`.
 6. **Challenge a contested design.** If the design is still disputed, run `methods/interrogate.md` before you call it done.

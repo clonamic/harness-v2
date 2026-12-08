@@ -26,7 +26,7 @@ Decompose into atomic units that can each land alone. Sequence the riskiest unkn
 - Build the verification harness before the work, with the baseline captured from the state before the change, so every check reads as old value against new value.
 - For a one-way-door design decision, sketch per `methods/architect.md`, which sends a large or contested one to `methods/arena.md`. Skip it for mechanical work whose shape is already concrete. A second arena over a settled design is over-engineering, per `principles/laziness-protocol.md`.
 - Decide what fans out. Parallelize only across seams, and give each worker its own worktree or branch, per `principles/separate-before-serializing-shared-state.md`. Do not over-fan.
-- Write the phase list down. That list is what the user reviews.
+- Write the phase list into the todo list and the log. The user audits it afterwards, so do not wait on it.
 
 Then execute. Add the designed steps to the todo list as concrete items, run each under the loop below, and log a row as each step lands instead of saving the trail for the end.
 
@@ -35,12 +35,12 @@ Then execute. Add the designed steps to the todo list as concrete items, run eac
 Each unit is an experiment. State the hypothesis, make the smallest change, measure against the predicate on the real artifact, keep it if it advanced, and revert it if it did not. Verify each unit before you start the next, per `principles/sequence-verifiable-units.md`.
 
 - Verify by inspecting the artifact, never a self-report. When something passes too easily, suspect the way you observed before you suspect the system.
-- Pair delegated work with a judge. If a worker games the gate, reset and harden the contract. If the gate itself is wrong, fix the gate in its own change. Do not route around it.
-- A verdict is 확인됨, 확인 안 됨, or 결론 못 냄. 결론 못 냄 is not a pass. Do not hide a negative.
+- Check each delegate's work against the gate yourself. Add one read-only judge only when the diff is too large for you to read. If a worker games the gate, reset and harden the contract. If the gate itself is wrong, fix the gate in its own change. Do not route around it.
+- A verdict is 맞음, 틀림, or 결론 못 냄. 결론 못 냄 is not a pass. Do not hide a negative.
 
 ## 기록
 
-Keep the decision log per `methods/show-me-your-work.md`. The log plus the diff is what lets the user come back and trust the work. Commit it when `할 일` includes commits, so a reviewer reads it beside the diff.
+Keep the decision log per `methods/show-me-your-work.md`. The log plus the diff is what lets the user come back and trust the work. Whether to commit it follows that method.
 
 ## 검증과 인계
 
@@ -53,5 +53,5 @@ Say which phases you designed, the rigor level and why, where the decision log i
 ```text
 설정 파일을 YAML에서 TOML로 옮기는 일을 다섯 단계로 짜서 끝냈어. 확인하지 못한 건 윈도우에서의 경로 처리 하나야. 이 환경에 윈도우가 없어서야.
 되돌리기 어려운 건 저장된 설정을 바꾸는 3단계뿐이라 거기에만 변환 전후 비교를 걸었어. 설정 파일 214개가 모두 변환 전과 같은 값으로 읽혀.
-단계마다 무엇을 왜 정했는지는 결정 일지 `local_docs/decisions.tsv`에 한 줄씩 적어 뒀어.
+단계마다 무엇을 왜 정했는지는 작업 일지 `local_docs/decisions.tsv`에 한 줄씩 적어 뒀어.
 ```
