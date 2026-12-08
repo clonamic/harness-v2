@@ -1,0 +1,10 @@
+{
+  "host": "claude-code",
+  "context_shape": "hookSpecificOutput.additionalContext",
+  "events": {
+    "session-start": "SessionStart",
+    "prompt-submit": "UserPromptSubmit",
+    "stop": "Stop",
+    "question-card": "PreToolUse"
+  }
+}

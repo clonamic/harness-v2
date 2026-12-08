@@ -22,6 +22,9 @@ __pycache__/
 venv/
 node_modules/
 
+# built packages are committed; installs read from here (a global ignore may list dist/)
+!dist/
+
 # tests stay local; they are not shipped
 tests/
 test/

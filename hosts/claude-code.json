@@ -1,0 +1,37 @@
+{
+  "host": "claude-code",
+  "checked": "Claude Code 2.1.336, 2026-12-08",
+  "manifest": {
+    "path": ".claude-plugin/plugin.json",
+    "fields": ["name", "version", "description", "author"]
+  },
+  "tools": {
+    "subagent": "Agent",
+    "question-card": "AskUserQuestion",
+    "todo-list": ["TaskCreate", "TaskUpdate", "TaskList", "TaskGet"]
+  },
+  "models": {
+    "model-max": "fable",
+    "model-high": "opus",
+    "model-std": "sonnet",
+    "model-lite": "haiku"
+  },
+  "effort": ["low", "medium", "high", "xhigh", "max"],
+  "skill": {
+    "user-only": {
+      "frontmatter": {"disable-model-invocation": true}
+    }
+  },
+  "hooks": {
+    "config": "hooks/hooks.json",
+    "command": "python3 -I \"${CLAUDE_PLUGIN_ROOT}/hooks/hook.py\" {mode}",
+    "context_shape": "hookSpecificOutput.additionalContext",
+    "block": "exit-2-stderr",
+    "events": {
+      "session-start": {"event": "SessionStart"},
+      "prompt-submit": {"event": "UserPromptSubmit"},
+      "stop": {"event": "Stop"},
+      "question-card": {"event": "PreToolUse", "tool": "question-card"}
+    }
+  }
+}
