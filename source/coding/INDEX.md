@@ -8,7 +8,7 @@ Each entry below is one line: a name, a file, and when to open it. The line is o
 
 The common rules stay in force: 의도 줄, 시작 확인, the three gates (해석, 방향, 되돌림), 항목 대조, and the plain Korean report. This index adds how to do coding work well inside them. Where the two seem to disagree, the common rules win.
 
-- 의도 줄 comes first. A playbook starts after the start confirmation, when one is needed.
+- 의도 줄 comes first, after the reading it needs. A playbook's writing steps start after the start confirmation, when one is needed.
 - Put `할 일` into the todo list as written. Add a playbook's steps under the item they serve.
 - The closing report follows the `clonamic-harness-report` skill. A playbook's `보고` block names what that kind of work must say. It adds no headings and no labels.
 
@@ -64,5 +64,5 @@ The session that received `clonamic-mode on` runs the playbook and owns the resu
 - Keep the rest of the kickoff to the goal, the task, the bar, and pointers to files. Do not paste context the delegate can read.
 - Pick the slot by the job, then get that slot's model and effort from the `clonamic-harness-grades` skill. Pass both on every start. When the status line names a grade, give that grade to the skill's script.
 - Give a fix round, a follow-up, or a retry to a fresh delegate, with the original brief, every later directive, and the earlier report. Resume one only when the work needs state that lives in it.
-- Starting delegates is a 큰 쓰기 작업. The start confirmation covers it, once.
+- A delegate that writes, and any panel of several delegates, is a 큰 쓰기 작업. The start confirmation covers it, once. One read-only delegate starts without it.
 - A delegate hands back at 방향 and 되돌림. Take what it found to the user as a 갈림길 카드.

@@ -56,7 +56,7 @@ Claude Code, Codex, Grok Build(옛 Cursor), Antigravity(agy)다. 환경마다 �
 
 - [x] 설계
 - [x] 1단계: common의 최소 묶음과 Claude Code 꾸러미
-- [ ] 2단계: coding (색인, pstack 원칙과 플레이북 옮기기, 등급 적용). 뼈대와 등급 적용은 끝났고 본문을 옮기는 중이다
+- [x] 2단계: coding (색인, pstack 원칙과 플레이북 옮기기, 등급 적용)
 - [ ] 3단계: 설정 파일, 채팅으로 고치기, 설정 화면
 - [ ] 4단계: 다른 세 환경의 꾸러미와 동작 확인
 - [ ] 5단계: 시험 사례
@@ -80,6 +80,7 @@ claude -p --setting-sources project,local --plugin-dir dist/claude-code/clonamic
 | [결정 기록](docs/결정-기록.md) | 결정마다 이유와 버린 대안, 생각이 바뀐 곳 |
 | [설계](docs/설계.md) | 구조, 규약, 등급, 단계, 설정, 꾸러미 |
 | [환경 대응](docs/환경-대응.md) | 환경별 차이와 실제 세션으로 확인한 결과 |
+| [글 쓰기 규칙](docs/글-쓰기-규칙.md) | coding의 글을 쓰는 규칙과, 어느 글이 어디서 왔는지 |
 
 ## 참고한 것
 

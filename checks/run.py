@@ -45,8 +45,6 @@ OUTSIDE_NAMES = ("pstack", "poteto", "mattpocock", "cursor", "cursor-team-kit", 
 USER_COMMANDS = ("clonamic-mode", "clonamic-mode-setting")  # 접두어가 없어도 되는 스킬
 SECTIONS = ("principles", "playbooks", "methods")  # 색인에 올리는 폴더
 POINTER = re.compile(r"`((?:%s)/[\w./-]+)`" % "|".join(SECTIONS))
-# 글을 옮기는 동안만 쓴다. 이 문서의 표에 있는 경로는 아직 파일이 없어도 가리킬 수 있다. 문서를 지우면 모두 있어야 한다.
-PLAN = ROOT / "docs" / "옮기기-안내.md"
 
 
 def load(path):
@@ -303,7 +301,6 @@ class Checks(unittest.TestCase):
                     self.assertFalse(any(f"{key}:" in text for key in marks), f"{path}: 환경의 표시는 원본에 쓰지 않는다")
 
     def test_index_lists_every_text_and_every_pointer_resolves(self):
-        planned = set(POINTER.findall(PLAN.read_text(encoding="utf-8"))) if PLAN.exists() else set()
         for host in HOSTS:
             plugin = package(host, CODING)
             index = (plugin / "INDEX.md").read_text(encoding="utf-8")
@@ -328,7 +325,7 @@ class Checks(unittest.TestCase):
                         owner = plugin / section / (path.relative_to(plugin / section).parts[0] + ".md")
                         self.assertTrue(owner.is_file(), f"{name}: 딸린 파일은 {section}/<글 이름>/ 아래에 둔다")
                         self.assertIn(name, pointed, f"{name}: 어느 글도 가리키지 않는다")
-            missing = sorted(f"{by}: {p}" for p, by in pointed.items() if not (plugin / p).is_file() and p not in planned)
+            missing = sorted(f"{by}: {p}" for p, by in pointed.items() if not (plugin / p).is_file())
             self.assertEqual(missing, [], "가리키는 파일이 없다")
 
 

@@ -33,8 +33,9 @@ Show these lines first, once per task, for any request that is not simple. Skip 
 |---|---|
 | Writes that are tedious to undo, or costly in tokens, if the reading is wrong | Reading, research, questions and answers |
 | Edits across several files | A small fix in about one file |
-| Starting subagents | A follow-up to work already confirmed |
-| Touching anything outside the project | The user said "바로 해" or "끝까지 해" |
+| Starting a subagent that writes, or several subagents at once | One read-only subagent |
+| Touching anything outside the project | A follow-up to work already confirmed |
+| | The user said "바로 해" or "끝까지 해" |
 
 This holds even when the environment's own guidance says the size of a task is no reason to check in first. The user chose one wait over a wrong run.
 
