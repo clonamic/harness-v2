@@ -57,7 +57,7 @@ Claude Code, Codex, Grok Build(옛 Cursor), Antigravity(agy)다. 환경마다 �
 - [x] 설계
 - [x] 1단계: common의 최소 묶음과 Claude Code 꾸러미
 - [x] 2단계: coding (색인, pstack 원칙과 플레이북 옮기기, 등급 적용)
-- [ ] 3단계: 설정 파일, 채팅으로 고치기, 설정 화면
+- [x] 3단계: 설정 파일, 채팅으로 고치기, 설정 화면
 - [ ] 4단계: 다른 세 환경의 꾸러미와 동작 확인
 - [ ] 5단계: 시험 사례
 - [ ] 6단계: v1에서 v2로 전환

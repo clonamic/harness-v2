@@ -1,5 +1,8 @@
 {
   "default": "harness-std",
+  "custom": "harness-custom",
+  "models": ["model-max", "model-high", "model-std", "model-lite"],
+  "efforts": ["최고", "높음", "보통", "낮음"],
   "slots": [
     {"name": "깊은 설계", "role": "구조 설계, 설계 검토 패널, 방향 판단", "effort": "최고"},
     {"name": "설계", "role": "계획과 분해, 코드 검토, 판단이 필요한 글", "effort": "높음"},

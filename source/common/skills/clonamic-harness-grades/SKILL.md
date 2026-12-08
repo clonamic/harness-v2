@@ -1,6 +1,6 @@
 ---
 name: clonamic-harness-grades
-description: Resolve the current grade into a model and a reasoning effort for each of the five work slots, and choose both when starting a subagent. Use before starting any subagent, when the user asks which model does which job, and when a bot needs the mapping text for its own notes. 호출 낱말 - 지금 매핑, 등급, 자리, 모델 배정, 추론 강도, 하위 에이전트 모델.
+description: Resolve the current grade into a model and a reasoning effort for each of the five work slots, and choose both when starting a subagent. Use before starting any subagent, when the user asks which model does which job, when a bot needs the mapping text for its own notes, and when the user asks to change the grade or a model. 호출 낱말 - 지금 매핑, 등급, 자리, 모델 배정, 추론 강도, 하위 에이전트 모델, 등급 바꾸기.
 ---
 
 # 등급과 모델
@@ -9,7 +9,7 @@ A grade assigns a model to each of five slots. Model names here are common names
 
 ## 1. 지금 매핑
 
-Run the script in this skill's folder. It only reads.
+Run the script in this skill's folder. It only reads. The commands in this skill are written relative to that folder. Call each script by its absolute path, without `cd`.
 
 ```text
 python3 -I scripts/mapping.py
@@ -24,6 +24,7 @@ python3 -I scripts/mapping.py --grade harness-high
 
 - Run it once per session, and again when the grade in the status line changes.
 - When the user asks for the mapping, show the output as it is. Do not reword the table.
+- Lines under `무시한 설정` name values in the settings file that could not be used. The default stands in for each. Show them to the user too.
 
 ```text
 등급: harness-std (기본값. 설정 파일이 없다)
@@ -42,7 +43,7 @@ python3 -I scripts/mapping.py --grade harness-high
 
 1. Pick the slot by the job, using the `맡는 일` column.
 2. Pass that slot's model and effort on the call that starts the subagent. Pass both every time. A subagent with nothing passed runs on whatever the environment defaults to.
-3. The table holds defaults only. Whatever the user set, use it as written. Do not upgrade or downgrade on your own view of the job.
+3. The table holds defaults only. Whatever the user set, use it as written. Do not upgrade or downgrade on your own view of the job. One exception: a method may move one seat of a panel to a neighboring slot to mix viewpoints.
 4. The call name is yours to pick. Look at the model list this environment shows you and choose the entry that matches the value after `→`.
 5. When a call is rejected for a wrong name, never pass that name again. Fall back one step down the model order (`model-max`, `model-high`, `model-std`, `model-lite`), or to the session model, and tell the user which one you used.
 6. A limit or quota error is not a name error. Do not switch models to get around it. Tell the user and let them choose.
@@ -55,3 +56,22 @@ python3 -I scripts/mapping.py --grade harness-high
 ## 3. 봇과 다른 곳에 옮겨 적을 때
 
 A bot keeps the mapping in its own notes. Give it the output of section 1 as it is, with the two lines above the table. When the grade or the settings change, run the script again and replace the old text.
+
+## 4. 설정을 바꿀 때
+
+Change the saved settings only when the user asked for that change in this conversation. Never change them on your own view of a job. Run one command for each change. Each one saves and prints the new mapping. Show that output as it is.
+
+```text
+python3 -I scripts/settings.py grade harness-high
+python3 -I scripts/settings.py cell harness-custom "깊은 작업" model-max 최고
+python3 -I scripts/settings.py model model-high 새-모델-이름
+python3 -I scripts/settings.py reset
+```
+
+- `grade` sets the default grade for every session. `harness-custom` is the user's own row.
+- `cell` sets one slot of one grade: the grade, the slot name as the table shows it, a model common name, an effort name. Any grade takes it.
+- `model` sets the name this environment calls a model by. The name is used as written. Add `--host` and an environment name to set it for another environment.
+- `reset` returns the grade, every cell, and every model name to the defaults.
+- A value equal to its default is not saved. To undo one change, set that value back to the default.
+- A command that cannot use a word changes nothing and lists the usable names. Fix the word and run it again.
+- `python3 -I scripts/settings.py show` prints the mapping for every environment. It only reads.

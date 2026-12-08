@@ -25,17 +25,5 @@
         "additionalContext": "{text}"
       }
     }
-  },
-  "models": {
-    "model-max": "fable",
-    "model-high": "opus",
-    "model-std": "sonnet",
-    "model-lite": "haiku"
-  },
-  "effort": {
-    "최고": "xhigh",
-    "높음": "high",
-    "보통": "medium",
-    "낮음": "low"
   }
 }

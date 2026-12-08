@@ -7,6 +7,8 @@
 
 원본을 그대로 복사한 뒤, 환경에 따라 달라지는 것만 만들어 넣는다.
 - 매니페스트, 훅 설정, host.json. 훅은 plugin.json의 hooks에 적은 것만 건다.
+- hosts.json. 등급 표(grades.json)가 있는 꾸러미에만 넣는다. 설정이 환경마다 알아야 하는 것을 모든 환경에 대해 담는다.
+  hosts/에 파일을 더하면 설정 화면에 그 환경이 나온다.
 - 사용자만 켜는 스킬. 원본의 `user-only: true` 줄을 그 환경의 표시로 바꾼다.
 - 색인. INDEX.md의 {{principles}}, {{playbooks}}, {{methods}} 자리에 그 폴더에 든 글의 머리말로 목록을 만들어 넣는다.
 """
@@ -20,6 +22,9 @@ SKIP = shutil.ignore_patterns("plugin.json", "__pycache__", ".DS_Store")
 USER_ONLY = "user-only: true\n"
 SECTIONS = ("principles", "playbooks", "methods")  # 색인에 올리는 폴더
 GROUPS = ("핵심", "구조", "검증", "위임", "메타")  # 원칙을 묶는 순서
+# 설정이 환경마다 알아야 하는 것. models와 effort는 기본 대응이다.
+# detect는 그 환경이 이 컴퓨터에 있는지 아는 법, list-models는 모델 이름을 찾는 법이고 둘 다 없어도 된다.
+HOST_FACTS = ("models", "effort", "detect", "list-models")
 
 
 def dump(data):
@@ -69,7 +74,7 @@ def entries(source, section):
     return "\n\n".join(blocks) or "(아직 없다)"
 
 
-def build_plugin(source, host, out_root):
+def build_plugin(source, host, hosts, out_root):
     meta = json.loads((source / "plugin.json").read_text(encoding="utf-8"))
     out = out_root / host["host"] / meta["name"]
     shutil.rmtree(out, ignore_errors=True)
@@ -83,9 +88,9 @@ def build_plugin(source, host, out_root):
         files[hooks["config"]] = hooks_config(host, events)
         shape = json.dumps(hooks["context_shape"])
         info["context"] = {mode: json.loads(shape.replace("{event}", spec["event"])) for mode, spec in events.items()}
-    if (source / "grades.json").exists():
-        info |= {"models": host["models"], "effort": host["effort"]}
     files["host.json"] = info
+    if (source / "grades.json").exists():
+        files["hosts.json"] = {each["host"]: {key: each[key] for key in HOST_FACTS if key in each} for each in hosts}
     for path, data in files.items():
         target = out / path
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -111,10 +116,10 @@ def main():
     parser = argparse.ArgumentParser(description="source/와 hosts/를 읽어 환경별 꾸러미를 만든다.")
     parser.add_argument("--out", type=Path, default=ROOT / "dist")
     out_root = parser.parse_args().out.resolve()
-    for host_file in sorted((ROOT / "hosts").glob("*.json")):
-        host = json.loads(host_file.read_text(encoding="utf-8"))
+    hosts = [json.loads(path.read_text(encoding="utf-8")) for path in sorted((ROOT / "hosts").glob("*.json"))]
+    for host in hosts:
         for manifest in sorted((ROOT / "source").glob("*/plugin.json")):
-            print(build_plugin(manifest.parent, host, out_root).relative_to(out_root))
+            print(build_plugin(manifest.parent, host, hosts, out_root).relative_to(out_root))
 
 
 if __name__ == "__main__":

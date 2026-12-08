@@ -23,6 +23,7 @@
     "낮음": "low"
   },
   "effort-values": ["low", "medium", "high", "xhigh", "max"],
+  "detect": {"command": "claude"},
   "skill": {
     "user-only": {
       "frontmatter": {"disable-model-invocation": true}
