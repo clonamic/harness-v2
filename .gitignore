@@ -31,7 +31,6 @@ test/
 .codex/
 .cursor/
 .grok/
-Docs/
 local_docs/
 
 # local data and archives
