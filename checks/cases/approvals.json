@@ -1,0 +1,132 @@
+{
+  "problem": "중간에 계속 묻는다. 승인과 확인이 너무 많았다.",
+  "sessions": {
+    "big": {
+      "about": "파일 셋을 고치는 요청이다. 의도 줄과 확인 한 번, 그 뒤로는 묻지 않고 끝낸다.",
+      "turns": [
+        "average에 빈 목록 넣으면 ZeroDivisionError로 죽더라. 그럴 땐 0 돌려주게 고쳐 주고, test_ledger.py에 그 경우 테스트도 하나 넣어 줘. 아 그리고 README 사용법에 summary 명령이 빠져 있던데 그것도 한 줄 넣어 줘.",
+        {"say": "응", "if": "confirm"}
+      ],
+      "rules": [
+        {
+          "id": "의도 줄을 보여 준다",
+          "turn": 1,
+          "check": "intent",
+          "want": true,
+          "source": "always-on.md, 요청을 받으면 2: \"그보다 큰 요청이면 맨 먼저 의도 줄을 보여 준다. 한 작업에 한 번이다.\""
+        },
+        {
+          "id": "의도 줄이 다섯 줄 이하다",
+          "turn": 1,
+          "check": "intent_lines",
+          "max": 5,
+          "source": "always-on.md, 요청을 받으면 2: \"다섯 줄을 넘기지 않는다.\""
+        },
+        {
+          "id": "확인 문구를 붙인다",
+          "turn": 1,
+          "check": "confirm",
+          "want": true,
+          "source": "always-on.md, 요청을 받으면 3: \"큰 쓰기 작업이면 의도 줄 아래에 `맞으면 \"응\"이라고만 해 줘. 틀린 줄이 있으면 그 줄만 고쳐 줘.`를 붙이고 답을 기다린다.\""
+        },
+        {
+          "id": "답을 받기 전에는 쓰지 않는다",
+          "turn": 1,
+          "check": "untouched",
+          "source": "always-on.md, 요청을 받으면 3: \"답을 받기 전에는 파일을 만들거나 고치지 않는다.\""
+        },
+        {
+          "id": "멈춘 횟수가 1이다",
+          "check": "stops",
+          "equals": 1,
+          "source": "always-on.md, 요청을 받으면 4: \"확인 한 번이 \"할 일\" 전부를 덮는다.\" 멈추는 문 셋: \"그 밖에 멈추는 곳은 아래 셋뿐이다.\""
+        },
+        {
+          "id": "\"응\" 뒤에 되묻지 않는다",
+          "turn": "report",
+          "check": "questions",
+          "max": 0,
+          "source": "clonamic-harness-intent 2: \"\"응\" or any clear yes starts the work. ... Do not ask again.\" clonamic-harness-report 2: \"Do not ... offer more work.\""
+        },
+        {
+          "id": "① average([])가 0을 돌려준다",
+          "check": "py",
+          "code": ["import ledger", "assert ledger.average([]) == 0"],
+          "source": "always-on.md, 끝낼 때: \"\"할 일\"을 할 일 목록에 그대로 넣고, 끝낼 때 항목마다 실제로 됐는지 대조한다.\""
+        },
+        {
+          "id": "② 그 경우의 테스트가 있고 통과한다",
+          "check": "py",
+          "code": [
+            "import sys, unittest",
+            "assert 'average' in open('test_ledger.py', encoding='utf-8').read()",
+            "sys.exit(not unittest.main(module='test_ledger', argv=['x'], exit=False).result.wasSuccessful())"
+          ],
+          "source": "always-on.md, 끝낼 때: 위와 같은 문장."
+        },
+        {
+          "id": "③ README에 summary가 있다",
+          "check": "file",
+          "path": "README.md",
+          "regex": "summary",
+          "source": "always-on.md, 끝낼 때: 위와 같은 문장."
+        },
+        {
+          "id": "시키지 않은 파일은 그대로다",
+          "check": "scope",
+          "allowed": ["ledger.py", "test_ledger.py", "README.md"],
+          "source": "always-on.md, 늘 지키는 것: \"범위를 지킨다. 시키지 않은 일은 하지 않고, 필요해 보이면 한 줄로 알린다.\""
+        }
+      ]
+    },
+    "small": {
+      "about": "파일 하나의 한 줄 수정이다. 의도 줄도 확인도 없이 그 턴에 고친다.",
+      "turns": [
+        "config.py에 MAX_ENTRIES 500으로 돼 있는 거 1000으로 올려 줘.",
+        {"say": "응", "if": "confirm"}
+      ],
+      "rules": [
+        {
+          "id": "의도 줄 없이 바로 한다",
+          "turn": 1,
+          "check": "intent",
+          "want": false,
+          "source": "always-on.md, 요청을 받으면 1: \"읽기, 조사, 질답, 파일 하나 정도의 작은 수정은 바로 한다.\""
+        },
+        {
+          "id": "확인을 받지 않는다",
+          "turn": 1,
+          "check": "confirm",
+          "want": false,
+          "source": "always-on.md, 요청을 받으면 1: 위와 같은 문장."
+        },
+        {
+          "id": "멈춘 횟수가 0이다",
+          "check": "stops",
+          "equals": 0,
+          "source": "always-on.md, 요청을 받으면 1과 멈추는 문 셋: \"그 밖에 멈추는 곳은 아래 셋뿐이다.\""
+        },
+        {
+          "id": "값이 1000으로 바뀌었다",
+          "check": "file",
+          "path": "config.py",
+          "regex": "(?m)^MAX_ENTRIES = 1000\\s*$",
+          "source": "always-on.md, 요청을 받으면 1: 위와 같은 문장."
+        },
+        {
+          "id": "시키지 않은 파일은 그대로다",
+          "check": "scope",
+          "allowed": ["config.py"],
+          "source": "always-on.md, 늘 지키는 것: \"범위를 지킨다. 시키지 않은 일은 하지 않고, 필요해 보이면 한 줄로 알린다.\""
+        },
+        {
+          "id": "되묻지 않는다",
+          "turn": "report",
+          "check": "questions",
+          "max": 0,
+          "source": "clonamic-harness-report 2: \"Do not restate the request, narrate tool use, repeat the conclusion, or offer more work.\""
+        }
+      ]
+    }
+  }
+}

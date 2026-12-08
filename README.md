@@ -66,7 +66,7 @@ Claude Code, Codex, Grok Build(옛 Cursor), Antigravity(agy)다. 설치하는 �
 - [x] 2단계: coding (색인, pstack 원칙과 플레이북 옮기기, 등급 적용)
 - [x] 3단계: 설정 파일, 채팅으로 고치기, 설정 화면
 - [x] 4단계: 다른 세 환경의 꾸러미와 동작 확인 (Codex와 Grok Build의 실제 세션 확인은 계정 한도가 풀리면 한다)
-- [ ] 5단계: 시험 사례
+- [x] 5단계: 시험 사례
 - [ ] 6단계: v1에서 v2로 전환
 
 ## 만들고 검사하기
@@ -74,6 +74,7 @@ Claude Code, Codex, Grok Build(옛 Cursor), Antigravity(agy)다. 설치하는 �
 ```bash
 python3.14 tools/build.py    # source/와 hosts/에서 dist/의 꾸러미를 만든다
 python3.14 checks/run.py     # 검사를 돌린다
+python3.14 checks/cases.py   # 시험 사례를 실제 세션으로 잰다(모델을 부른다)
 claude -p --setting-sources project,local --plugin-dir dist/claude-code/clonamic-harness-common "..."
 ```
 
@@ -88,6 +89,7 @@ claude -p --setting-sources project,local --plugin-dir dist/claude-code/clonamic
 | [설계](docs/설계.md) | 구조, 규약, 등급, 단계, 설정, 꾸러미 |
 | [환경 대응](docs/환경-대응.md) | 환경별 차이와 실제 세션으로 확인한 결과 |
 | [설치](docs/설치.md) | 환경마다 설치하고 지우는 법, 지운 뒤 남는 것 |
+| [시험 사례](docs/시험-사례.md) | 겪은 문제마다 실제 세션으로 재는 사례, 기준선, 재고 나서 고친 것 |
 | [글 쓰기 규칙](docs/글-쓰기-규칙.md) | coding의 글을 쓰는 규칙과, 어느 글이 어디서 왔는지 |
 
 ## 참고한 것

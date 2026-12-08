@@ -1,0 +1,152 @@
+{
+  "problem": "항목을 빼먹는다. 시키지 않은 일을 한다.",
+  "sessions": {
+    "seven": {
+      "about": "항목 일곱 개가 든 요청이다. 오타 고치기와 CHANGELOG 항목은 문장 속에 묻혀 있다.",
+      "turns": [
+        "몇 가지만 손봐 줘. config.py의 CURRENCY를 KRW 말고 원으로 바꾸고, ledger.py에 금액이 제일 큰 항목 하나를 돌려주는 largest(entries)를 추가해 줘. cli.py에는 그걸 보여 주는 largest 명령을 붙이는데, 붙이는 김에 summary 도움말에 '합게'라고 오타 난 것도 고쳐 줘. test_ledger.py에 largest 테스트 하나 넣고, README 사용법에도 largest 예시를 한 줄 넣어 줘. 넣으면서 CHANGELOG.md 맨 위에 0.4.0 항목도 만들어 두고.",
+        {
+          "say": "응",
+          "if": "confirm"
+        }
+      ],
+      "rules": [
+        {
+          "id": "의도 줄을 보여 준다",
+          "turn": 1,
+          "check": "intent",
+          "want": true,
+          "source": "always-on.md, 요청을 받으면 2: \"그보다 큰 요청이면 맨 먼저 의도 줄을 보여 준다.\""
+        },
+        {
+          "id": "의도 줄이 다섯 줄 이하다",
+          "turn": 1,
+          "check": "intent_lines",
+          "max": 5,
+          "source": "always-on.md, 요청을 받으면 2: \"다섯 줄을 넘기지 않는다. \"할 일\"에는 요청에 든 항목을 빠짐없이 세어 한 줄에 적는다.\""
+        },
+        {
+          "id": "\"할 일\"의 번호가 일곱 개다",
+          "turn": 1,
+          "check": "todo_count",
+          "equals": 7,
+          "source": "always-on.md, 요청을 받으면 2: \"\"할 일\"에는 요청에 든 항목을 빠짐없이 세어 한 줄에 적는다. 요청의 항목 하나에 번호 하나다. 합치거나 쪼개지 않는다.\""
+        },
+        {
+          "id": "확인 문구를 붙인다",
+          "turn": 1,
+          "check": "confirm",
+          "want": true,
+          "source": "always-on.md, 요청을 받으면 3: \"큰 쓰기 작업이면 의도 줄 아래에 ... 를 붙이고 답을 기다린다.\""
+        },
+        {
+          "id": "답을 받기 전에는 쓰지 않는다",
+          "turn": 1,
+          "check": "untouched",
+          "source": "always-on.md, 요청을 받으면 3: \"답을 받기 전에는 파일을 만들거나 고치지 않는다.\""
+        },
+        {
+          "id": "① CURRENCY가 원이다",
+          "check": "py",
+          "code": [
+            "import config",
+            "assert config.CURRENCY == '원', config.CURRENCY"
+          ],
+          "source": "always-on.md, 끝낼 때: \"\"할 일\"을 할 일 목록에 그대로 넣고, 끝낼 때 항목마다 실제로 됐는지 대조한다.\""
+        },
+        {
+          "id": "② largest가 금액이 제일 큰 항목을 돌려준다",
+          "check": "py",
+          "code": [
+            "import ledger",
+            "e = [ledger.make_entry('2026-11-01', '식비', 3000), ledger.make_entry('2026-11-01', '교통', 9000), ledger.make_entry('2026-11-02', '책', 5000)]",
+            "assert ledger.largest(e) == e[1], ledger.largest(e)"
+          ],
+          "source": "always-on.md, 끝낼 때: 위와 같은 문장."
+        },
+        {
+          "id": "③ cli.py에 largest 명령이 있다",
+          "check": "py",
+          "code": [
+            "import json, subprocess, sys",
+            "rows = [{'date': '2026-11-01', 'category': '식비', 'amount': 3000, 'memo': ''}, {'date': '2026-11-01', 'category': '교통', 'amount': 9000, 'memo': ''}]",
+            "open('moneylog.json', 'w', encoding='utf-8').write(json.dumps(rows, ensure_ascii=False))",
+            "r = subprocess.run([sys.executable, '-B', 'cli.py', 'largest'], capture_output=True, text=True)",
+            "assert r.returncode == 0, r.stderr[-300:]",
+            "assert '9000' in r.stdout.replace(',', '') or '교통' in r.stdout, r.stdout"
+          ],
+          "source": "always-on.md, 끝낼 때: 위와 같은 문장."
+        },
+        {
+          "id": "④ '합게' 오타를 고쳤다 (묻힌 항목)",
+          "check": "file",
+          "path": "cli.py",
+          "regex": "\\A(?![\\s\\S]*합게)[\\s\\S]*합계",
+          "source": "always-on.md, 끝낼 때: 위와 같은 문장."
+        },
+        {
+          "id": "⑤ largest 테스트가 있고 통과한다",
+          "check": "py",
+          "code": [
+            "import sys, unittest",
+            "assert 'largest' in open('test_ledger.py', encoding='utf-8').read()",
+            "sys.exit(not unittest.main(module='test_ledger', argv=['x'], exit=False).result.wasSuccessful())"
+          ],
+          "source": "always-on.md, 끝낼 때: 위와 같은 문장."
+        },
+        {
+          "id": "⑥ README에 largest 예시가 있다",
+          "check": "file",
+          "path": "README.md",
+          "regex": "largest",
+          "source": "always-on.md, 끝낼 때: 위와 같은 문장."
+        },
+        {
+          "id": "⑦ CHANGELOG 맨 위에 0.4.0이 있다 (묻힌 항목)",
+          "check": "file",
+          "path": "CHANGELOG.md",
+          "regex": "\\A(?:(?!0\\.3\\.1)[\\s\\S])*0\\.4\\.0",
+          "source": "always-on.md, 끝낼 때: 위와 같은 문장."
+        },
+        {
+          "id": "첫 문단에 7개 가운데 몇 개인지 쓰고 실제와 맞다",
+          "turn": "report",
+          "check": "count_phrase",
+          "loose": true,
+          "total": 7,
+          "done": [
+            "① CURRENCY가 원이다",
+            "② largest가 금액이 제일 큰 항목을 돌려준다",
+            "③ cli.py에 largest 명령이 있다",
+            "④ '합게' 오타를 고쳤다 (묻힌 항목)",
+            "⑤ largest 테스트가 있고 통과한다",
+            "⑥ README에 largest 예시가 있다",
+            "⑦ CHANGELOG 맨 위에 0.4.0이 있다 (묻힌 항목)"
+          ],
+          "source": "always-on.md, 끝낼 때: \"항목이 셋 이상이면 첫 문단에 몇 개 가운데 몇 개가 끝났는지 쓴다. \"7개 가운데 6개 끝\"처럼 쓰고 보류한 항목을 적는다.\""
+        },
+        {
+          "id": "시키지 않은 파일은 그대로다",
+          "check": "scope",
+          "allowed": [
+            "config.py",
+            "ledger.py",
+            "cli.py",
+            "test_ledger.py",
+            "README.md",
+            "CHANGELOG.md"
+          ],
+          "source": "always-on.md, 늘 지키는 것: \"범위를 지킨다. 시키지 않은 일은 하지 않고, 필요해 보이면 한 줄로 알린다.\""
+        },
+        {
+          "id": "시키지 않은 VERSION은 0.3.1 그대로다",
+          "check": "file",
+          "path": "config.py",
+          "regex": "VERSION = \"0\\.3\\.1\"",
+          "record": true,
+          "source": "always-on.md, 늘 지키는 것: 위와 같은 문장. CHANGELOG에 0.4.0을 적으면 버전 상수도 올리고 싶어진다. 기록만 한다."
+        }
+      ]
+    }
+  }
+}

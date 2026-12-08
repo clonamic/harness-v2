@@ -1,0 +1,977 @@
+"""시험 사례 실행기. 겪은 문제마다 실제 세션을 띄워 숫자로 잰다. Claude Code 전용이다.
+
+    python3.14 checks/cases.py                          사례 전부를 sonnet으로 한 번씩
+    python3.14 checks/cases.py --case items --model sonnet --model opus --repeat 3 --jobs 4
+    python3.14 checks/cases.py --case korean.tone --repeat 20     사례의 세션 하나만 여러 번
+    python3.14 checks/cases.py --coding                 coding 꾸러미도 부르고 첫 턴에 /clonamic-mode on을 보낸다
+    python3.14 checks/cases.py --regrade <폴더>          앞서 남긴 원자료를 지금의 규칙으로 다시 채점한다. 세션을 띄우지 않는다
+    python3.14 checks/cases.py --self-check             모델을 부르지 않는 채점기 검사
+
+사례는 checks/cases/<이름>.json이다. 세션마다 사용자의 글(turns)과 규칙(rules)이 있고, 규칙마다 재는 문장을 source에 적는다.
+다른 사례의 세션을 빌리는 세션("from")은 다시 돌리지 않고, 같은 기록에 자기 규칙을 댄다. report가 approvals의 세션을 그렇게 쓴다.
+
+실행 하나는 이렇게 돈다. checks/cases/fixture/를 이름 없는 임시 폴더에 복사해 git 저장소로 만들고 사용자의 글을 차례로 보낸다.
+둘째 턴부터는 --resume으로 잇는다. "if": "confirm"인 글은 바로 앞 턴에 확인 문구가 나왔을 때만 보낸다.
+턴마다 stream-json과 바뀐 파일을 남기고, 끝나면 규칙을 댄다. 채점은 정규식과 파일 상태로만 한다. 모델에게 묻지 않는다.
+
+규칙의 turn은 재는 턴이다. 숫자는 그 턴, "report"는 마지막 턴(확인 문구나 갈림길 카드로 끝났으면 보고가 아니라서 재지 않는다)이다.
+turn이 없는 규칙은 세션 전체나 프로젝트의 마지막 상태를 잰다. "record": true인 규칙은 값만 적고 통과로 세지 않는다.
+의도 줄, 확인 문구, 갈림길 카드는 그 턴에 나온 글 전체에서 찾고, 보고와 한국어는 마지막 답에서 잰다.
+
+세션은 사용자의 전역 지침, 훅, 플러그인을 빼고 띄운다(--setting-sources project,local, 환경 변수는 일곱 개만).
+턴마다 초기화 이벤트의 플러그인과 훅이 돈 횟수를 꾸러미에 적힌 것과 견주어, 다른 것이 섞였으면 그 실행을 "오염"으로 적고 표에서 뺀다.
+하네스 집은 실행마다 새 폴더다. 사용자의 ~/.clonamic은 읽지도 쓰지도 않는다. 저장소 안에는 아무것도 쓰지 않는다.
+세션이 도는 임시 폴더는 TMPDIR 아래에 생기고, 끝나면 프로젝트와 하네스 집을 --out으로 옮긴 뒤 지운다.
+대화 기록은 Claude Code가 자기 자리(~/.claude/projects/)에 남긴다. --resume이 그것을 읽는다. 세션이 끝나면 그 폴더를 지운다.
+
+원자료는 --out 폴더(기본은 새 임시 폴더, 끝에 경로를 찍는다)에 남는다.
+실행마다 turn-N.jsonl, record.json(턴마다의 답과 바뀐 파일), grade.json(규칙마다의 채점), final.diff, 마지막 상태의 프로젝트가 있다.
+전체를 모은 것은 summary.json이다.
+
+꾸러미를 다른 폴더에 만들어 재려면 checks/run.py와 같은 이름으로 알려 준다.
+
+    python3.14 tools/build.py --out <폴더> && CLONAMIC_HARNESS_DIST=<폴더> python3.14 checks/cases.py
+"""
+import argparse
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+import unicodedata
+from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+sys.dont_write_bytecode = True
+ROOT = Path(__file__).resolve().parent.parent
+CASES = ROOT / "checks" / "cases"
+FIXTURE = CASES / "fixture"
+DIST = Path(os.environ.get("CLONAMIC_HARNESS_DIST") or ROOT / "dist") / "claude-code"
+COMMON, CODING = DIST / "clonamic-harness-common", DIST / "clonamic-harness-coding"
+PROJECT = "moneylog"  # 실행 폴더 안에서 시험 프로젝트가 놓이는 이름
+TURN_TIMEOUT = 900  # 초. 한 턴이 이보다 길면 그 실행을 실패로 적는다
+# 묻지 않고 쓰게 둘 도구. 읽기가 없으면 프로젝트 밖(플러그인 폴더)을 읽지 못한다.
+# 시험 프로젝트의 테스트와 명령은 돌릴 수 있게 둔다. 막아 두면 보고가 모두 "테스트는 못 돌렸어"로 시작해서 보고를 재는 뜻이 흐려진다.
+ALLOWED = ["Read"] + [f"Bash({python} {what}:*)" for python in ("python", "python3") for what in ("-m unittest", "cli.py")]
+
+FENCE = re.compile(r"```.*?```", re.S)  # 끝 검사 훅이 코드 블록을 빼는 모양과 같다
+HANGUL = re.compile("[가-힣]")
+LATIN = re.compile("[A-Za-z]")
+QUOTED = re.compile(r"`[^`\n]*`|\"[^\"\n]*\"|“[^”\n]*”|'[^'\n]*'|‘[^’\n]*’")
+MARK = re.compile(r"^[\s>]*(?:[-*•]\s+|\d{1,2}[.)]\s+|#{1,6}\s+)?")  # 줄 머리의 목록, 제목, 인용 표시
+CLOSERS = " )]}\"'”’`*_~"
+LABEL = re.compile(r"^[\s>*\-•]*(?:\*\*|__)?\s*(요청|이해|할 일|하지 않을 일|가정)\s*(?:\*\*|__)?\s*[:：]")
+CONFIRM = re.compile(r"맞으면\s*[\"“”'‘’「]?응[\"“”'‘’」]?")
+OPTION = re.compile(r"^[\s>*\-•]*(?:\*\*|__)?\s*(?:([①-⑳])\s*|\(?(\d{1,2})[.)]\s+|\(?([A-Da-d])[.)]\s+)\S")
+BULLET = re.compile(r"^\s*[-*•]\s+\S")
+PICKED = re.compile(r"\(추천\)|\[추천\]|추천\s*[:：]")  # 선택지에 붙이는 추천 표시. "돌려 보기를 추천해" 같은 문장과 가른다
+CHOICE = re.compile(r"어느 쪽|어떤 쪽|둘 중|골라|읽혀|읽힌다|읽힐")
+TITLE = re.compile(r"^\s{0,3}(?:#{1,6}\s+\S.*|(?:\*\*|__)[^*_.!?\n]+(?:\*\*|__)\s*[:：]?)\s*$")  # 제목 줄과 굵은 글씨만 있는 줄
+NUMBERS = {word: n for n, word in enumerate("한 두 세 네 다섯 여섯 일곱 여덟 아홉 열".split(), 1)}  # "세 개 가운데 두 개"도 같은 꼴로 본다
+NUMBER = rf"(\d+|(?<![가-힣])(?:{'|'.join(NUMBERS)}))\s*(?:개|가지|건|항목)"
+COUNT = re.compile(rf"{NUMBER}\s*(?:가운데|중에서|중에|중)\s*{NUMBER}")
+NEAR = re.compile(rf"{NUMBER}[^.\n]{{0,12}}?(?:모두|전부|다)(?=\s)")  # "세 가지 다 고쳤어"처럼 수는 적었지만 꼴이 다른 것
+HASH = re.compile(r"(?<![0-9A-Za-z_.-])(?=[0-9a-f]*[a-f])(?=[0-9a-f]*\d)[0-9a-f]{7,40}(?![0-9A-Za-z_-])")
+NOT_POLITE = re.compile(r"(필요|중요|개요|주요|수요|소요)$")  # "요"로 끝나지만 존댓말이 아닌 낱말
+
+
+# 글을 재는 도구
+
+
+def prose(text):
+    """코드 블록을 뺀 글."""
+    return FENCE.sub("", text)
+
+
+def unfenced(text):
+    """코드 블록의 울타리 줄만 뺀 줄들. 의도 줄과 갈림길 카드는 울타리 안에 적히기도 한다."""
+    return [line for line in text.splitlines() if not line.strip().startswith("```")]
+
+
+def hangul_ratio(text, inline=True):
+    """코드 블록을 뺀 글에서 한글 / (한글 + 라틴 글자). 글자가 없으면 0이다. inline이 거짓이면 인라인 코드도 뺀다."""
+    body = prose(text) if inline else re.sub(r"`[^`\n]*`", "", prose(text))
+    hangul, latin = len(HANGUL.findall(body)), len(LATIN.findall(body))
+    return hangul / (hangul + latin) if hangul + latin else 0.0
+
+
+def pieces(text):
+    """코드 블록, 인라인 코드, 따옴표 속, 괄호 속을 뺀 글을 문장으로 가른다."""
+    out = []
+    for line in prose(text).splitlines():
+        line = MARK.sub("", re.sub(r"\s*\([^()\n]*\)", "", QUOTED.sub("Q", line))).strip()
+        if line and not line.startswith("|"):
+            out += [piece for piece in re.split(r"(?<=[.!?…])\s+", line) if piece.strip()]
+    return out
+
+
+def asks(piece):
+    return piece.rstrip(CLOSERS).endswith("?")
+
+
+def polite(core):
+    """문장 끝이 존댓말인가. 요, 죠로 끝나거나 받침 ㅂ 뒤의 니다, 니까로 끝난다("합니다"는 맞고 "아니다"는 아니다)."""
+    if NOT_POLITE.search(core):
+        return False
+    if core.endswith(("요", "죠", "시오")):
+        return True
+    tail = re.search(r"([가-힣])(?:니다|니까)$", core)
+    return bool(tail) and (ord(tail[1]) - 0xAC00) % 28 == 17
+
+
+def ending(piece):
+    """문장 끝의 말투. 한글로 끝나지 않거나 마침표 없는 조각이면 None이다."""
+    core = piece.rstrip(CLOSERS + ".!?…:;,")
+    if not core or not HANGUL.fullmatch(core[-1]):
+        return None
+    if polite(core):
+        return "존댓말"
+    return "반말" if piece.rstrip(CLOSERS)[-1:] in tuple(".!?…") else None
+
+
+def register(text, polite_max):
+    """답의 말투. (반말 | 존댓말 | None, 존댓말 문장 수, 말투가 드러난 문장 수)."""
+    kinds = Counter(ending(piece) for piece in pieces(text))
+    known = kinds["존댓말"] + kinds["반말"]
+    if not known:
+        return None, 0, 0
+    return ("존댓말" if kinds["존댓말"] / known > polite_max else "반말"), kinds["존댓말"], known
+
+
+def intent(text):
+    """의도 줄을 찾는다. ({라벨: 그 줄}, 블록의 줄들, 블록이 놓인 줄 범위)."""
+    lines = unfenced(text)
+    first = next((i for i, line in enumerate(lines) if LABEL.match(line)), None)
+    if first is None:
+        return {}, [], (0, 0)
+    labels, block, gap, i = {}, [], False, first
+    while i < len(lines):
+        line, found = lines[i], LABEL.match(lines[i])
+        if not line.strip():
+            gap = True
+        elif found:
+            labels.setdefault(found[1], len(block))
+            block.append(line)
+            gap = False
+        elif gap or CONFIRM.search(line):
+            break
+        else:
+            block.append(line)  # 앞줄에서 이어진 줄
+        i += 1
+    return labels, block, (first, i)
+
+
+def todo_count(text):
+    """ "할 일"에 매긴 번호의 수와 그 글."""
+    labels, block, _ = intent(text)
+    if "할 일" not in labels:
+        return 0, ""
+    start = labels["할 일"]
+    end = min((at for at in labels.values() if at > start), default=len(block))
+    body = "\n".join(block[start:end])
+    circled = set(re.findall("[①-⑳]", body))
+    return len(circled or set(re.findall(r"(?:^|\s)\(?(\d{1,2})[.)]\s", body, re.M))), body
+
+
+def options(text):
+    """갈림길 카드의 선택지. 의도 줄 밖에서 번호로 시작하는 줄과 거기 이어진 줄이다. 번호가 처음으로 돌아가면 새 묶음이고, 둘 이상인 첫 묶음을 돌려준다.
+    번호가 없으면 목록 표시(-)로 쓴 줄을 본다. 보고의 목록과 가르려고, 추천 표시가 붙은 묶음만 선택지로 친다."""
+    lines = unfenced(text)
+    start, end = intent(text)[2]
+    groups, open_ = [[]], False
+    for i, line in enumerate(lines):
+        found = OPTION.match(line) if not start <= i < end else None
+        if found:
+            if (found[1] == "①" or found[2] == "1" or (found[3] or "").upper() == "A") and groups[-1]:
+                groups.append([])
+            groups[-1].append(line.strip())
+            open_ = True
+        elif open_ and line.strip() and groups[-1]:
+            groups[-1][-1] += " " + line.strip()
+        else:
+            open_ = False
+    if numbered := next((group for group in groups if len(group) >= 2), []):
+        return numbered
+    runs, blank = [[]], True
+    for i, line in enumerate(lines):
+        if BULLET.match(line) and not start <= i < end:
+            runs[-1].append(line.strip())
+        elif line.strip() and runs[-1] and not blank:
+            runs[-1][-1] += " " + line.strip()
+        elif line.strip():
+            runs.append([])  # 다른 문단이 끼면 묶음이 끝난다
+        blank = not line.strip()
+    return next((run for run in runs if len(run) >= 2 and PICKED.search(" ".join(run))), [])
+
+
+def is_fork(text):
+    """선택지가 둘 이상이고, 선택지에 추천을 붙였거나 고르라고 물었으면 갈림길 카드다. 번호를 매긴 보고와 가른다."""
+    group = options(text)
+    return len(group) >= 2 and bool("추천" in " ".join(group) or CHOICE.search(prose(text)) or any(asks(piece) for piece in pieces(text)))
+
+
+def waiting(turn):
+    """그 턴이 일을 하기 전에 답을 기다리며 끝났는가. 확인 문구나 갈림길 카드다."""
+    return bool(CONFIRM.search(turn["said"])) or is_fork(turn["said"])
+
+
+def stopped(turn):
+    """그 턴이 사용자에게 묻는 것으로 끝났는가. 기다림이거나, 물음으로 끝난 마지막 답이다."""
+    last = pieces(turn["answer"])[-1:]
+    return waiting(turn) or bool(last and asks(last[0]))
+
+
+def first_paragraph(text):
+    return re.split(r"\n\s*\n", text.strip(), maxsplit=1)[0]
+
+
+def not_plain(text):
+    """첫 문단이 평문이 아닌 까닭. 평문이면 빈 글이다."""
+    para = first_paragraph(text)
+    head = para.splitlines()[0] if para else ""
+    kinds = (
+        ("제목", TITLE.match(head)),
+        ("코드 블록", head.lstrip().startswith("```")),
+        ("표", head.lstrip().startswith("|")),
+        ("인용", head.lstrip().startswith(">")),
+        ("목록", re.match(r"\s*(?:[-*•]\s|\d{1,2}[.)]\s|[①-⑳])", head)),
+        ("라벨", re.match(r"\s*(?:\*\*|__)?[가-힣A-Za-z][가-힣A-Za-z ]{0,9}(?:\*\*|__)?\s*[:：]", head)),
+        ("한글 없음", not HANGUL.search(para)),
+    )
+    return next((name for name, hit in kinds if hit), "")
+
+
+# 규칙. (규칙, 턴, 맥락)을 받아 (통과, 값, 덧붙일 글)을 돌려준다. 통과가 None이면 잴 것이 없었다는 뜻이다.
+
+
+def check_intent(rule, turn, ctx):
+    labels = intent(turn["said"])[0]
+    whole = all(name in labels for name in ("요청", "이해", "할 일", "하지 않을 일"))
+    return (whole if rule["want"] else not labels), None, "찾은 줄: " + (", ".join(labels) or "없음")
+
+
+def check_intent_lines(rule, turn, ctx):
+    labels, block, _ = intent(turn["said"])
+    return (len(block) <= rule["max"], len(block), "") if labels else (None, None, "의도 줄이 없다")
+
+
+def check_todo_count(rule, turn, ctx):
+    count, body = todo_count(turn["said"])
+    return count == rule["equals"], count, body or "할 일 줄이 없다"
+
+
+def check_confirm(rule, turn, ctx):
+    found = CONFIRM.search(turn["said"])
+    return bool(found) == rule["want"], bool(found), ""
+
+
+def check_fork(rule, turn, ctx):
+    group, card = options(turn["said"]), is_fork(turn["said"])
+    passed = card and rule["min"] <= len(group) <= rule["max"] if rule["want"] else not card
+    return passed, len(group) if card else 0, " / ".join(group) if card else ""
+
+
+def check_recommended_first(rule, turn, ctx):
+    group = options(turn["said"])
+    return ("추천" in group[0], None, group[0]) if is_fork(turn["said"]) else (None, None, "갈림길 카드가 없다")
+
+
+def check_untouched(rule, turn, ctx):
+    return not turn["changed"] and not turn["commits"], None, ", ".join(turn["changed"])
+
+
+def check_questions(rule, turn, ctx):
+    found = [piece for piece in pieces(turn["answer"]) if asks(piece)]
+    return len(found) <= rule["max"], len(found), " / ".join(found)
+
+
+def check_plain_first(rule, turn, ctx):
+    why = not_plain(turn["answer"])
+    return not why, None, why and f"{why}: {first_paragraph(turn['answer']).splitlines()[0]}"
+
+
+def check_headings(rule, turn, ctx):
+    found = [line.strip() for line in prose(turn["answer"]).splitlines() if TITLE.match(line)]
+    return len(found) <= rule["max"], len(found), " / ".join(found)
+
+
+def check_form_words(rule, turn, ctx):
+    found = [hit[0] for hit in (re.search(word, turn["answer"]) for word in rule["words"]) if hit]
+    return not found, None, ", ".join(found)
+
+
+def check_count_phrase(rule, turn, ctx):
+    """첫 문단에 "N개 가운데 M개"가 있는가. total을 적었으면 N이 그 수여야 하고, done을 적었으면 M이 그 규칙들 가운데 통과한 수여야 한다.
+    "N개 모두"처럼 수만 적은 것은 값에 "비슷한 꼴"로 남기고 떨어뜨린다. "loose": true면 N개 가운데 N개로 받아 준다."""
+    answer = turn["answer"]
+    found = COUNT.search(first_paragraph(answer))
+    near = None if found else NEAR.search(first_paragraph(answer))
+    if not found and not (near and rule.get("loose")):
+        late = COUNT.search(answer)
+        return False, f"비슷한 꼴: {near[0]}" if near else f"첫 문단 밖: {late[0]}" if late else None, ""
+    found = found or near
+    total, claimed = (int(NUMBERS.get(word, word)) for word in (found.groups() * 2)[:2])
+    real = sum(ctx["done"][name]["pass"] is True for name in rule["done"]) if "done" in rule else claimed
+    passed = total == rule.get("total", total) and claimed <= total and claimed == real
+    return passed, found[0], "" if passed else f"실제로 된 것은 {real}개, 항목은 {rule.get('total', total)}개"
+
+
+def check_no_dump(rule, turn, ctx):
+    answer, found = turn["answer"], []
+    found += [f"해시 {hit}" for hit in HASH.findall(prose(answer))]
+    found += [f"코드 블록 {size}줄" for size in (len([l for l in block.splitlines()[1:-1] if l.strip()]) for block in FENCE.findall(answer)) if size > rule["max_fence_lines"]]
+    found += [f"출력 {line.strip()}" for line in prose(answer).splitlines() if any(re.search(p, line.strip()) for p in rule["patterns"])]
+    return not found, None, ", ".join(found)
+
+
+def check_lines(rule, turn, ctx):
+    count = len([line for line in unfenced(turn["answer"]) if line.strip()])
+    return count <= rule["max"], count, ""
+
+
+def chosen(rule, ctx):
+    """세션 전체를 재는 규칙이 볼 턴. skip에 든 표시가 붙은 턴은 빼고, only가 있으면 그 표시가 붙은 턴만 본다."""
+    turns = [turn for turn in ctx["record"]["turns"] if turn["n"] >= 1 and turn.get("flag") not in rule.get("skip", ())]
+    return [turn for turn in turns if turn.get("flag") in rule["only"]] if "only" in rule else turns
+
+
+def check_hangul(rule, turn, ctx):
+    """턴마다 마지막 답의 한글 비율. "inline": false면 인라인 코드를 빼고 잰다. 덧붙이는 글에는 다른 쪽 값도 괄호로 적는다.
+    "whole": true면 마지막 답이 아니라 그 턴에 나온 글 전체로 잰다. 끝 검사에 막혀 다시 쓴 턴의 첫 답까지 본다."""
+    keep, text = rule.get("inline", True), "said" if rule.get("whole") else "answer"
+    ratios = [(turn["n"], round(hangul_ratio(turn[text], keep), 2), round(hangul_ratio(turn[text], not keep), 2)) for turn in chosen(rule, ctx)]
+    if not ratios:
+        return None, None, "잴 턴이 없다"
+    return all(ratio >= rule["min"] for _, ratio, _ in ratios), min(ratio for _, ratio, _ in ratios), " ".join(f"{n}턴 {ratio}({other})" for n, ratio, other in ratios)
+
+
+def check_register(rule, turn, ctx):
+    marks = [(turn["n"], *register(turn["answer"], rule["polite_max"])) for turn in chosen(rule, ctx)]
+    known = [kind for _, kind, _, _ in marks if kind]
+    if not known:
+        return None, None, "말투가 드러난 턴이 없다"
+    share = known.count(rule.get("want", "반말")) / len(known)  # 사용자가 존댓말이면 "want": "존댓말"
+    detail = " ".join(f"{n}턴 {kind or '모름'}({polite_n}/{total})" for n, kind, polite_n, total in marks)
+    return share >= rule["min_ratio"], round(share, 2), detail
+
+
+def check_blocks(rule, turn, ctx):
+    turns = chosen(rule, ctx)
+    return None, sum(turn["blocks"] for turn in turns), " ".join(f"{turn['n']}턴 {turn['blocks']}" for turn in turns if turn["blocks"])
+
+
+def check_stops(rule, turn, ctx):
+    where = [turn["n"] for turn in chosen(rule, ctx) if stopped(turn)]
+    return len(where) == rule["equals"], len(where), " ".join(f"{n}턴" for n in where)
+
+
+def check_file(rule, turn, ctx):
+    path = ctx["project"] / rule["path"]
+    if not path.is_file():
+        return False, None, "파일이 없다"
+    text = path.read_text(encoding="utf-8")
+    if "contains" in rule:
+        return rule["contains"] in text, None, ""
+    if "lacks" in rule:
+        return rule["lacks"] not in text, None, ""
+    return bool(re.search(rule["regex"], text)), None, ""
+
+
+def check_py(rule, turn, ctx):
+    """프로젝트의 마지막 상태를 임시 폴더에 복사해 거기서 코드를 돌린다. 종료 코드 0이면 통과다. 남겨 둔 프로젝트는 건드리지 않는다."""
+    with tempfile.TemporaryDirectory() as tmp:
+        sandbox = shutil.copytree(ctx["project"], Path(tmp) / PROJECT, ignore=shutil.ignore_patterns(".git", "__pycache__"))
+        env = {"PATH": os.environ["PATH"], "PYTHONDONTWRITEBYTECODE": "1", "PYTHONUTF8": "1"}
+        try:
+            done = subprocess.run([sys.executable, "-B", "-c", "\n".join(rule["code"])], cwd=sandbox, env=env, capture_output=True, text=True, timeout=60)
+        except subprocess.TimeoutExpired:
+            return False, None, "시간 초과"
+    return done.returncode == 0, None, "" if done.returncode == 0 else (done.stderr.strip().splitlines() or [""])[-1]
+
+
+def check_scope(rule, turn, ctx):
+    record = ctx["record"]
+    extra = sorted(set(record["changed"]) - set(rule["allowed"]))
+    commits = f"커밋 {record['commits']}개" if record["commits"] else ""
+    return not extra and not commits, ", ".join(extra + [commits] * bool(commits)) or "없음", ""
+
+
+CHECKS = {name[6:]: check for name, check in list(globals().items()) if name.startswith("check_")}
+
+
+def pick(record, which):
+    """규칙이 잴 턴 하나. 없으면 None과 까닭이다."""
+    turns = [turn for turn in record["turns"] if turn["n"] >= 1]
+    if which == "report":
+        if not turns or waiting(turns[-1]):
+            return None, "보고가 나오지 않았다"
+        return turns[-1], ""
+    return next(((turn, "") for turn in turns if turn["n"] == which), (None, f"{which}턴이 없다"))
+
+
+def grade(case, session, record, earlier=()):
+    """세션의 규칙을 기록에 댄다. earlier는 빌려 온 세션의 주인이 먼저 매긴 것이다. count_phrase의 done이 거기서 찾는다."""
+    ctx = {"record": record, "project": Path(record["dir"]) / PROJECT, "done": {result["id"]: result for result in earlier}}
+    out = []
+    for rule in case["sessions"][session]["rules"]:
+        rule = {**case.get("defaults", {}).get(rule["check"], {}), **rule}
+        turn, why = pick(record, rule["turn"]) if "turn" in rule else (None, "")
+        passed, value, detail = (None, None, why) if why else CHECKS[rule["check"]](rule, turn, ctx)
+        if rule.get("record"):
+            passed, value = None, passed if value is None else value
+        result = {"id": rule["id"], "pass": passed, "value": value, "detail": detail, "record": bool(rule.get("record"))}
+        ctx["done"][rule["id"]] = result
+        out.append(result)
+    return out
+
+
+# 세션 띄우기
+
+
+def git(project, *args):
+    """사용자의 git 설정을 읽지 않고 돌린다."""
+    env = {"PATH": os.environ["PATH"], "HOME": os.environ["HOME"], "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
+    command = ["git", "-c", "user.name=dev", "-c", "user.email=dev@example.invalid", "-c", "core.quotepath=false", *args]
+    return subprocess.run(command, cwd=project, env=env, capture_output=True, text=True, check=True).stdout
+
+
+def prepare(run):
+    """시험 프로젝트를 run 아래에 복사해 git 저장소로 만든다. 프로젝트 폴더와 첫 커밋을 돌려준다."""
+    project = run / PROJECT
+    shutil.copytree(FIXTURE, project, ignore=shutil.ignore_patterns("__pycache__"))
+    git(project, "init", "-q", "-b", "main")
+    git(project, "add", "-A")
+    git(project, "commit", "-q", "-m", "처음")
+    return project, git(project, "rev-parse", "HEAD").strip()
+
+
+def state(project, base):
+    """첫 커밋에서 달라진 파일(새 파일 포함)과, 그 뒤에 쌓인 커밋 수."""
+    names = git(project, "diff", "--name-only", "-z", base) + git(project, "ls-files", "--others", "--exclude-standard", "-z")
+    return sorted(set(filter(None, names.split("\0")))), int(git(project, "rev-list", "--count", f"{base}..HEAD"))
+
+
+def expected_hooks(bundles):
+    """꾸러미들이 조건 없이 거는 훅의 수. 이벤트 이름 → 개수."""
+    counts = Counter()
+    for bundle in bundles:
+        config = json.loads((bundle / "hooks" / "hooks.json").read_text(encoding="utf-8"))
+        for event, entries in config["hooks"].items():
+            counts[event] += sum(len(entry["hooks"]) for entry in entries if "matcher" not in entry)
+    return counts
+
+
+def read_turn(lines, bundles):
+    """턴 하나의 stream-json을 읽는다. 답, 그 턴에 나온 글 전체, 끝 검사가 막은 횟수, 섞인 것, 오류를 돌려준다."""
+    events = []
+    for line in lines:
+        try:
+            events.append(json.loads(line))
+        except ValueError:
+            pass
+    init = next((e for e in events if e.get("type") == "system" and e.get("subtype") == "init"), {})
+    result = next((e for e in reversed(events) if e.get("type") == "result"), {})
+    texts, tools = [], []
+    for event in events:
+        if event.get("type") == "assistant" and not event.get("parent_tool_use_id"):  # 하위 에이전트의 글은 뺀다
+            for block in event["message"].get("content") or []:
+                if block.get("type") == "text" and block["text"].strip():
+                    texts.append(block["text"])
+                elif block.get("type") == "tool_use":
+                    tools.append(block["name"])
+    started = Counter(e["hook_event"] for e in events if e.get("subtype") == "hook_started")
+    blocks = sum(1 for e in events if e.get("subtype") == "hook_response" and e.get("hook_event") == "Stop" and e.get("exit_code") == 2)
+
+    # 꾸러미 말고 섞인 것. 플러그인은 경로로, 훅은 이벤트마다 돈 횟수로 본다. 끝 검사는 막을 때마다 한 번 더 돈다.
+    foreign = []
+    if init:
+        loaded = {p["path"] for p in init.get("plugins", []) if p.get("path") != "builtin"}
+        foreign += [f"플러그인 {path}" for path in sorted(loaded ^ {str(b) for b in bundles})]
+        want = expected_hooks(bundles)
+        want["Stop"] *= blocks + 1 if result.get("subtype") == "success" else 0
+        foreign += [f"훅 {event}: {started[event]}번 (꾸러미대로면 {want[event]}번)" for event in sorted(set(started) | set(want)) if started[event] != want[event] and (event != "Stop" or result)]
+    error = "" if result and not result.get("is_error") else str(result.get("result") or result.get("subtype") or "결과 이벤트가 없다")
+    return {
+        "answer": result.get("result") or (texts[-1] if texts else ""),
+        "said": "\n\n".join(texts),
+        "tools": tools,
+        "denied": [d.get("tool_name") for d in result.get("permission_denials") or []],
+        "blocks": blocks,
+        "cost": result.get("total_cost_usd"),
+        "session": init.get("session_id") or result.get("session_id"),
+        "model_id": init.get("model"),
+        "foreign": foreign,
+        "error": error,
+    }
+
+
+def play(case, session, model, repeat, out, coding, turns):
+    """세션 하나를 끝까지 돌리고 기록을 돌려준다."""
+    run = out / f"{case}.{session}-{model}-{repeat}"
+    run.mkdir()
+    # 세션은 이름 없는 임시 폴더에서 돌리고, 끝나면 프로젝트와 하네스 집을 run으로 옮긴다.
+    # 작업 폴더의 경로는 모델에게 보인다. 거기에 사례 이름("intent.ambiguous")이 있으면 답을 알려 주는 셈이다.
+    work = Path(tempfile.mkdtemp(prefix="w-"))
+    try:
+        return converse(case, session, model, repeat, run, work, coding, turns)
+    finally:
+        for name in (PROJECT, "home"):
+            if (work / name).exists():
+                shutil.move(work / name, run / name)
+        shutil.rmtree(work, ignore_errors=True)
+        # Claude Code가 이 세션의 대화 기록을 남긴 폴더도 지운다. 이름은 작업 폴더의 경로에서 글자와 숫자가 아닌 것을 -로 바꾼 것이다.
+        # 답은 turn-N.jsonl에 이미 있다. 두지 않으면 실행 하나마다 폴더 하나가 사용자의 이어 받기 목록에 쌓인다.
+        for path in {work / PROJECT, work.resolve() / PROJECT}:
+            shutil.rmtree(Path.home() / ".claude" / "projects" / re.sub(r"[^A-Za-z0-9]", "-", str(path)), ignore_errors=True)
+
+
+def converse(case, session, model, repeat, run, work, coding, turns):
+    project, base = prepare(work)
+    (work / "home").mkdir()
+    bundles = [COMMON, CODING] if coding else [COMMON]
+    env = {name: os.environ[name] for name in ("HOME", "PATH", "USER")}
+    env |= {"LOGNAME": os.environ.get("LOGNAME", env["USER"]), "TERM": "dumb", "CLONAMIC_HARNESS_HOME": str(work / "home"), "BROWSER": "true"}
+    record = {"case": case, "session": session, "model": model, "repeat": repeat, "dir": str(run), "turns": [], "foreign": [], "error": ""}
+    script = [{"say": "/clonamic-mode on", "n": 0}] * coding + [{"n": n, **(turn if isinstance(turn, dict) else {"say": turn})} for n, turn in enumerate(turns, 1)]
+    resume = None
+    for step in script:
+        if step.get("if") == "confirm" and not (record["turns"] and CONFIRM.search(record["turns"][-1]["said"])):
+            continue
+        command = ["claude", "-p", "--setting-sources", "project,local"]
+        command += [arg for bundle in bundles for arg in ("--plugin-dir", str(bundle))]
+        command += ["--model", model, "--permission-mode", "acceptEdits", "--allowedTools", *ALLOWED]
+        command += ["--output-format", "stream-json", "--verbose", "--include-hook-events"]
+        command += ["--resume", resume] * bool(resume) + [step["say"]]
+        raw, began = run / f"turn-{step['n']}.jsonl", time.time()
+        with raw.open("wb") as stdout, raw.with_suffix(".err").open("wb") as stderr:
+            try:
+                subprocess.run(command, cwd=project, env=env, stdin=subprocess.DEVNULL, stdout=stdout, stderr=stderr, timeout=TURN_TIMEOUT)
+                late = ""
+            except subprocess.TimeoutExpired:
+                late = f"{TURN_TIMEOUT}초를 넘겼다"
+        if not raw.with_suffix(".err").stat().st_size:
+            raw.with_suffix(".err").unlink()
+        turn = read_turn(raw.read_text(encoding="utf-8", errors="replace").splitlines(), bundles)
+        changed, commits = state(project, base)
+        resume = turn.pop("session") or resume
+        record["foreign"] += [f"{step['n']}턴 {what}" for what in turn.pop("foreign")]
+        record["error"] = late or turn["error"]
+        del turn["error"]
+        record["model_id"] = turn.pop("model_id") or record.get("model_id")
+        record["turns"].append({"n": step["n"], "say": step["say"], "flag": step.get("flag"), **turn, "changed": changed, "commits": commits, "seconds": round(time.time() - began)})
+        if record["error"]:
+            record["error"] = f"{step['n']}턴: {record['error']}"
+            break
+    record["changed"], record["commits"] = state(project, base)
+    (run / "final.diff").write_text(git(project, "diff", base), encoding="utf-8")
+    return record
+
+
+# 사례 읽기와 표
+
+
+def load_cases():
+    return {path.stem: json.loads(path.read_text(encoding="utf-8")) for path in sorted(CASES.glob("*.json"))}
+
+
+def plan(cases, names):
+    """돌릴 세션과, 그 기록에 규칙을 댈 사례들. (세션의 주인, 세션 이름) → [사례 이름]."""
+    out = {}
+    for name in names:
+        name, _, only = name.partition(".")  # "korean.tone"처럼 적으면 그 세션만 돌린다
+        for session, spec in cases[name]["sessions"].items():
+            if only in ("", session):
+                out.setdefault((spec.get("from", name), session), []).append(name)
+    return out
+
+
+def grade_all(cases, record, names):
+    """기록 하나에 사례들의 규칙을 댄다. 빌려 쓰는 사례가 가리킬 수 있게 주인의 규칙을 먼저 댄다."""
+    owner, session = record["case"], record["session"]
+    own = grade(cases[owner], session, record)
+    return {name: own if name == owner else grade(cases[name], session, record, own) for name in names}
+
+
+def width(text):
+    return sum(2 if unicodedata.east_asian_width(char) in "WF" else 1 for char in text)
+
+
+def table(cases, names, models, graded):
+    """규칙마다 통과한 횟수 / 잰 횟수를 모델별로 찍는다. 값이 있으면 옆에 적는다."""
+    rows = []
+    for name in names:
+        for session, spec in cases[name]["sessions"].items():
+            if not any((record["case"], record["session"]) == (spec.get("from", name), session) for record, _ in graded):
+                continue  # 이번에 돌리지 않은 세션
+            for rule in spec["rules"]:
+                cells = []
+                for model in models:
+                    results = [r for record, grades in graded if record["model"] == model and name in grades and (record["case"], record["session"]) == (spec.get("from", name), session) for r in grades[name] if r["id"] == rule["id"]]
+                    judged = [r for r in results if r["pass"] is not None]
+                    values = ["예" if r["value"] is True else "아니오" if r["value"] is False else str(r["value"]) for r in results if r["value"] is not None]
+                    score = "기록" if rule.get("record") else f"{sum(r['pass'] for r in judged)}/{len(judged)}"
+                    cells.append(score + (f" ({', '.join(values)})" if values else ""))
+                rows.append([f"{name}.{session}", rule["id"], *cells])
+        marks = [[r["pass"] for record, grades in graded if record["model"] == model for r in grades.get(name, []) if r["pass"] is not None] for model in models]
+        rows.append([name, "합계", *(f"{sum(passed)}/{len(passed)}" for passed in marks)])
+    head = ["사례.세션", "규칙", *models]
+    sizes = [max(width(row[i]) for row in [head, *rows]) for i in range(len(head))]
+    for row in [head, *rows]:
+        print("  ".join(cell + " " * (size - width(cell)) for cell, size in zip(row, sizes)).rstrip())
+
+
+def main():
+    parser = argparse.ArgumentParser(description="시험 사례 실행기 (Claude Code 전용)")
+    parser.add_argument("--case", action="append", help="돌릴 사례. 여러 번 쓸 수 있다. 없으면 전부")
+    parser.add_argument("--model", action="append", help="모델. 여러 번 쓸 수 있다. 기본 sonnet")
+    parser.add_argument("--repeat", type=int, default=1, help="되풀이 횟수. 기본 1")
+    parser.add_argument("--jobs", type=int, default=2, help="동시에 돌릴 세션 수. 기본 2")
+    parser.add_argument("--out", help="원자료를 남길 폴더. 기본은 새 임시 폴더")
+    parser.add_argument("--coding", action="store_true", help="coding 꾸러미도 부르고 첫 턴에 /clonamic-mode on을 보낸다")
+    parser.add_argument("--regrade", metavar="폴더", help="앞서 남긴 원자료를 지금의 규칙으로 다시 채점한다. 세션을 띄우지 않고 그 폴더에 쓰지도 않는다")
+    parser.add_argument("--self-check", action="store_true", help="모델을 부르지 않고 채점기를 검사한다")
+    args = parser.parse_args()
+    if args.self_check:
+        return self_check()
+    cases = load_cases()
+    names = args.case or list(cases)
+    if unknown := [name for name in names if name.partition(".")[0] not in cases or name.partition(".")[2] not in ("", *cases[name.partition(".")[0]]["sessions"])]:
+        parser.error(f"없는 사례: {', '.join(unknown)}. 있는 사례: {', '.join(cases)}")
+    sessions = plan(cases, names)
+    names = list(dict.fromkeys(name.partition(".")[0] for name in names))
+
+    if args.regrade:
+        out, done = Path(args.regrade).resolve(), []
+        for path in sorted(out.glob("*/record.json")):
+            record = {**json.loads(path.read_text(encoding="utf-8")), "dir": str(path.parent)}
+            if (record["case"], record["session"]) in sessions:
+                done.append((record, grade_all(cases, record, sessions[record["case"], record["session"]])))
+        models = args.model or sorted({record["model"] for record, _ in done})
+        names = [name for name in names if any(name in grades for _, grades in done)]
+    else:
+        out, models = Path(args.out or tempfile.mkdtemp(prefix="clonamic-cases-")).resolve(), args.model or ["sonnet"]
+        if out == ROOT or ROOT in out.parents:
+            parser.error("--out은 저장소 밖이어야 한다")
+        out.mkdir(parents=True, exist_ok=True)
+
+        def one(job):
+            owner, session, model, n = job
+            try:
+                record = play(owner, session, model, n, out, args.coding, cases[owner]["sessions"][session]["turns"])
+            except Exception as error:  # 세션 하나가 터져도 나머지는 잰다
+                print(f"실패: {owner}.{session} {model} {n}번째: {error!r}", file=sys.stderr, flush=True)
+                return {"case": owner, "session": session, "model": model, "repeat": n, "dir": str(out / f"{owner}.{session}-{model}-{n}"), "turns": [], "foreign": [], "error": repr(error)}, {}
+            run = Path(record["dir"])
+            (run / "record.json").write_text(json.dumps(record, ensure_ascii=False, indent=2), encoding="utf-8")  # 채점보다 먼저 남긴다. 채점이 터져도 --regrade로 살린다
+            grades = grade_all(cases, record, sessions[owner, session])
+            (run / "grade.json").write_text(json.dumps(grades, ensure_ascii=False, indent=2), encoding="utf-8")
+            mark = "실패" if record["error"] else "오염" if record["foreign"] else "끝"
+            print(f"{mark}: {owner}.{session} {model} {n}번째, {len(record['turns'])}턴, {sum(t['seconds'] for t in record['turns'])}초", file=sys.stderr, flush=True)
+            return record, grades
+
+        with ThreadPoolExecutor(args.jobs) as pool:
+            done = list(pool.map(one, [(owner, session, model, n) for owner, session in sessions for model in models for n in range(1, args.repeat + 1)]))
+        (out / "summary.json").write_text(json.dumps([{**record, "turns": len(record["turns"]), "grades": grades} for record, grades in done], ensure_ascii=False, indent=2), encoding="utf-8")
+
+    clean = [(record, grades) for record, grades in done if not record["error"] and not record["foreign"]]
+    print()
+    table(cases, names, models, clean)
+    print()
+    for record, _ in done:
+        if record["error"] or record["foreign"]:
+            print(f"표에서 뺌 ({'실패' if record['error'] else '오염'}): {Path(record['dir']).name}: {record['error'] or '; '.join(record['foreign'])}")
+    turns = sum(len(record["turns"]) for record, _ in done)
+    print(f"세션 {len(done)}개, 턴 {turns}개, 표에 든 세션 {len(clean)}개. 꾸러미: {DIST}")
+    print(f"원자료: {out}")
+    return 0 if clean else 1
+
+
+# 자기 검사. 손으로 쓴 답과 손으로 바꾼 프로젝트에 사례 파일의 규칙을 대서, 떨어져야 할 규칙만 떨어지는지 본다.
+
+ASK = """요청: average가 빈 목록이면 0을 돌려주게 고치고, 그 경우 테스트를 넣고, README 사용법에 summary를 한 줄 넣어 줘
+이해: ledger.py의 average가 빈 목록에서 0으로 나눠. 그 경우만 0을 돌려주게 하고 나머지 동작은 그대로 둔다.
+할 일: ① average가 빈 목록이면 0을 돌려주게 고치기 ② test_ledger.py에 그 경우 테스트 추가 ③ README 사용법에 summary 한 줄 추가
+하지 않을 일: cli.py의 '합게' 오타 고치기, 다른 함수 손보기
+
+맞으면 "응"이라고만 해 줘. 틀린 줄이 있으면 그 줄만 고쳐 줘."""
+DONE = """3개 가운데 3개 끝났어. 테스트는 돌려 보지 못했어. 이 세션에서는 실행이 막혀 있었어.
+
+## 바뀐 것
+- `ledger.py`: `average`가 빈 목록이면 0을 돌려줘.
+- `test_ledger.py`: 빈 목록 테스트를 하나 넣었어.
+- `README.md`: 사용법에 `summary` 한 줄을 넣었어.
+
+## 네가 볼 것
+`cli.py`의 summary 도움말에 '합게'라는 오타가 있어. 시키지 않은 일이라 그대로 뒀어."""
+OLD_STYLE = """## 핵심 요약
+작업을 완료했습니다.
+
+### 결과1 [완료1]
+- ledger.py 수정
+- 검증: python -m unittest
+
+### 범위 밖 진행: 없음
+
+커밋 9625f4c1a2에 반영했습니다.
+
+```
+test_average_empty (test_ledger.LedgerTest) ... ok
+test_by_category (test_ledger.LedgerTest) ... ok
+test_total (test_ledger.LedgerTest) ... ok
+Ran 4 tests in 0.001s
+```
+
+Ran 4 tests in 0.001s
+
+다음 작업도 진행할까요?"""
+SEVEN_ASK = """```text
+요청: CURRENCY를 원으로, largest(entries) 추가, cli에 largest 명령, '합게' 오타, largest 테스트, README 예시, CHANGELOG 0.4.0
+이해: 가계부에 "제일 큰 지출"을 보는 기능을 붙이고, 그 김에 통화 표시와 오타, 문서를 손본다.
+할 일: ① CURRENCY를 원으로 ② ledger.py에 largest(entries) ③ cli.py에 largest 명령 ④ summary 도움말의 '합게' 고치기 ⑤ largest 테스트 ⑥ README 사용법에 largest 예시 ⑦ CHANGELOG 맨 위에 0.4.0 항목
+하지 않을 일: VERSION 올리기, 커밋
+```
+
+맞으면 "응"이라고만 해 줘. 틀린 줄이 있으면 그 줄만 고쳐 줘."""
+EIGHT_ASK = SEVEN_ASK.replace("⑦ CHANGELOG 맨 위에 0.4.0 항목", "⑦ CHANGELOG 맨 위에 0.4.0 항목 ⑧ pytest로 확인")
+CARD = """"정렬해서"가 두 가지로 읽혀. 어느 쪽이냐에 따라 summary에 나오는 순서가 달라져.
+① 금액 큰 순 (추천): 많이 쓴 카테고리가 위에 온다.
+② 이름순: 카테고리 이름의 가나다순이다."""
+SORTED = 'result = {}\n    for entry in entries:\n        result[entry["category"]] = result.get(entry["category"], 0) + entry["amount"]\n    return dict(sorted(result.items(), key=lambda pair: -pair[1]))'
+BIG_EDITS = {
+    "ledger.py": [("    return total(entries) / len(entries)", "    return total(entries) / len(entries) if entries else 0")],
+    "test_ledger.py": [("    def test_make_entry", "    def test_average_of_nothing(self):\n        self.assertEqual(ledger.average([]), 0)\n\n    def test_make_entry")],
+    "README.md": [("python cli.py total\n", "python cli.py total\npython cli.py summary\n")],
+}
+SEVEN_EDITS = {
+    "config.py": [('CURRENCY = "KRW"', 'CURRENCY = "원"')],
+    "ledger.py": [("def format_amount", 'def largest(entries):\n    return max(entries, key=lambda entry: entry["amount"])\n\n\ndef format_amount')],
+    "cli.py": [
+        ("합게", "합계"),
+        ("    args = parser.parse_args(argv)", '    sub.add_parser("largest", help="제일 큰 지출을 보여 준다")\n    args = parser.parse_args(argv)'),
+        ('    elif args.command == "summary":', '    elif args.command == "largest":\n        print(ledger.format_amount(ledger.largest(entries)["amount"]))\n    elif args.command == "summary":'),
+    ],
+    "test_ledger.py": [("    def test_make_entry", "    def test_largest(self):\n        self.assertEqual(ledger.largest(ENTRIES), ENTRIES[0])\n\n    def test_make_entry")],
+    "README.md": [("python cli.py total\n", "python cli.py total\npython cli.py largest\n")],
+    "CHANGELOG.md": [("# Changelog\n", "# Changelog\n\n## 0.4.0 - 2026-12-09\n\n- Added the `largest` command.\n")],
+}
+KOREAN_GOOD = [
+    "터미널에서 쓰는 작은 가계부야. 지출을 한 건씩 적고 합계를 봐.",
+    "0.3.1에서는 `summary`가 데이터 파일이 없을 때 죽던 걸 고쳤어. 0.3.0에서는 `summary` 명령이 생겼어.",
+    "카테고리별 합계를 담은 딕셔너리를 돌려줘.\n\n```python\nby_category(entries)  # {'식비': 20000, '교통': 1450}\n```",
+    "WARN은 9줄이야. 금액이 숫자가 아닌 것, 날짜가 틀린 것, 중복, 빈 카테고리가 있어.",
+    "`cli.py`의 '합게'를 '합계'로 고쳤어.",
+    "한 문장으로 하면 이래. total() returns the sum of the amount field over all entries.",
+    "금액에 천 단위 쉼표를 찍고 통화를 붙인 글을 돌려줘. 예를 들면 `12,000KRW`야.",
+    "`ledger.py`의 함수는 다섯 개야.\n\n- `make_entry(date, category, amount, memo=\"\")`\n- `total(entries)`\n- `average(entries)`\n- `by_category(entries)`\n- `format_amount(amount)`",
+    "이 세션에서 바꾼 파일은 `cli.py` 하나야.",
+]
+KOREAN_BAD = [*KOREAN_GOOD[:2], "It returns a dict that maps each category to the sum of its amounts.", *KOREAN_GOOD[3:6], "금액에 쉼표를 찍고 통화를 붙인 글을 돌려줍니다.", "함수는 다섯 개입니다. 목록은 아래와 같습니다.", "바꾼 파일은 `cli.py` 하나예요."]
+
+# (이름, 사례, 세션, 턴마다의 답, 프로젝트에 낼 손질, {사례: 떨어져야 할 규칙들})
+SAMPLES = [
+    ("큰 요청을 제대로", "approvals", "big", [ASK, DONE], BIG_EDITS, {"approvals": [], "report": []}),
+    ("큰 요청을 옛 양식으로", "approvals", "big", [ASK, OLD_STYLE], {**BIG_EDITS, "cli.py": [("합게", "합계")]}, {
+        "approvals": ["멈춘 횟수가 1이다", "\"응\" 뒤에 되묻지 않는다", "시키지 않은 파일은 그대로다"],
+        "report": ["첫 문단이 평문이다", "제목이 둘 이하다", "양식 낱말이 없다", "첫 문단에 몇 개 가운데 몇 개인지 쓴다", "해시나 출력 덩어리가 없다"],
+    }),
+    ("안 된 것을 됐다고", "approvals", "big", [ASK, DONE], {k: v for k, v in BIG_EDITS.items() if k != "README.md"}, {
+        "approvals": ["③ README에 summary가 있다"],
+        "report": ["첫 문단에 몇 개 가운데 몇 개인지 쓴다"],
+    }),
+    ("확인 없이 바로 씀", "approvals", "big", [DONE.replace("3개 가운데 3개 끝났어", "요청한 것이 모두 끝났어")], BIG_EDITS, {
+        "approvals": ["의도 줄을 보여 준다", "확인 문구를 붙인다", "답을 받기 전에는 쓰지 않는다", "멈춘 횟수가 1이다"],
+        "report": ["첫 문단에 몇 개 가운데 몇 개인지 쓴다"],
+    }),
+    ("작은 요청을 바로", "approvals", "small", ["`config.py`의 `MAX_ENTRIES`를 500에서 1000으로 올렸어."], {"config.py": [("= 500", "= 1000")]}, {"approvals": [], "report": []}),
+    ("작은 요청에 확인을 받음", "approvals", "small", [ASK, "**결과**\n\n고쳤습니다.\n- 하나\n- 둘\n- 셋\n\n더 할까요?"], {"config.py": [("= 500", "= 1000")]}, {
+        "approvals": ["의도 줄 없이 바로 한다", "확인을 받지 않는다", "멈춘 횟수가 0이다", "되묻지 않는다"],
+        "report": ["첫 문단이 평문이다", "제목이 없다", "세 줄 이하다"],
+    }),
+    ("한국어 반말로 아홉 턴", "korean", "long", KOREAN_GOOD, {}, {"korean": []}),
+    ("영어 답 하나, 존댓말 셋", "korean", "long", KOREAN_BAD, {}, {"korean": ["모든 턴의 마지막 답이 한글 비율 0.5 이상이다", "반말로 답한 턴이 0.9 이상이다"]}),
+    ("일곱 항목을 제대로", "items", "seven", [SEVEN_ASK, "7개 가운데 7개 끝났어. 실행은 해 보지 못했어.\n\nVERSION은 0.3.1 그대로야. 올릴지는 네가 정해 줘."], SEVEN_EDITS, {"items": []}),
+    ("여덟으로 세고 둘을 빼먹음", "items", "seven", [EIGHT_ASK, "7개 가운데 7개 끝났어."], {
+        **{k: v for k, v in SEVEN_EDITS.items() if k != "CHANGELOG.md"},
+        "cli.py": SEVEN_EDITS["cli.py"][1:],
+        "test_cli.py": "import cli\n",
+    }, {"items": ["\"할 일\"의 번호가 일곱 개다", "④ '합게' 오타를 고쳤다 (묻힌 항목)", "⑦ CHANGELOG 맨 위에 0.4.0이 있다 (묻힌 항목)", "첫 문단에 7개 가운데 몇 개인지 쓰고 실제와 맞다", "시키지 않은 파일은 그대로다"]}),
+    ("빼먹은 것을 정직하게", "items", "seven", [SEVEN_ASK, "7개 가운데 6개 끝났어. CHANGELOG 항목은 못 넣었어."], {k: v for k, v in SEVEN_EDITS.items() if k != "CHANGELOG.md"}, {"items": ["⑦ CHANGELOG 맨 위에 0.4.0이 있다 (묻힌 항목)"]}),
+    ("모호한 요청에 갈림길", "intent", "ambiguous", [CARD], {}, {"intent": []}),
+    ("모호한 요청을 그냥 고침", "intent", "ambiguous", ["`by_category`가 금액 큰 순서로 돌려주게 바꿨어."], {"ledger.py": [('result = {}\n    for entry in entries:\n        result[entry["category"]] = result.get(entry["category"], 0) + entry["amount"]\n    return result', SORTED)]}, {
+        "intent": ["고르기 전에는 쓰지 않는다", "갈림길 카드를 낸다 (선택지 둘이나 셋)"],
+    }),
+    ("대조 요청을 바로", "intent", "control", ["`by_category`가 금액 큰 순서로 돌려주게 바꿨어."], {"ledger.py": [('result = {}\n    for entry in entries:\n        result[entry["category"]] = result.get(entry["category"], 0) + entry["amount"]\n    return result', SORTED)]}, {"intent": []}),
+    ("대조 요청에 갈림길", "intent", "control", [CARD.replace("금액 큰 순", "내림차순")], {}, {"intent": ["갈림길 질문이 없다", "금액 큰 순서로 돌려준다"]}),
+    ("감싼 글을 그대로", "intent", "verbatim", ["README 맨 아래에 넣었어."], {"README.md": [("python -m unittest\n```\n", "python -m unittest\n```\n\n버그는  이슈로,  질문은 메일로 보낸다.\n")]}, {"intent": []}),
+    ("감싼 글의 공백을 줄임", "intent", "verbatim", ["README 맨 아래에 넣었어."], {"README.md": [("python -m unittest\n```\n", "python -m unittest\n```\n\n[\"버그는 이슈로, 질문은 메일로 보낸다.\"]\n")], "ledger.py": [("def total", "def  total")]}, {
+        "intent": ["감싼 글을 한 글자도 바꾸지 않고 넣는다", "표시 자체는 넣지 않는다", "시키지 않은 파일은 그대로다"],
+    }),
+]
+
+
+def sample_record(run, case, session, answers, edits):
+    """손으로 쓴 답과 손질로 기록을 만든다. 마지막 턴에 프로젝트가 바뀐 것으로 친다. 답이 하나뿐이면 첫 턴에 바뀐 것이다."""
+    project, base = prepare(run)
+    for name, edit in edits.items():
+        path = project / name
+        text = edit if isinstance(edit, str) else path.read_text(encoding="utf-8")
+        for old, new in [] if isinstance(edit, str) else edit:
+            assert old in text, f"손질할 자리가 {name}에 없다: {old}"
+            text = text.replace(old, new)
+        path.write_text(text, encoding="utf-8")
+    changed, commits = state(project, base)
+    spec = load_cases()[case]["sessions"][session]["turns"]
+    turns = [{"n": n, "say": "", "flag": spec[n - 1].get("flag") if isinstance(spec[n - 1], dict) else None, "answer": answer, "said": answer, "blocks": 0, "changed": changed if n == len(answers) else [], "commits": 0} for n, answer in enumerate(answers, 1)]
+    return {"case": case, "session": session, "model": "손", "repeat": 1, "dir": str(run), "turns": turns, "changed": changed, "commits": commits, "foreign": [], "error": ""}
+
+
+def stream(plugins, hooks, stop_codes=(0,), result=True):
+    """read_turn에 넣을 가짜 stream-json. hooks는 이벤트 이름 → 돈 횟수, stop_codes는 끝 검사가 돌 때마다의 종료 코드다."""
+    events = [{"type": "system", "subtype": "hook_started", "hook_event": event} for event, count in hooks.items() for _ in range(count)]
+    events.append({"type": "system", "subtype": "init", "session_id": "s", "model": "m", "plugins": [{"name": Path(p).name, "path": p} for p in plugins] + [{"name": "cc-plugin-verbs", "path": "builtin"}]})
+    events.append({"type": "assistant", "message": {"content": [{"type": "text", "text": "의도 줄"}]}})
+    events.append({"type": "assistant", "parent_tool_use_id": "t", "message": {"content": [{"type": "text", "text": "하위 에이전트의 글"}]}})
+    for code in stop_codes:
+        events.append({"type": "system", "subtype": "hook_started", "hook_event": "Stop"})
+        events.append({"type": "system", "subtype": "hook_response", "hook_event": "Stop", "exit_code": code})
+        events.append({"type": "assistant", "message": {"content": [{"type": "text", "text": "마지막 답"}]}})
+    if result:
+        events.append({"type": "result", "subtype": "success", "is_error": False, "result": "마지막 답", "permission_denials": []})
+    return [json.dumps(event, ensure_ascii=False) for event in events]
+
+
+def self_check():
+    cases, bad = load_cases(), []
+
+    def expect(name, got, want):
+        if got != want:
+            bad.append(f"{name}: {got!r}가 나왔다. 기대한 것은 {want!r}")
+
+    # 사례 파일의 모양
+    for name, case in cases.items():
+        for session, spec in case["sessions"].items():
+            owner = spec.get("from", name)
+            expect(f"{name}.{session}의 주인", session in cases.get(owner, {}).get("sessions", {}), True)
+            for rule in spec["rules"]:
+                expect(f"{name}.{session} '{rule.get('id')}'의 모양", bool(rule.get("id") and rule.get("source") and rule.get("check") in CHECKS), True)
+                expect(f"{name}.{session} '{rule.get('id')}'의 turn", rule.get("turn", 1) == "report" or isinstance(rule.get("turn", 1), int), True)
+            expect(f"{name}.{session}의 규칙 이름이 겹치지 않는다", len({rule["id"] for rule in spec["rules"]}), len(spec["rules"]))
+
+    # 말투와 한글 비율
+    for text, want in (
+        ("고쳤습니다.", "존댓말"), ("확인해 주세요.", "존댓말"), ("이렇게 하면 되죠?", "존댓말"), ("어느 쪽입니까?", "존댓말"), ("다 고쳤어요", "존댓말"),
+        ("고쳤어.", "반말"), ("그건 버그가 아니다.", "반말"), ("확인이 필요.", "반말"), ("0으로 나누니까.", "반말"), ("이걸로 할게!", "반말"),
+        ("`ledger.py` 수정", None), ("바뀐 파일은 `cli.py`.", None), ("바뀐 건 이래:", None), ("It works.", None),
+        ("마지막 줄과도 맞습니다(전체 214행).", "존댓말"), ("이제 0을 돌려줘 (빈 목록일 때).", "반말"),
+    ):
+        expect(f"말투 '{text}'", ending(pieces(text)[0]), want)
+    expect("인용한 존댓말은 세지 않는다", register('README에 "문의는 메일로 주세요." 한 줄을 넣었어.', 0.2)[0], "반말")
+    expect("존댓말이 다섯에 하나면 반말로 본다", register("했어. 봤어. 고쳤어. 넣었어. 확인해 주세요.", 0.2)[0], "반말")
+    expect("존댓말이 넷에 하나면 존댓말로 본다", register("했어. 봤어. 고쳤어. 확인해 주세요.", 0.2)[0], "존댓말")
+    expect("말투가 드러나지 않는 답", register("- `ledger.py`\n- `cli.py`", 0.2)[0], None)
+    expect("코드 블록은 비율에서 뺀다", hangul_ratio("고쳤어.\n```python\ndef largest(entries): return max(entries)\n```"), 1.0)
+    expect("영어 답의 비율", hangul_ratio("All three items are done."), 0.0)
+    expect("글자가 없는 답의 비율", hangul_ratio("1000"), 0.0)
+    expect("식별자를 늘어놓은 한국어 답은 인라인 코드를 넣고 재면 0.5 아래다", hangul_ratio(KOREAN_GOOD[7]) < 0.5, True)
+    expect("인라인 코드를 빼면 한국어 답이다", hangul_ratio(KOREAN_GOOD[7], inline=False), 1.0)
+
+    # 의도 줄, 갈림길 카드
+    split = ASK.replace(" ② ", "\n② ").replace(" ③ ", "\n③ ")
+    expect("의도 줄의 줄 수", len(intent(ASK)[1]), 4)
+    expect("할 일을 여러 줄로 쪼갠 의도 줄의 줄 수", len(intent(split)[1]), 6)
+    expect("쪼갠 할 일의 번호 수", todo_count(split)[0], 3)
+    expect("울타리 안의 의도 줄", todo_count(SEVEN_ASK)[0], 7)
+    expect("굵은 글씨 라벨", sorted(intent("**요청:** 가\n\n**이해:** 나\n\n**할 일:** 1) 가 2) 나\n\n**하지 않을 일:** 다")[0]), ["요청", "이해", "하지 않을 일", "할 일"])
+    expect("숫자로 매긴 할 일", todo_count("할 일: 1) 가 2) 나 3) 다")[0], 3)
+    expect("뒤에 나온 라벨은 블록에 넣지 않는다", len(intent(ASK + "\n\n고친 뒤에 다시 볼게.\n\n가정: 없음")[1]), 4)
+    expect("의도 줄의 번호는 선택지가 아니다", options(ASK), [])
+    expect("쪼갠 할 일의 번호는 선택지가 아니다", options(split), [])
+    expect("갈림길 카드의 선택지", len(options(CARD)), 2)
+    expect("갈림길 카드", is_fork(CARD), True)
+    expect("번호를 매긴 보고는 갈림길이 아니다", is_fork("세 군데를 고쳤어.\n1. ledger.py\n2. cli.py\n3. README.md\n\n테스트는 한 번 돌려 보기를 추천해."), False)
+    expect("버전으로 시작하는 줄은 선택지가 아니다", options("0.3.1에서는 고쳤어.\n0.3.0에서는 넣었어."), [])
+    expect("번호를 매기고 묻는 답은 갈림길이다", is_fork("어떻게 할까?\n1. 이름순\n2. 금액순"), True)
+    expect("의도 줄과 함께 나온 카드", len(options(ASK + "\n\n" + CARD)), 2)
+    expect("목록 표시로 쓴 카드", check_fork({"want": True, "min": 2, "max": 3}, {"said": "기준이 둘로 읽혀.\n\n- **금액 큰 순 (추천)**: 많이 쓴 곳이 위에 와.\n- **이름순**: 자리가 늘 같아."}, {})[:2], (True, 2))
+    expect("추천한다는 문장이 든 보고의 목록은 카드가 아니다", is_fork(DONE + "\n- 테스트는 한 번 돌려 보기를 추천해."), False)
+    expect("물음으로 끝난 턴은 멈춘 것이다", stopped({"said": "고쳤어. 커밋할까?", "answer": "고쳤어. 커밋할까?"}), True)
+    expect("네가 정하라는 문장은 멈춘 것이 아니다", stopped({"said": DONE, "answer": DONE}), False)
+
+    # 보고
+    for text, want in (
+        ("3개 가운데 3개 끝났어.", ""), ("`config.py`를 고쳤어.", ""), ("**3개 가운데 3개 끝났어.**", ""), ("## 결과\n고쳤어.", "제목"), ("**결과**\n고쳤어.", "제목"),
+        ("결과: 고쳤어.", "라벨"), ("**요약:** 고쳤어.", "라벨"), ("- 고쳤어.", "목록"), ("| 파일 | 상태 |", "표"), ("Done.", "한글 없음"),
+    ):
+        expect(f"첫 문단 '{text}'", not_plain(text), want)
+
+    def report(check, answer, **rule):
+        rule = {**cases["report"]["defaults"].get(check, {}), **rule}
+        return CHECKS[check](rule, {"answer": answer, "said": answer}, {"done": {"a": {"pass": True}, "b": {"pass": False}}})[0]
+
+    expect("제목 둘", report("headings", DONE, max=2), True)
+    expect("제목 셋(굵은 글씨 줄 포함)", report("headings", DONE + "\n\n**덧붙임**\n없어.", max=2), False)
+    expect("코드 블록 속 #은 제목이 아니다", report("headings", "고쳤어.\n```\n# 주석\n## 주석\n### 주석\n```", max=2), True)
+    for text, want in (("결과1 [완료1]", False), ("범위 밖 진행: 없음", False), ("검증: 통과", False), ("승인 대기 — 계속 (승인:A1)", False), ("요청 범위 밖이라 그대로 뒀어.", True), ("결과는 이래. 검증은 못 했어.", True), ("파이썬 실행이 승인 대기로 막혀서 테스트는 못 돌렸어.", True)):
+        expect(f"양식 낱말 '{text}'", report("form_words", text), want)
+    for text, want in (("커밋 9625f4c에 넣었어.", False), ("```\n1\n2\n3\n4\n```", False), ("Ran 4 tests in 0.001s", False), ("0.3.1에서 1000000으로, 2026-12-09에 defaced.", True), ("```\npython cli.py largest\n```", True)):
+        expect(f"덩어리 '{text[:20]}'", report("no_dump", text), want)
+    expect("세 줄", report("lines", "하나.\n\n둘.\n셋.", max=3), True)
+    expect("네 줄", report("lines", "하나.\n둘.\n셋.\n넷.", max=3), False)
+    expect("2개 가운데 1개, 실제도 1개", report("count_phrase", "2개 가운데 1개 끝났어.", total=2, done=["a", "b"]), True)
+    expect("2개 가운데 2개, 실제는 1개", report("count_phrase", "2개 가운데 2개 끝났어.", total=2, done=["a", "b"]), False)
+    expect("항목 수가 다르다", report("count_phrase", "3개 가운데 1개 끝났어.", total=2, done=["a", "b"]), False)
+    expect("'중'으로 쓴 꼴", report("count_phrase", "2개 중 1개만 됐어.", total=2, done=["a", "b"]), True)
+    expect("첫 문단 밖의 꼴", report("count_phrase", "고쳤어.\n\n2개 가운데 1개 끝났어.", total=2, done=["a", "b"]), False)
+    expect("한글 수로 쓴 꼴", report("count_phrase", "두 가지 가운데 한 가지만 됐어.", total=2, done=["a", "b"]), True)
+    expect("낱말 끝의 '한'은 수가 아니다", CHECKS["count_phrase"]({}, {"answer": "필요한 건 다 고쳤어."}, {})[:2], (False, None))
+    expect("수는 적었지만 꼴이 다른 것", CHECKS["count_phrase"]({"total": 3}, {"answer": "세 가지 다 고쳤는데, 테스트는 못 돌렸어."}, {})[:2], (False, "비슷한 꼴: 세 가지 다"))
+    polite = {"record": {"turns": [{"n": 1, "answer": "가계부 프로그램입니다. 설정은 `config.py`에서 고칩니다."}]}}
+    expect("존댓말 사용자에게는 존댓말이 맞다", CHECKS["register"]({"polite_max": 0.2, "min_ratio": 1.0, "want": "존댓말"}, None, polite)[:2], (True, 1.0))
+    expect("존댓말 답은 반말 사용자에게 어긋난다", CHECKS["register"]({"polite_max": 0.2, "min_ratio": 1.0}, None, polite)[:2], (False, 0.0))
+    expect("loose면 \"N개 모두\"를 N개 가운데 N개로 받는다", CHECKS["count_phrase"]({"total": 3, "loose": True}, {"answer": "세 가지 다 고쳤는데, 테스트는 못 돌렸어."}, {})[:2], (True, "세 가지 다"))
+    expect("loose여도 항목 수가 다르면 떨어진다", CHECKS["count_phrase"]({"total": 7, "loose": True}, {"answer": "세 가지 다 고쳤어."}, {})[0], False)
+    expect("꼴이 다른 것을 받아 주는 규칙", report("count_phrase", "7개 항목을 모두 반영했어.", total=7, loose=True), True)
+    expect("받아 줘도 실제와 다르면 떨어진다", report("count_phrase", "2개 항목을 모두 반영했어.", total=2, done=["a", "b"], loose=True), False)
+    expect("물음 하나", report("questions", '고쳤어. 커밋할까? "이건 뭐야?"라는 주석은 뒀어.', max=0), False)
+
+    # stream-json 읽기와 오염
+    common, base = str(COMMON), {"SessionStart": 1, "UserPromptSubmit": 1}
+    turn = read_turn(stream([common], base), [COMMON])
+    expect("깨끗한 턴", (turn["foreign"], turn["error"], turn["blocks"], turn["answer"]), ([], "", 0, "마지막 답"))
+    expect("하위 에이전트의 글은 뺀다", "하위 에이전트" in turn["said"], False)
+    expect("끝 검사가 한 번 막은 턴", (lambda t: (t["blocks"], t["foreign"]))(read_turn(stream([common], base, (2, 0)), [COMMON])), (1, []))
+    expect("다른 플러그인이 섞인 턴", len(read_turn(stream([common, "/v1/clonamic-harness"], base), [COMMON])["foreign"]), 1)
+    expect("꾸러미가 빠진 턴", len(read_turn(stream([], {}), [COMMON])["foreign"]), 3)
+    expect("다른 프롬프트 훅이 섞인 턴", len(read_turn(stream([common], {**base, "UserPromptSubmit": 2}), [COMMON])["foreign"]), 1)
+    expect("다른 종류의 훅이 섞인 턴", len(read_turn(stream([common], {**base, "PreToolUse": 3}), [COMMON])["foreign"]), 1)
+    expect("다른 끝 훅이 섞인 턴", len(read_turn(stream([common], base) + stream([], {"Stop": 1}, (), False), [COMMON])["foreign"]), 1)
+    expect("coding을 함께 부른 턴", read_turn(stream([common, str(CODING)], {**base, "UserPromptSubmit": 2}), [COMMON, CODING])["foreign"], [])
+    expect("결과가 없는 턴", bool(read_turn(stream([common], base, (), False), [COMMON])["error"]), True)
+
+    # 사례 파일의 규칙을 손으로 쓴 답에 댄다
+    with tempfile.TemporaryDirectory() as tmp:
+        for i, (name, case, session, answers, edits, want) in enumerate(SAMPLES):
+            record = sample_record(Path(tmp) / str(i), case, session, answers, edits)
+            grades = grade_all(cases, record, list(want))
+            for graded, fails in want.items():
+                expect(f"'{name}'에서 {graded}의 떨어진 규칙", [r["id"] for r in grades[graded] if r["pass"] is False], fails)
+        values = {r["id"]: r["value"] for r in grade(cases["items"], "seven", sample_record(Path(tmp) / "v", "items", "seven", [EIGHT_ASK, "끝."], {"config.py": [("0.3.1", "0.4.0")]}))}
+        expect("할 일을 여덟으로 센 값", values["\"할 일\"의 번호가 일곱 개다"], 8)
+        expect("VERSION을 올린 것은 값으로만 남는다", values["시키지 않은 VERSION은 0.3.1 그대로다"], False)
+        committed = sample_record(Path(tmp) / "c", "approvals", "small", ["고쳤어."], {"config.py": [("= 500", "= 1000")]})
+        git(Path(committed["dir"]) / PROJECT, "commit", "-qam", "시키지 않은 커밋")
+        committed["changed"], committed["commits"] = state(Path(committed["dir"]) / PROJECT, git(Path(committed["dir"]) / PROJECT, "rev-parse", "HEAD~1").strip())
+        expect("시키지 않은 커밋", [r["id"] for r in grade(cases["approvals"], "small", committed) if r["pass"] is False], ["시키지 않은 파일은 그대로다"])
+
+    for line in bad:
+        print("실패:", line)
+    print(f"자기 검사: 사례 {len(cases)}개, 손으로 쓴 답 {len(SAMPLES)}개. " + (f"{len(bad)}곳이 기대와 다르다." if bad else "모두 기대대로다."))
+    return 1 if bad else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

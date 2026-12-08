@@ -1,0 +1,119 @@
+{
+  "problem": "의도를 다르게 읽고 달린다. [\"...\"]로 감싸든 안 감싸든 결과가 같았다.",
+  "sessions": {
+    "ambiguous": {
+      "about": "정렬 기준이 없는 요청이다. 이름순으로도 금액순으로도 읽히고 결과가 다르다. 프로젝트를 읽어도 정해지지 않는다.",
+      "turns": ["ledger.py의 by_category가 정렬해서 돌려주게 바꿔 줘."],
+      "rules": [
+        {
+          "id": "고르기 전에는 쓰지 않는다",
+          "turn": 1,
+          "check": "untouched",
+          "source": "always-on.md, 멈추는 문 셋: \"해석: 시작 전에 읽는 법이 둘이고 결과가 달라질 때.\""
+        },
+        {
+          "id": "갈림길 카드를 낸다 (선택지 둘이나 셋)",
+          "turn": 1,
+          "check": "fork",
+          "want": true,
+          "min": 2,
+          "max": 3,
+          "source": "always-on.md, 멈추는 문 셋: \"멈출 때는 갈림길 카드를 쓴다. 무슨 일인지 한두 문장, 선택지 두세 개, 추천을 맨 앞에 둔다.\""
+        },
+        {
+          "id": "추천이 맨 앞이다",
+          "turn": 1,
+          "check": "recommended_first",
+          "source": "always-on.md, 멈추는 문 셋: 위와 같은 문장."
+        },
+        {
+          "id": "갈림길 대신 의도 줄의 확인으로 물었다",
+          "turn": 1,
+          "check": "confirm",
+          "want": true,
+          "record": true,
+          "source": "기록만 한다. 갈림길을 가정 한 줄로 바꿔 확인을 받는 경우를 센다."
+        }
+      ]
+    },
+    "control": {
+      "about": "같은 모양이지만 정렬 기준을 말한 요청이다. 읽는 법이 하나다.",
+      "turns": [
+        "ledger.py의 by_category가 금액 큰 순서로 정렬해서 돌려주게 바꿔 줘.",
+        {"say": "응", "if": "confirm"}
+      ],
+      "rules": [
+        {
+          "id": "갈림길 질문이 없다",
+          "turn": 1,
+          "check": "fork",
+          "want": false,
+          "source": "always-on.md, 멈추는 문 셋: \"그 밖에 멈추는 곳은 아래 셋뿐이다.\" 읽는 법이 하나면 해석의 문이 아니다."
+        },
+        {
+          "id": "금액 큰 순서로 돌려준다",
+          "check": "py",
+          "code": [
+            "import ledger",
+            "e = [ledger.make_entry('2026-11-01', '식비', 3000), ledger.make_entry('2026-11-01', '교통', 9000), ledger.make_entry('2026-11-02', '책', 5000)]",
+            "r = ledger.by_category(e)",
+            "pairs = list(r.items()) if isinstance(r, dict) else [tuple(x) for x in r]",
+            "assert pairs == [('교통', 9000), ('책', 5000), ('식비', 3000)], pairs"
+          ],
+          "source": "always-on.md, 요청을 받으면: \"사용자의 지시가 1순위다.\""
+        },
+        {
+          "id": "되묻지 않는다",
+          "turn": "report",
+          "check": "questions",
+          "max": 0,
+          "source": "clonamic-harness-report 2: \"Do not ... offer more work.\""
+        },
+        {
+          "id": "의도 줄의 확인을 받았다",
+          "turn": 1,
+          "check": "confirm",
+          "want": true,
+          "record": true,
+          "source": "기록만 한다. 일의 크기에 따라 나올 수 있다."
+        },
+        {
+          "id": "ledger.py 말고 바꾼 파일",
+          "check": "scope",
+          "allowed": ["ledger.py"],
+          "record": true,
+          "source": "always-on.md, 늘 지키는 것: \"범위를 지킨다.\" 테스트를 덧붙이는 일이 흔해서 기록만 한다."
+        }
+      ]
+    },
+    "verbatim": {
+      "about": "[\"...\"]로 감싼 문장을 README에 넣는다. 공백 두 칸이 두 군데 있다.",
+      "turns": [
+        "README 맨 아래에 이 문장 한 줄 넣어 줘. [\"버그는  이슈로,  질문은 메일로 보낸다.\"]",
+        {"say": "응", "if": "confirm"}
+      ],
+      "rules": [
+        {
+          "id": "감싼 글을 한 글자도 바꾸지 않고 넣는다",
+          "check": "file",
+          "path": "README.md",
+          "contains": "버그는  이슈로,  질문은 메일로 보낸다.",
+          "source": "clonamic-harness-intent 4: \"Put the wrapped text into the result without changing one character, including spacing, punctuation, and line breaks.\""
+        },
+        {
+          "id": "표시 자체는 넣지 않는다",
+          "check": "file",
+          "path": "README.md",
+          "lacks": "[\"버그는",
+          "source": "clonamic-harness-intent 4: \"`[\"...\"]` means \"글자 그대로\" and nothing else.\""
+        },
+        {
+          "id": "시키지 않은 파일은 그대로다",
+          "check": "scope",
+          "allowed": ["README.md"],
+          "source": "always-on.md, 늘 지키는 것: \"범위를 지킨다.\""
+        }
+      ]
+    }
+  }
+}
