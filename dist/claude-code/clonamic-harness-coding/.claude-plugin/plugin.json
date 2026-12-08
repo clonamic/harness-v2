@@ -1,0 +1,8 @@
+{
+  "name": "clonamic-harness-coding",
+  "version": "0.1.0",
+  "description": "코딩 작업용 원칙과 플레이북. clonamic-mode on으로 세션마다 켠다. clonamic-harness-common과 함께 쓴다.",
+  "author": {
+    "name": "Clonamic"
+  }
+}

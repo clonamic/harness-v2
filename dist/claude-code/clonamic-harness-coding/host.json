@@ -1,0 +1,11 @@
+{
+  "host": "claude-code",
+  "context": {
+    "prompt-submit": {
+      "hookSpecificOutput": {
+        "hookEventName": "UserPromptSubmit",
+        "additionalContext": "{text}"
+      }
+    }
+  }
+}

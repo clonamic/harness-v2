@@ -16,7 +16,13 @@
     "model-std": "sonnet",
     "model-lite": "haiku"
   },
-  "effort": ["low", "medium", "high", "xhigh", "max"],
+  "effort": {
+    "최고": "xhigh",
+    "높음": "high",
+    "보통": "medium",
+    "낮음": "low"
+  },
+  "effort-values": ["low", "medium", "high", "xhigh", "max"],
   "skill": {
     "user-only": {
       "frontmatter": {"disable-model-invocation": true}
@@ -25,7 +31,9 @@
   "hooks": {
     "config": "hooks/hooks.json",
     "command": "python3 -I \"${CLAUDE_PLUGIN_ROOT}/hooks/hook.py\" {mode}",
-    "context_shape": "hookSpecificOutput.additionalContext",
+    "context_shape": {
+      "hookSpecificOutput": {"hookEventName": "{event}", "additionalContext": "{text}"}
+    },
     "block": "exit-2-stderr",
     "events": {
       "session-start": {"event": "SessionStart"},

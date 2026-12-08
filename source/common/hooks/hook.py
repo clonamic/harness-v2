@@ -6,7 +6,7 @@ stop           마지막 답(코드 블록 뺀 것)이 20자 이상인데 한글
                그렇게 다시 쓴 답은 통과시켜서 끝없이 돌지 않게 한다.
 question-card  질문 카드의 질문, 선택지 제목과 설명에 한글이 없으면 막는다.
 
-꾸러미를 만들 때 적어 둔 host.json을 읽어 그 환경의 모양으로 돌려준다.
+넣을 글을 감싸는 모양은 꾸러미를 만들 때 host.json에 적어 둔다. 환경이 늘어도 이 파일은 그대로다.
 훅이 고장 나도 사용자의 작업은 막지 않는다. 오류는 모두 통과(0)다.
 """
 import json
@@ -20,18 +20,11 @@ FENCE = re.compile(r"```.*?```", re.S)
 TURN_LINE = "답은 한국어로 쓴다."
 BLOCK = 2
 
-# 넣을 글을 감싸는 모양. 환경이 늘면 hosts/에 모양 이름을 적고 여기에 한 줄을 더한다.
-CONTEXT_SHAPES = {
-    "hookSpecificOutput.additionalContext": lambda event, text: {
-        "hookSpecificOutput": {"hookEventName": event, "additionalContext": text}
-    },
-}
-
 
 def context(mode, text):
-    host = json.loads((ROOT / "host.json").read_bytes())
-    shape = CONTEXT_SHAPES[host["context_shape"]]
-    sys.stdout.write(json.dumps(shape(host["events"][mode], text)))
+    # host.json의 context[mode]는 그 환경이 받는 모양이고, 글이 들어갈 자리에 "{text}"가 있다.
+    shape = json.loads((ROOT / "host.json").read_bytes())["context"][mode]
+    sys.stdout.write(json.dumps(shape).replace('"{text}"', json.dumps(text)))
     return 0
 
 

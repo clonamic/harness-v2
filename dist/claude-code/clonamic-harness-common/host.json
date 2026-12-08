@@ -1,10 +1,41 @@
 {
   "host": "claude-code",
-  "context_shape": "hookSpecificOutput.additionalContext",
-  "events": {
-    "session-start": "SessionStart",
-    "prompt-submit": "UserPromptSubmit",
-    "stop": "Stop",
-    "question-card": "PreToolUse"
+  "context": {
+    "session-start": {
+      "hookSpecificOutput": {
+        "hookEventName": "SessionStart",
+        "additionalContext": "{text}"
+      }
+    },
+    "prompt-submit": {
+      "hookSpecificOutput": {
+        "hookEventName": "UserPromptSubmit",
+        "additionalContext": "{text}"
+      }
+    },
+    "stop": {
+      "hookSpecificOutput": {
+        "hookEventName": "Stop",
+        "additionalContext": "{text}"
+      }
+    },
+    "question-card": {
+      "hookSpecificOutput": {
+        "hookEventName": "PreToolUse",
+        "additionalContext": "{text}"
+      }
+    }
+  },
+  "models": {
+    "model-max": "fable",
+    "model-high": "opus",
+    "model-std": "sonnet",
+    "model-lite": "haiku"
+  },
+  "effort": {
+    "최고": "xhigh",
+    "높음": "high",
+    "보통": "medium",
+    "낮음": "low"
   }
 }
