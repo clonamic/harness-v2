@@ -55,12 +55,22 @@ Claude Code, Codex, Grok Build(옛 Cursor), Antigravity(agy)다. 환경마다 �
 ## 지금 상태
 
 - [x] 설계
-- [ ] 1단계: common의 최소 묶음과 Claude Code 꾸러미
+- [x] 1단계: common의 최소 묶음과 Claude Code 꾸러미
 - [ ] 2단계: coding (색인, pstack 원칙과 플레이북 옮기기, 등급 적용)
 - [ ] 3단계: 설정 파일, 채팅으로 고치기, 설정 화면
 - [ ] 4단계: 다른 세 환경의 꾸러미와 동작 확인
 - [ ] 5단계: 시험 사례
 - [ ] 6단계: v1에서 v2로 전환
+
+## 만들고 검사하기
+
+```bash
+python3.14 tools/build.py    # source/와 hosts/에서 dist/의 꾸러미를 만든다
+python3.14 checks/run.py     # 검사 여섯 가지를 돌린다
+claude -p --setting-sources project,local --plugin-dir dist/claude-code/clonamic-harness-common "..."
+```
+
+마지막 줄은 설치하지 않고 한 세션에만 불러 써 보는 방법이다. 사용자 설정을 빼고 띄우므로 v1 규칙이 섞이지 않는다.
 
 ## 문서
 
