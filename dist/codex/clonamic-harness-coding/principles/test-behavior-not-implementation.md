@@ -21,5 +21,5 @@ Keep a test that catches the first edit and survives the second. Rewrite or dele
 - Assert the error type callers branch on, not the message.
 
 ```text
-`calculateTotal` 테스트 셋 가운데 둘을 다시 썼어. 내부 함수가 몇 번 불렸는지만 봐서, 합계를 틀리게 바꿔도 통과하던 테스트야. 이제는 입력과 기대 합계를 직접 적어.
+`calculateTotal` 테스트 셋 가운데 둘을 다시 썼습니다. 내부 함수가 몇 번 불렸는지만 봐서, 합계를 틀리게 바꿔도 통과하던 테스트입니다. 이제는 입력과 기대 합계를 직접 적습니다.
 ```

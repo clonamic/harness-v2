@@ -14,5 +14,5 @@ When the work is not trivial, build the tool that does it: a codemod, a script, 
 - Build the smallest script that does or proves the job. Never a framework.
 
 ```text
-이름 바꾸기 83곳은 손으로 하지 않고 `scripts/rename_field.py`로 했어. 첫 파일은 손으로 고친 뒤 스크립트를 돌려 같은 결과가 나오는지 맞춰 봤고, 다시 돌려도 바뀌는 게 없어.
+이름 바꾸기 83곳은 손으로 하지 않고 `scripts/rename_field.py`로 했습니다. 첫 파일은 손으로 고친 뒤 스크립트를 돌려 같은 결과가 나오는지 맞춰 봤고, 다시 돌려도 바뀌는 게 없습니다.
 ```

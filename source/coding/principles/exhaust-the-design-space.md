@@ -13,5 +13,5 @@ This covers architecture and new interactions. It also covers product design dec
 Keep the variants cheap and throwaway, per `playbooks/prototype.md`. When an implementation admits several valid shapes, run them against each other per `methods/arena.md`.
 
 ```text
-순서 바꾸기를 세 가지로 만들어 견줘 봤고, 손잡이를 잡아 끄는 방식을 추천해. 줄 전체를 끄는 방식은 휴대폰에서 스크롤과 부딪혔고, 길게 누르는 방식은 반응이 늦게 느껴졌어. 셋 다 `scratch/reorder/`에서 눌러 볼 수 있어.
+순서 바꾸기를 세 가지로 만들어 견줘 봤고, 손잡이를 잡아 끄는 방식을 추천합니다. 줄 전체를 끄는 방식은 휴대폰에서 스크롤과 부딪혔고, 길게 누르는 방식은 반응이 늦게 느껴졌습니다. 셋 다 `scratch/reorder/`에서 눌러 볼 수 있습니다.
 ```

@@ -18,7 +18,7 @@ You own pixel-exact equivalence. The baseline is the spec, and you do not touch 
 Give the components migrated, the diff result for each, where the baseline harness is, and what is left.
 
 ```text
-12개 가운데 9개를 옮겼고 아홉 모두 차이가 0픽셀이야.
-남은 셋은 `DatePicker`, `Tooltip`, `Modal`이야. `Tooltip`은 그림자에서 14픽셀이 달라서 원인을 보는 중이고, 나머지 둘은 시작하지 않았어.
-기준 화면과 비교 스크립트는 `tests/visual/`에 있어. 기준 화면은 건드리지 않았어.
+12개 가운데 9개를 옮겼고 아홉 모두 차이가 0픽셀입니다.
+남은 셋은 `DatePicker`, `Tooltip`, `Modal`입니다. `Tooltip`은 그림자에서 14픽셀이 달라서 원인을 보는 중이고, 나머지 둘은 시작하지 않았습니다.
+기준 화면과 비교 스크립트는 `tests/visual/`에 있습니다. 기준 화면은 건드리지 않았습니다.
 ```

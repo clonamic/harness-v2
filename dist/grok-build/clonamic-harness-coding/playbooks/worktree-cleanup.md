@@ -36,7 +36,7 @@ Nothing reviews this work before it deletes, so the gates below are the review. 
 Give `df -h /` before and after with the space reclaimed, the worktrees pruned, and one line for each one held back with its reason.
 
 ```text
-워크트리 열넷 가운데 아홉을 지워서 41GB가 비었어. 디스크 여유는 12GB에서 53GB가 됐어.
-남긴 다섯 가운데 둘은 커밋하지 않은 수정이 있고, 둘은 PR이 열려 있고, 하나는 어제까지 쓴 흔적이 있어.
-수정이 남은 둘은 네가 정해 줘: feature-export는 파일 셋, fix-login은 파일 하나가 커밋되지 않았어.
+워크트리 열넷 가운데 아홉을 지워서 41GB가 비었습니다. 디스크 여유는 12GB에서 53GB가 됐습니다.
+남긴 다섯 가운데 둘은 커밋하지 않은 수정이 있고, 둘은 PR이 열려 있고, 하나는 어제까지 쓴 흔적이 있습니다.
+수정이 남은 둘은 직접 정해 주세요: feature-export는 파일 셋, fix-login은 파일 하나가 커밋되지 않았습니다.
 ```

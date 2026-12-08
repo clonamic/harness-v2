@@ -18,5 +18,5 @@ Two tests:
 - Can this be a pure function the shell just calls? If yes, extract it.
 
 ```text
-금액 검사는 요청을 받는 핸들러 한 곳으로 모았어. 안쪽 함수 셋에 있던 같은 검사는 지웠어. 거기까지 오는 값은 이미 `Amount` 타입이야.
+금액 검사는 요청을 받는 핸들러 한 곳으로 모았습니다. 안쪽 함수 셋에 있던 같은 검사는 지웠습니다. 거기까지 오는 값은 이미 `Amount` 타입입니다.
 ```

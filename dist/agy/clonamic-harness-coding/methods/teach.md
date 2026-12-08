@@ -23,6 +23,6 @@ Write the way you would explain it to a colleague. Tight, not terse: cut filler 
 The reply is the explanation itself, never a report on what you did. Lead with the main point. End with the threads worth following.
 
 ```text
-가상 스크롤은 화면에 보이는 항목만 그리고 나머지는 그리지 않는 방법이야. 이 채팅 화면에서는 두 부분으로 돌아. 하나는 화면에 그리는 쪽이고, 하나는 디스크에서 읽어 오는 쪽이야. 항목이 버퍼 밖으로 밀려나면 DOM 노드와 메모리에 있던 데이터가 함께 버려져.
-위로 올릴 때 버린 항목을 되살리는 순서도 볼까? 아니면 왜 둘로 나눴는지부터 볼까?
+가상 스크롤은 화면에 보이는 항목만 그리고 나머지는 그리지 않는 방법입니다. 이 채팅 화면에서는 두 부분으로 돌아갑니다. 하나는 화면에 그리는 쪽이고, 하나는 디스크에서 읽어 오는 쪽입니다. 항목이 버퍼 밖으로 밀려나면 DOM 노드와 메모리에 있던 데이터가 함께 버려집니다.
+위로 올릴 때 버린 항목을 되살리는 순서도 볼까요? 아니면 왜 둘로 나눴는지부터 볼까요?
 ```

@@ -54,7 +54,7 @@ When you proved it in a stand-in for the real target (a container in place of a 
 Say where the skill lives, which surface it drives and with what, which feature you proved and where its evidence is, and what stays unproven.
 
 ```text
-노트 앱 검증 스킬을 프로젝트의 스킬 폴더에 만들었어. 기능 셋 가운데 노트 만들기만 실제로 돌렸고, 검색과 보관은 지도만 썼어.
-웹 화면은 저장소에 있던 브라우저 테스트 도구로 몰아. 노트 만들기는 띄우기부터 정리까지 한 번 돌렸고, 정리한 뒤에도 증거가 남아 있었어.
-컨테이너에서 돌려서, 실제 서버에 필요한 인증서 설치는 확인하지 못했어.
+노트 앱 검증 스킬을 프로젝트의 스킬 폴더에 만들었습니다. 기능 셋 가운데 노트 만들기만 실제로 돌렸고, 검색과 보관은 지도만 썼습니다.
+웹 화면은 저장소에 있던 브라우저 테스트 도구로 몹니다. 노트 만들기는 띄우기부터 정리까지 한 번 돌렸고, 정리한 뒤에도 증거가 남아 있었습니다.
+컨테이너에서 돌려서, 실제 서버에 필요한 인증서 설치는 확인하지 못했습니다.
 ```

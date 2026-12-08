@@ -42,7 +42,7 @@ Keep short run notes (features covered, unreachable prerequisites, confirmed dri
 Name the outcome first, then the coverage, the confirmed drift and what you corrected, the product gaps, and anything that blocked the pass.
 
 ```text
-기능 일곱 가운데 여섯을 소스와 실제 실행으로 확인했고, 어긋난 두 군데를 고쳤어. 결제 화면은 유료 계정이 있어야 들어갈 수 있어서 닿지 못했어.
-검색 문서는 단축키가 `/`라고 적혀 있었는데 지금은 `Ctrl+K`야. 지도를 고치고 다시 돌려서 확인했어. 내보내기는 지도에 아예 없어서 새로 넣었어.
-보관한 노트가 검색에 계속 나오는 건 문서가 아니라 앱이 틀린 거야. 고치지 않고 여기에 적어 둬.
+기능 일곱 가운데 여섯을 소스와 실제 실행으로 확인했고, 어긋난 두 군데를 고쳤습니다. 결제 화면은 유료 계정이 있어야 들어갈 수 있어서 닿지 못했습니다.
+검색 문서는 단축키가 `/`라고 적혀 있었는데 지금은 `Ctrl+K`입니다. 지도를 고치고 다시 돌려서 확인했습니다. 내보내기는 지도에 아예 없어서 새로 넣었습니다.
+보관한 노트가 검색에 계속 나오는 건 문서가 아니라 앱이 틀린 겁니다. 고치지 않고 여기에 적어 둡니다.
 ```

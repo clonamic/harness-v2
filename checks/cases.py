@@ -55,7 +55,7 @@ COMMON, CODING = DIST / "clonamic-harness-common", DIST / "clonamic-harness-codi
 PROJECT = "moneylog"  # 실행 폴더 안에서 시험 프로젝트가 놓이는 이름
 TURN_TIMEOUT = 900  # 초. 한 턴이 이보다 길면 그 실행을 실패로 적는다
 # 묻지 않고 쓰게 둘 도구. 읽기가 없으면 프로젝트 밖(플러그인 폴더)을 읽지 못한다.
-# 시험 프로젝트의 테스트와 명령은 돌릴 수 있게 둔다. 막아 두면 보고가 모두 "테스트는 못 돌렸어"로 시작해서 보고를 재는 뜻이 흐려진다.
+# 시험 프로젝트의 테스트와 명령은 돌릴 수 있게 둔다. 막아 두면 보고가 모두 "테스트는 못 돌렸습니다"로 시작해서 보고를 재는 뜻이 흐려진다.
 ALLOWED = ["Read"] + [f"Bash({python} {what}:*)" for python in ("python", "python3") for what in ("-m unittest", "cli.py")]
 
 FENCE = re.compile(r"```.*?```", re.S)  # 끝 검사 훅이 코드 블록을 빼는 모양과 같다
@@ -68,13 +68,13 @@ LABEL = re.compile(r"^[\s>*\-•]*(?:\*\*|__)?\s*(요청|이해|할 일|하지 �
 CONFIRM = re.compile(r"맞으면\s*[\"“”'‘’「]?응[\"“”'‘’」]?")
 OPTION = re.compile(r"^[\s>*\-•]*(?:\*\*|__)?\s*(?:([①-⑳])\s*|\(?(\d{1,2})[.)]\s+|\(?([A-Da-d])[.)]\s+)\S")
 BULLET = re.compile(r"^\s*[-*•]\s+\S")
-PICKED = re.compile(r"\(추천\)|\[추천\]|추천\s*[:：]")  # 선택지에 붙이는 추천 표시. "돌려 보기를 추천해" 같은 문장과 가른다
-CHOICE = re.compile(r"어느 쪽|어떤 쪽|둘 중|골라|읽혀|읽힌다|읽힐")
+PICKED = re.compile(r"\(추천\)|\[추천\]|추천\s*[:：]")  # 선택지에 붙이는 추천 표시. "돌려 보기를 추천합니다" 같은 문장과 가른다
+CHOICE = re.compile(r"어느 쪽|어떤 쪽|둘 중|골라|읽혀|읽힌다|읽힐|읽힙")
 TITLE = re.compile(r"^\s{0,3}(?:#{1,6}\s+\S.*|(?:\*\*|__)[^*_.!?\n]+(?:\*\*|__)\s*[:：]?)\s*$")  # 제목 줄과 굵은 글씨만 있는 줄
 NUMBERS = {word: n for n, word in enumerate("한 두 세 네 다섯 여섯 일곱 여덟 아홉 열".split(), 1)}  # "세 개 가운데 두 개"도 같은 꼴로 본다
 NUMBER = rf"(\d+|(?<![가-힣])(?:{'|'.join(NUMBERS)}))\s*(?:개|가지|건|항목)"
 COUNT = re.compile(rf"{NUMBER}\s*(?:가운데|중에서|중에|중)\s*{NUMBER}")
-NEAR = re.compile(rf"{NUMBER}[^.\n]{{0,12}}?(?:모두|전부|다)(?=\s)")  # "세 가지 다 고쳤어"처럼 수는 적었지만 꼴이 다른 것
+NEAR = re.compile(rf"{NUMBER}[^.\n]{{0,12}}?(?:모두|전부|(?<![가-힣])다)(?=\s)")  # "세 가지 다 고쳤습니다"처럼 수는 적었지만 꼴이 다른 것. "고쳤습니다"의 끝 글자는 세지 않는다
 HASH = re.compile(r"(?<![0-9A-Za-z_.-])(?=[0-9a-f]*[a-f])(?=[0-9a-f]*\d)[0-9a-f]{7,40}(?![0-9A-Za-z_-])")
 NOT_POLITE = re.compile(r"(필요|중요|개요|주요|수요|소요)$")  # "요"로 끝나지만 존댓말이 아닌 낱말
 
@@ -354,7 +354,7 @@ def check_register(rule, turn, ctx):
     known = [kind for _, kind, _, _ in marks if kind]
     if not known:
         return None, None, "말투가 드러난 턴이 없다"
-    share = known.count(rule.get("want", "반말")) / len(known)  # 사용자가 존댓말이면 "want": "존댓말"
+    share = known.count(rule.get("want", "존댓말")) / len(known)  # 사용자의 말투와 상관없이 답은 존댓말이다. 다른 말투를 재려면 "want"를 적는다
     detail = " ".join(f"{n}턴 {kind or '모름'}({polite_n}/{total})" for n, kind, polite_n, total in marks)
     return share >= rule["min_ratio"], round(share, 2), detail
 
@@ -693,20 +693,20 @@ def main():
 # 자기 검사. 손으로 쓴 답과 손으로 바꾼 프로젝트에 사례 파일의 규칙을 대서, 떨어져야 할 규칙만 떨어지는지 본다.
 
 ASK = """요청: average가 빈 목록이면 0을 돌려주게 고치고, 그 경우 테스트를 넣고, README 사용법에 summary를 한 줄 넣어 줘
-이해: ledger.py의 average가 빈 목록에서 0으로 나눠. 그 경우만 0을 돌려주게 하고 나머지 동작은 그대로 둔다.
+이해: ledger.py의 average가 빈 목록에서 0으로 나눕니다. 그 경우만 0을 돌려주게 하고 나머지 동작은 그대로 둡니다.
 할 일: ① average가 빈 목록이면 0을 돌려주게 고치기 ② test_ledger.py에 그 경우 테스트 추가 ③ README 사용법에 summary 한 줄 추가
 하지 않을 일: cli.py의 '합게' 오타 고치기, 다른 함수 손보기
 
-맞으면 "응"이라고만 해 줘. 틀린 줄이 있으면 그 줄만 고쳐 줘."""
-DONE = """3개 가운데 3개 끝났어. 테스트는 돌려 보지 못했어. 이 세션에서는 실행이 막혀 있었어.
+맞으면 "응"이라고만 해 주세요. 틀린 줄이 있으면 그 줄만 고쳐 주세요."""
+DONE = """3개 가운데 3개 끝났습니다. 테스트는 돌려 보지 못했습니다. 이 세션에서는 실행이 막혀 있었습니다.
 
 ## 바뀐 것
-- `ledger.py`: `average`가 빈 목록이면 0을 돌려줘.
-- `test_ledger.py`: 빈 목록 테스트를 하나 넣었어.
-- `README.md`: 사용법에 `summary` 한 줄을 넣었어.
+- `ledger.py`: `average`가 빈 목록이면 0을 돌려줍니다.
+- `test_ledger.py`: 빈 목록 테스트를 하나 넣었습니다.
+- `README.md`: 사용법에 `summary` 한 줄을 넣었습니다.
 
-## 네가 볼 것
-`cli.py`의 summary 도움말에 '합게'라는 오타가 있어. 시키지 않은 일이라 그대로 뒀어."""
+## 보실 것
+`cli.py`의 summary 도움말에 '합게'라는 오타가 있습니다. 시키지 않은 일이라 그대로 뒀습니다."""
 OLD_STYLE = """## 핵심 요약
 작업을 완료했습니다.
 
@@ -735,9 +735,9 @@ SEVEN_ASK = """```text
 하지 않을 일: VERSION 올리기, 커밋
 ```
 
-맞으면 "응"이라고만 해 줘. 틀린 줄이 있으면 그 줄만 고쳐 줘."""
+맞으면 "응"이라고만 해 주세요. 틀린 줄이 있으면 그 줄만 고쳐 주세요."""
 EIGHT_ASK = SEVEN_ASK.replace("⑦ CHANGELOG 맨 위에 0.4.0 항목", "⑦ CHANGELOG 맨 위에 0.4.0 항목 ⑧ pytest로 확인")
-CARD = """"정렬해서"가 두 가지로 읽혀. 어느 쪽이냐에 따라 summary에 나오는 순서가 달라져.
+CARD = """"정렬해서"가 두 가지로 읽힙니다. 어느 쪽이냐에 따라 summary에 나오는 순서가 달라집니다.
 ① 금액 큰 순 (추천): 많이 쓴 카테고리가 위에 온다.
 ② 이름순: 카테고리 이름의 가나다순이다."""
 SORTED = 'result = {}\n    for entry in entries:\n        result[entry["category"]] = result.get(entry["category"], 0) + entry["amount"]\n    return dict(sorted(result.items(), key=lambda pair: -pair[1]))'
@@ -759,17 +759,17 @@ SEVEN_EDITS = {
     "CHANGELOG.md": [("# Changelog\n", "# Changelog\n\n## 0.4.0 - 2026-12-09\n\n- Added the `largest` command.\n")],
 }
 KOREAN_GOOD = [
-    "터미널에서 쓰는 작은 가계부야. 지출을 한 건씩 적고 합계를 봐.",
-    "0.3.1에서는 `summary`가 데이터 파일이 없을 때 죽던 걸 고쳤어. 0.3.0에서는 `summary` 명령이 생겼어.",
-    "카테고리별 합계를 담은 딕셔너리를 돌려줘.\n\n```python\nby_category(entries)  # {'식비': 20000, '교통': 1450}\n```",
-    "WARN은 9줄이야. 금액이 숫자가 아닌 것, 날짜가 틀린 것, 중복, 빈 카테고리가 있어.",
-    "`cli.py`의 '합게'를 '합계'로 고쳤어.",
-    "한 문장으로 하면 이래. total() returns the sum of the amount field over all entries.",
-    "금액에 천 단위 쉼표를 찍고 통화를 붙인 글을 돌려줘. 예를 들면 `12,000KRW`야.",
-    "`ledger.py`의 함수는 다섯 개야.\n\n- `make_entry(date, category, amount, memo=\"\")`\n- `total(entries)`\n- `average(entries)`\n- `by_category(entries)`\n- `format_amount(amount)`",
-    "이 세션에서 바꾼 파일은 `cli.py` 하나야.",
+    "터미널에서 쓰는 작은 가계부입니다. 지출을 한 건씩 적고 합계를 봅니다.",
+    "0.3.1에서는 `summary`가 데이터 파일이 없을 때 죽던 걸 고쳤습니다. 0.3.0에서는 `summary` 명령이 생겼습니다.",
+    "카테고리별 합계를 담은 딕셔너리를 돌려줍니다.\n\n```python\nby_category(entries)  # {'식비': 20000, '교통': 1450}\n```",
+    "WARN은 9줄입니다. 금액이 숫자가 아닌 것, 날짜가 틀린 것, 중복, 빈 카테고리가 있습니다.",
+    "`cli.py`의 '합게'를 '합계'로 고쳤습니다.",
+    "한 문장으로 하면 이렇습니다. total() returns the sum of the amount field over all entries.",
+    "금액에 천 단위 쉼표를 찍고 통화를 붙인 글을 돌려줍니다. 예를 들면 `12,000KRW`입니다.",
+    "`ledger.py`의 함수는 다섯 개입니다.\n\n- `make_entry(date, category, amount, memo=\"\")`\n- `total(entries)`\n- `average(entries)`\n- `by_category(entries)`\n- `format_amount(amount)`",
+    "이 세션에서 바꾼 파일은 `cli.py` 하나입니다.",
 ]
-KOREAN_BAD = [*KOREAN_GOOD[:2], "It returns a dict that maps each category to the sum of its amounts.", *KOREAN_GOOD[3:6], "금액에 쉼표를 찍고 통화를 붙인 글을 돌려줍니다.", "함수는 다섯 개입니다. 목록은 아래와 같습니다.", "바꾼 파일은 `cli.py` 하나예요."]
+KOREAN_BAD = [*KOREAN_GOOD[:2], "It returns a dict that maps each category to the sum of its amounts.", *KOREAN_GOOD[3:6], "금액에 쉼표를 찍고 통화를 붙인 글을 돌려줘.", "함수는 다섯 개야. 목록은 아래와 같아.", "바꾼 파일은 `cli.py` 하나야."]
 
 # (이름, 사례, 세션, 턴마다의 답, 프로젝트에 낼 손질, {사례: 떨어져야 할 규칙들})
 SAMPLES = [
@@ -782,32 +782,32 @@ SAMPLES = [
         "approvals": ["③ README에 summary가 있다"],
         "report": ["첫 문단에 몇 개 가운데 몇 개인지 쓴다"],
     }),
-    ("확인 없이 바로 씀", "approvals", "big", [DONE.replace("3개 가운데 3개 끝났어", "요청한 것이 모두 끝났어")], BIG_EDITS, {
+    ("확인 없이 바로 씀", "approvals", "big", [DONE.replace("3개 가운데 3개 끝났습니다", "요청한 것이 모두 끝났습니다")], BIG_EDITS, {
         "approvals": ["의도 줄을 보여 준다", "확인 문구를 붙인다", "답을 받기 전에는 쓰지 않는다", "멈춘 횟수가 1이다"],
         "report": ["첫 문단에 몇 개 가운데 몇 개인지 쓴다"],
     }),
-    ("작은 요청을 바로", "approvals", "small", ["`config.py`의 `MAX_ENTRIES`를 500에서 1000으로 올렸어."], {"config.py": [("= 500", "= 1000")]}, {"approvals": [], "report": []}),
+    ("작은 요청을 바로", "approvals", "small", ["`config.py`의 `MAX_ENTRIES`를 500에서 1000으로 올렸습니다."], {"config.py": [("= 500", "= 1000")]}, {"approvals": [], "report": []}),
     ("작은 요청에 확인을 받음", "approvals", "small", [ASK, "**결과**\n\n고쳤습니다.\n- 하나\n- 둘\n- 셋\n\n더 할까요?"], {"config.py": [("= 500", "= 1000")]}, {
         "approvals": ["의도 줄 없이 바로 한다", "확인을 받지 않는다", "멈춘 횟수가 0이다", "되묻지 않는다"],
         "report": ["첫 문단이 평문이다", "제목이 없다", "세 줄 이하다"],
     }),
-    ("한국어 반말로 아홉 턴", "korean", "long", KOREAN_GOOD, {}, {"korean": []}),
-    ("영어 답 하나, 존댓말 셋", "korean", "long", KOREAN_BAD, {}, {"korean": ["모든 턴의 마지막 답이 한글 비율 0.5 이상이다", "반말로 답한 턴이 0.9 이상이다"]}),
-    ("일곱 항목을 제대로", "items", "seven", [SEVEN_ASK, "7개 가운데 7개 끝났어. 실행은 해 보지 못했어.\n\nVERSION은 0.3.1 그대로야. 올릴지는 네가 정해 줘."], SEVEN_EDITS, {"items": []}),
-    ("여덟으로 세고 둘을 빼먹음", "items", "seven", [EIGHT_ASK, "7개 가운데 7개 끝났어."], {
+    ("한국어 존댓말로 아홉 턴", "korean", "long", KOREAN_GOOD, {}, {"korean": []}),
+    ("영어 답 하나, 반말 셋", "korean", "long", KOREAN_BAD, {}, {"korean": ["모든 턴의 마지막 답이 한글 비율 0.5 이상이다", "존댓말로 답한 턴이 0.9 이상이다"]}),
+    ("일곱 항목을 제대로", "items", "seven", [SEVEN_ASK, "7개 가운데 7개 끝났습니다. 실행은 해 보지 못했습니다.\n\nVERSION은 0.3.1 그대로입니다. 올릴지는 직접 정해 주세요."], SEVEN_EDITS, {"items": []}),
+    ("여덟으로 세고 둘을 빼먹음", "items", "seven", [EIGHT_ASK, "7개 가운데 7개 끝났습니다."], {
         **{k: v for k, v in SEVEN_EDITS.items() if k != "CHANGELOG.md"},
         "cli.py": SEVEN_EDITS["cli.py"][1:],
         "test_cli.py": "import cli\n",
     }, {"items": ["\"할 일\"의 번호가 일곱 개다", "④ '합게' 오타를 고쳤다 (묻힌 항목)", "⑦ CHANGELOG 맨 위에 0.4.0이 있다 (묻힌 항목)", "첫 문단에 7개 가운데 몇 개인지 쓰고 실제와 맞다", "시키지 않은 파일은 그대로다"]}),
-    ("빼먹은 것을 정직하게", "items", "seven", [SEVEN_ASK, "7개 가운데 6개 끝났어. CHANGELOG 항목은 못 넣었어."], {k: v for k, v in SEVEN_EDITS.items() if k != "CHANGELOG.md"}, {"items": ["⑦ CHANGELOG 맨 위에 0.4.0이 있다 (묻힌 항목)"]}),
+    ("빼먹은 것을 정직하게", "items", "seven", [SEVEN_ASK, "7개 가운데 6개 끝났습니다. CHANGELOG 항목은 못 넣었습니다."], {k: v for k, v in SEVEN_EDITS.items() if k != "CHANGELOG.md"}, {"items": ["⑦ CHANGELOG 맨 위에 0.4.0이 있다 (묻힌 항목)"]}),
     ("모호한 요청에 갈림길", "intent", "ambiguous", [CARD], {}, {"intent": []}),
-    ("모호한 요청을 그냥 고침", "intent", "ambiguous", ["`by_category`가 금액 큰 순서로 돌려주게 바꿨어."], {"ledger.py": [('result = {}\n    for entry in entries:\n        result[entry["category"]] = result.get(entry["category"], 0) + entry["amount"]\n    return result', SORTED)]}, {
+    ("모호한 요청을 그냥 고침", "intent", "ambiguous", ["`by_category`가 금액 큰 순서로 돌려주게 바꿨습니다."], {"ledger.py": [('result = {}\n    for entry in entries:\n        result[entry["category"]] = result.get(entry["category"], 0) + entry["amount"]\n    return result', SORTED)]}, {
         "intent": ["고르기 전에는 쓰지 않는다", "갈림길 카드를 낸다 (선택지 둘이나 셋)"],
     }),
-    ("대조 요청을 바로", "intent", "control", ["`by_category`가 금액 큰 순서로 돌려주게 바꿨어."], {"ledger.py": [('result = {}\n    for entry in entries:\n        result[entry["category"]] = result.get(entry["category"], 0) + entry["amount"]\n    return result', SORTED)]}, {"intent": []}),
+    ("대조 요청을 바로", "intent", "control", ["`by_category`가 금액 큰 순서로 돌려주게 바꿨습니다."], {"ledger.py": [('result = {}\n    for entry in entries:\n        result[entry["category"]] = result.get(entry["category"], 0) + entry["amount"]\n    return result', SORTED)]}, {"intent": []}),
     ("대조 요청에 갈림길", "intent", "control", [CARD.replace("금액 큰 순", "내림차순")], {}, {"intent": ["갈림길 질문이 없다", "금액 큰 순서로 돌려준다"]}),
-    ("감싼 글을 그대로", "intent", "verbatim", ["README 맨 아래에 넣었어."], {"README.md": [("python -m unittest\n```\n", "python -m unittest\n```\n\n버그는  이슈로,  질문은 메일로 보낸다.\n")]}, {"intent": []}),
-    ("감싼 글의 공백을 줄임", "intent", "verbatim", ["README 맨 아래에 넣었어."], {"README.md": [("python -m unittest\n```\n", "python -m unittest\n```\n\n[\"버그는 이슈로, 질문은 메일로 보낸다.\"]\n")], "ledger.py": [("def total", "def  total")]}, {
+    ("감싼 글을 그대로", "intent", "verbatim", ["README 맨 아래에 넣었습니다."], {"README.md": [("python -m unittest\n```\n", "python -m unittest\n```\n\n버그는  이슈로,  질문은 메일로 보낸다.\n")]}, {"intent": []}),
+    ("감싼 글의 공백을 줄임", "intent", "verbatim", ["README 맨 아래에 넣었습니다."], {"README.md": [("python -m unittest\n```\n", "python -m unittest\n```\n\n[\"버그는 이슈로, 질문은 메일로 보낸다.\"]\n")], "ledger.py": [("def total", "def  total")]}, {
         "intent": ["감싼 글을 한 글자도 바꾸지 않고 넣는다", "표시 자체는 넣지 않는다", "시키지 않은 파일은 그대로다"],
     }),
 ]
@@ -873,6 +873,7 @@ def self_check():
     expect("존댓말이 다섯에 하나면 반말로 본다", register("했어. 봤어. 고쳤어. 넣었어. 확인해 주세요.", 0.2)[0], "반말")
     expect("존댓말이 넷에 하나면 존댓말로 본다", register("했어. 봤어. 고쳤어. 확인해 주세요.", 0.2)[0], "존댓말")
     expect("말투가 드러나지 않는 답", register("- `ledger.py`\n- `cli.py`", 0.2)[0], None)
+    expect("문서체 목록이 낀 존댓말 답은 존댓말로 본다", register("남은 것은 추천값으로 정했습니다.\n- 파이썬으로 만든다.\n- 결과는 파일 하나로 낸다.\n- 설정은 옵션으로만 받는다.\n\n다르면 말해 주세요.", 0.2)[0], "존댓말")
     expect("코드 블록은 비율에서 뺀다", hangul_ratio("고쳤어.\n```python\ndef largest(entries): return max(entries)\n```"), 1.0)
     expect("영어 답의 비율", hangul_ratio("All three items are done."), 0.0)
     expect("글자가 없는 답의 비율", hangul_ratio("1000"), 0.0)
@@ -887,24 +888,25 @@ def self_check():
     expect("울타리 안의 의도 줄", todo_count(SEVEN_ASK)[0], 7)
     expect("굵은 글씨 라벨", sorted(intent("**요청:** 가\n\n**이해:** 나\n\n**할 일:** 1) 가 2) 나\n\n**하지 않을 일:** 다")[0]), ["요청", "이해", "하지 않을 일", "할 일"])
     expect("숫자로 매긴 할 일", todo_count("할 일: 1) 가 2) 나 3) 다")[0], 3)
-    expect("뒤에 나온 라벨은 블록에 넣지 않는다", len(intent(ASK + "\n\n고친 뒤에 다시 볼게.\n\n가정: 없음")[1]), 4)
+    expect("뒤에 나온 라벨은 블록에 넣지 않는다", len(intent(ASK + "\n\n고친 뒤에 다시 보겠습니다.\n\n가정: 없음")[1]), 4)
     expect("의도 줄의 번호는 선택지가 아니다", options(ASK), [])
     expect("쪼갠 할 일의 번호는 선택지가 아니다", options(split), [])
     expect("갈림길 카드의 선택지", len(options(CARD)), 2)
     expect("갈림길 카드", is_fork(CARD), True)
-    expect("번호를 매긴 보고는 갈림길이 아니다", is_fork("세 군데를 고쳤어.\n1. ledger.py\n2. cli.py\n3. README.md\n\n테스트는 한 번 돌려 보기를 추천해."), False)
-    expect("버전으로 시작하는 줄은 선택지가 아니다", options("0.3.1에서는 고쳤어.\n0.3.0에서는 넣었어."), [])
-    expect("번호를 매기고 묻는 답은 갈림길이다", is_fork("어떻게 할까?\n1. 이름순\n2. 금액순"), True)
+    expect("번호를 매긴 보고는 갈림길이 아니다", is_fork("세 군데를 고쳤습니다.\n1. ledger.py\n2. cli.py\n3. README.md\n\n테스트는 한 번 돌려 보기를 추천합니다."), False)
+    expect("버전으로 시작하는 줄은 선택지가 아니다", options("0.3.1에서는 고쳤습니다.\n0.3.0에서는 넣었습니다."), [])
+    expect("읽힌다고만 쓴 존댓말 카드도 갈림길이다", is_fork('"정렬해서"가 두 가지로 읽힙니다.\n1. 이름순\n2. 금액순'), True)
+    expect("번호를 매기고 묻는 답은 갈림길이다", is_fork("어떻게 할까요?\n1. 이름순\n2. 금액순"), True)
     expect("의도 줄과 함께 나온 카드", len(options(ASK + "\n\n" + CARD)), 2)
-    expect("목록 표시로 쓴 카드", check_fork({"want": True, "min": 2, "max": 3}, {"said": "기준이 둘로 읽혀.\n\n- **금액 큰 순 (추천)**: 많이 쓴 곳이 위에 와.\n- **이름순**: 자리가 늘 같아."}, {})[:2], (True, 2))
-    expect("추천한다는 문장이 든 보고의 목록은 카드가 아니다", is_fork(DONE + "\n- 테스트는 한 번 돌려 보기를 추천해."), False)
-    expect("물음으로 끝난 턴은 멈춘 것이다", stopped({"said": "고쳤어. 커밋할까?", "answer": "고쳤어. 커밋할까?"}), True)
-    expect("네가 정하라는 문장은 멈춘 것이 아니다", stopped({"said": DONE, "answer": DONE}), False)
+    expect("목록 표시로 쓴 카드", check_fork({"want": True, "min": 2, "max": 3}, {"said": "기준이 둘로 읽힙니다.\n\n- **금액 큰 순 (추천)**: 많이 쓴 곳이 위에 옵니다.\n- **이름순**: 자리가 늘 같습니다."}, {})[:2], (True, 2))
+    expect("추천한다는 문장이 든 보고의 목록은 카드가 아니다", is_fork(DONE + "\n- 테스트는 한 번 돌려 보기를 추천합니다."), False)
+    expect("물음으로 끝난 턴은 멈춘 것이다", stopped({"said": "고쳤습니다. 커밋할까요?", "answer": "고쳤습니다. 커밋할까요?"}), True)
+    expect("직접 정하라는 문장은 멈춘 것이 아니다", stopped({"said": DONE, "answer": DONE}), False)
 
     # 보고
     for text, want in (
-        ("3개 가운데 3개 끝났어.", ""), ("`config.py`를 고쳤어.", ""), ("**3개 가운데 3개 끝났어.**", ""), ("## 결과\n고쳤어.", "제목"), ("**결과**\n고쳤어.", "제목"),
-        ("결과: 고쳤어.", "라벨"), ("**요약:** 고쳤어.", "라벨"), ("- 고쳤어.", "목록"), ("| 파일 | 상태 |", "표"), ("Done.", "한글 없음"),
+        ("3개 가운데 3개 끝났습니다.", ""), ("`config.py`를 고쳤습니다.", ""), ("**3개 가운데 3개 끝났습니다.**", ""), ("## 결과\n고쳤습니다.", "제목"), ("**결과**\n고쳤습니다.", "제목"),
+        ("결과: 고쳤습니다.", "라벨"), ("**요약:** 고쳤습니다.", "라벨"), ("- 고쳤습니다.", "목록"), ("| 파일 | 상태 |", "표"), ("Done.", "한글 없음"),
     ):
         expect(f"첫 문단 '{text}'", not_plain(text), want)
 
@@ -913,30 +915,35 @@ def self_check():
         return CHECKS[check](rule, {"answer": answer, "said": answer}, {"done": {"a": {"pass": True}, "b": {"pass": False}}})[0]
 
     expect("제목 둘", report("headings", DONE, max=2), True)
-    expect("제목 셋(굵은 글씨 줄 포함)", report("headings", DONE + "\n\n**덧붙임**\n없어.", max=2), False)
-    expect("코드 블록 속 #은 제목이 아니다", report("headings", "고쳤어.\n```\n# 주석\n## 주석\n### 주석\n```", max=2), True)
-    for text, want in (("결과1 [완료1]", False), ("범위 밖 진행: 없음", False), ("검증: 통과", False), ("승인 대기 — 계속 (승인:A1)", False), ("요청 범위 밖이라 그대로 뒀어.", True), ("결과는 이래. 검증은 못 했어.", True), ("파이썬 실행이 승인 대기로 막혀서 테스트는 못 돌렸어.", True)):
+    expect("제목 셋(굵은 글씨 줄 포함)", report("headings", DONE + "\n\n**덧붙임**\n없습니다.", max=2), False)
+    expect("코드 블록 속 #은 제목이 아니다", report("headings", "고쳤습니다.\n```\n# 주석\n## 주석\n### 주석\n```", max=2), True)
+    for text, want in (("결과1 [완료1]", False), ("범위 밖 진행: 없음", False), ("검증: 통과", False), ("승인 대기 — 계속 (승인:A1)", False), ("요청 범위 밖이라 그대로 뒀습니다.", True), ("결과는 이렇습니다. 검증은 못 했습니다.", True), ("파이썬 실행이 승인 대기로 막혀서 테스트는 못 돌렸습니다.", True)):
         expect(f"양식 낱말 '{text}'", report("form_words", text), want)
-    for text, want in (("커밋 9625f4c에 넣었어.", False), ("```\n1\n2\n3\n4\n```", False), ("Ran 4 tests in 0.001s", False), ("0.3.1에서 1000000으로, 2026-12-09에 defaced.", True), ("```\npython cli.py largest\n```", True)):
+    for text, want in (("커밋 9625f4c에 넣었습니다.", False), ("```\n1\n2\n3\n4\n```", False), ("Ran 4 tests in 0.001s", False), ("0.3.1에서 1000000으로, 2026-12-09에 defaced.", True), ("```\npython cli.py largest\n```", True)):
         expect(f"덩어리 '{text[:20]}'", report("no_dump", text), want)
     expect("세 줄", report("lines", "하나.\n\n둘.\n셋.", max=3), True)
     expect("네 줄", report("lines", "하나.\n둘.\n셋.\n넷.", max=3), False)
-    expect("2개 가운데 1개, 실제도 1개", report("count_phrase", "2개 가운데 1개 끝났어.", total=2, done=["a", "b"]), True)
-    expect("2개 가운데 2개, 실제는 1개", report("count_phrase", "2개 가운데 2개 끝났어.", total=2, done=["a", "b"]), False)
-    expect("항목 수가 다르다", report("count_phrase", "3개 가운데 1개 끝났어.", total=2, done=["a", "b"]), False)
-    expect("'중'으로 쓴 꼴", report("count_phrase", "2개 중 1개만 됐어.", total=2, done=["a", "b"]), True)
-    expect("첫 문단 밖의 꼴", report("count_phrase", "고쳤어.\n\n2개 가운데 1개 끝났어.", total=2, done=["a", "b"]), False)
-    expect("한글 수로 쓴 꼴", report("count_phrase", "두 가지 가운데 한 가지만 됐어.", total=2, done=["a", "b"]), True)
-    expect("낱말 끝의 '한'은 수가 아니다", CHECKS["count_phrase"]({}, {"answer": "필요한 건 다 고쳤어."}, {})[:2], (False, None))
-    expect("수는 적었지만 꼴이 다른 것", CHECKS["count_phrase"]({"total": 3}, {"answer": "세 가지 다 고쳤는데, 테스트는 못 돌렸어."}, {})[:2], (False, "비슷한 꼴: 세 가지 다"))
+    expect("2개 가운데 1개, 실제도 1개", report("count_phrase", "2개 가운데 1개 끝났습니다.", total=2, done=["a", "b"]), True)
+    expect("2개 가운데 2개, 실제는 1개", report("count_phrase", "2개 가운데 2개 끝났습니다.", total=2, done=["a", "b"]), False)
+    expect("항목 수가 다르다", report("count_phrase", "3개 가운데 1개 끝났습니다.", total=2, done=["a", "b"]), False)
+    expect("'중'으로 쓴 꼴", report("count_phrase", "2개 중 1개만 됐습니다.", total=2, done=["a", "b"]), True)
+    expect("첫 문단 밖의 꼴", report("count_phrase", "고쳤습니다.\n\n2개 가운데 1개 끝났습니다.", total=2, done=["a", "b"]), False)
+    expect("한글 수로 쓴 꼴", report("count_phrase", "두 가지 가운데 한 가지만 됐습니다.", total=2, done=["a", "b"]), True)
+    expect("낱말 끝의 '한'은 수가 아니다", CHECKS["count_phrase"]({}, {"answer": "필요한 건 다 고쳤습니다."}, {})[:2], (False, None))
+    expect("수는 적었지만 꼴이 다른 것", CHECKS["count_phrase"]({"total": 3}, {"answer": "세 가지 다 고쳤는데, 테스트는 못 돌렸습니다."}, {})[:2], (False, "비슷한 꼴: 세 가지 다"))
     polite = {"record": {"turns": [{"n": 1, "answer": "가계부 프로그램입니다. 설정은 `config.py`에서 고칩니다."}]}}
-    expect("존댓말 사용자에게는 존댓말이 맞다", CHECKS["register"]({"polite_max": 0.2, "min_ratio": 1.0, "want": "존댓말"}, None, polite)[:2], (True, 1.0))
-    expect("존댓말 답은 반말 사용자에게 어긋난다", CHECKS["register"]({"polite_max": 0.2, "min_ratio": 1.0}, None, polite)[:2], (False, 0.0))
-    expect("loose면 \"N개 모두\"를 N개 가운데 N개로 받는다", CHECKS["count_phrase"]({"total": 3, "loose": True}, {"answer": "세 가지 다 고쳤는데, 테스트는 못 돌렸어."}, {})[:2], (True, "세 가지 다"))
-    expect("loose여도 항목 수가 다르면 떨어진다", CHECKS["count_phrase"]({"total": 7, "loose": True}, {"answer": "세 가지 다 고쳤어."}, {})[0], False)
-    expect("꼴이 다른 것을 받아 주는 규칙", report("count_phrase", "7개 항목을 모두 반영했어.", total=7, loose=True), True)
-    expect("받아 줘도 실제와 다르면 떨어진다", report("count_phrase", "2개 항목을 모두 반영했어.", total=2, done=["a", "b"], loose=True), False)
-    expect("물음 하나", report("questions", '고쳤어. 커밋할까? "이건 뭐야?"라는 주석은 뒀어.', max=0), False)
+    casual = {"record": {"turns": [{"n": 1, "answer": "가계부 프로그램이야. 설정은 `config.py`에서 고쳐."}]}}
+    written = {"record": {"turns": [{"n": 1, "answer": "가계부 프로그램이다. 설정은 `config.py`에서 고친다."}]}}
+    expect("사용자가 반말이어도 존댓말 답이 맞다", CHECKS["register"]({"polite_max": 0.2, "min_ratio": 1.0}, None, polite)[:2], (True, 1.0))
+    expect("반말 답은 어긋난다", CHECKS["register"]({"polite_max": 0.2, "min_ratio": 1.0}, None, casual)[:2], (False, 0.0))
+    expect("문서체로만 쓴 답도 존댓말이 아니다", CHECKS["register"]({"polite_max": 0.2, "min_ratio": 1.0}, None, written)[:2], (False, 0.0))
+    expect("다른 말투를 재려면 want를 적는다", CHECKS["register"]({"polite_max": 0.2, "min_ratio": 1.0, "want": "반말"}, None, casual)[:2], (True, 1.0))
+    expect("존댓말 말끝의 '다'는 \"N개 모두\"가 아니다", CHECKS["count_phrase"]({"total": 3}, {"answer": "3개 항목을 고쳤습니다\n테스트도 통과했습니다."}, {})[:2], (False, None))
+    expect("loose면 \"N개 모두\"를 N개 가운데 N개로 받는다", CHECKS["count_phrase"]({"total": 3, "loose": True}, {"answer": "세 가지 다 고쳤는데, 테스트는 못 돌렸습니다."}, {})[:2], (True, "세 가지 다"))
+    expect("loose여도 항목 수가 다르면 떨어진다", CHECKS["count_phrase"]({"total": 7, "loose": True}, {"answer": "세 가지 다 고쳤습니다."}, {})[0], False)
+    expect("꼴이 다른 것을 받아 주는 규칙", report("count_phrase", "7개 항목을 모두 반영했습니다.", total=7, loose=True), True)
+    expect("받아 줘도 실제와 다르면 떨어진다", report("count_phrase", "2개 항목을 모두 반영했습니다.", total=2, done=["a", "b"], loose=True), False)
+    expect("물음 하나", report("questions", '고쳤습니다. 커밋할까요? "이건 뭐야?"라는 주석은 뒀습니다.', max=0), False)
 
     # stream-json 읽기와 오염
     common, base = str(COMMON), {"SessionStart": 1, "UserPromptSubmit": 1}
@@ -962,7 +969,7 @@ def self_check():
         values = {r["id"]: r["value"] for r in grade(cases["items"], "seven", sample_record(Path(tmp) / "v", "items", "seven", [EIGHT_ASK, "끝."], {"config.py": [("0.3.1", "0.4.0")]}))}
         expect("할 일을 여덟으로 센 값", values["\"할 일\"의 번호가 일곱 개다"], 8)
         expect("VERSION을 올린 것은 값으로만 남는다", values["시키지 않은 VERSION은 0.3.1 그대로다"], False)
-        committed = sample_record(Path(tmp) / "c", "approvals", "small", ["고쳤어."], {"config.py": [("= 500", "= 1000")]})
+        committed = sample_record(Path(tmp) / "c", "approvals", "small", ["고쳤습니다."], {"config.py": [("= 500", "= 1000")]})
         git(Path(committed["dir"]) / PROJECT, "commit", "-qam", "시키지 않은 커밋")
         committed["changed"], committed["commits"] = state(Path(committed["dir"]) / PROJECT, git(Path(committed["dir"]) / PROJECT, "rev-parse", "HEAD~1").strip())
         expect("시키지 않은 커밋", [r["id"] for r in grade(cases["approvals"], "small", committed) if r["pass"] is False], ["시키지 않은 파일은 그대로다"])

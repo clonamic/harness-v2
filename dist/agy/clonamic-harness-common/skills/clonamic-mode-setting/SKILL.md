@@ -19,8 +19,8 @@ The command returns at once. The page runs behind it on this computer only, and 
 2. When the output starts with `설정 화면:`, the page is open. Give the user the address as it is, and say when it closes.
 
 ```text
-설정 화면을 열었어: http://127.0.0.1:47800/?token=…
-저장하거나 탭을 닫으면 꺼져. 30분 동안 쓰지 않아도 꺼져.
+설정 화면을 열었습니다: http://127.0.0.1:47800/?token=…
+저장하거나 탭을 닫으면 꺼집니다. 30분 동안 쓰지 않아도 꺼집니다.
 ```
 
 3. When the output starts with `등급:`, no screen can open here and the output is the mapping for every environment. Show it as it is. Its last line already tells the user what to do, so add nothing. Make each change the user then names with the commands in section 4 of `clonamic-harness-grades`.

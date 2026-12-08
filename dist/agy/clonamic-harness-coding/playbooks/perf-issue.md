@@ -27,7 +27,7 @@ For sustained improvement against a metric, not one fix, use `playbooks/hillclim
 Give the baseline, the number after the fix, the difference, and where the traces are.
 
 ```text
-주문 목록이 뜨는 시간을 1.8초에서 0.6초로 줄였어. 양쪽 7번씩 잰 중앙값이야.
-원인은 주문마다 고객 정보를 따로 조회하던 거였고, 한 번에 묶어 가져오게 바꿨어.
-고치기 전과 후의 트레이스는 `tmp/perf/`에 있어.
+주문 목록이 뜨는 시간을 1.8초에서 0.6초로 줄였습니다. 양쪽 7번씩 잰 중앙값입니다.
+원인은 주문마다 고객 정보를 따로 조회하던 거였고, 한 번에 묶어 가져오게 바꿨습니다.
+고치기 전과 후의 트레이스는 `tmp/perf/`에 있습니다.
 ```

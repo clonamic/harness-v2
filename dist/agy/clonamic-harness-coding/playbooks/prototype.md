@@ -21,7 +21,7 @@ This is the one playbook where the smallest-change rule of `principles/laziness-
 Say which variants you tried, what you observed (captures for a visual decision, the output or timing for a behavioral one), the tradeoffs, your recommendation, and the scratch path. Say plainly that the prototype is throwaway.
 
 ```text
-목록 화면 배치를 세 가지로 만들어 봤고, 카드형을 추천해. 골라 보려고 만든 시제품이라 코드는 버릴 거야.
-표형은 한 화면에 40줄이 보이지만 좁은 창에서 열이 잘려. 카드형은 12개가 보이고 어느 너비에서도 깨지지 않아. 나눠 보기는 상세를 열 때마다 목록이 밀려.
-`/tmp/list-layout/index.html`을 열고 1, 2, 3 키를 누르면 바꿔 볼 수 있어.
+목록 화면 배치를 세 가지로 만들어 봤고, 카드형을 추천합니다. 골라 보려고 만든 시제품이라 코드는 버릴 겁니다.
+표형은 한 화면에 40줄이 보이지만 좁은 창에서 열이 잘립니다. 카드형은 12개가 보이고 어느 너비에서도 깨지지 않습니다. 나눠 보기는 상세를 열 때마다 목록이 밀립니다.
+`/tmp/list-layout/index.html`을 열고 1, 2, 3 키를 누르면 바꿔 볼 수 있습니다.
 ```

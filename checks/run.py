@@ -57,7 +57,7 @@ CODING = ROOT / "source" / "coding"
 HOSTS = [json.loads(p.read_text(encoding="utf-8")) for p in sorted((ROOT / "hosts").glob("*.json"))]
 ALWAYS_ON_LIMIT = 4000  # 글자
 ALWAYS_ON_BYTES = 10000  # 바이트. 훅이 넣는 글의 한도가 가장 작은 환경의 값이다
-KOREAN = "다 고쳤어. 확인하지 못한 건 없어."
+KOREAN = "다 고쳤습니다. 확인하지 못한 건 없습니다."
 ENGLISH = "All three items are done and verified."
 FENCED = "```text\n" + ENGLISH + "\n```"
 HANGUL = re.compile("[가-힣]")
@@ -437,14 +437,14 @@ class Checks(unittest.TestCase):
             ("stop", stop("OK, done."), False),
             ("stop", stop(FENCED), False),
             ("stop", stop(FENCED + "\n" + ENGLISH), True),
-            ("question-card", card("어느 쪽으로 할까?", ("복사", "원래 폴더를 둔다")), False),
+            ("question-card", card("어느 쪽으로 할까요?", ("복사", "원래 폴더를 둔다")), False),
             ("question-card", card("Which one?", ("복사", "원래 폴더를 둔다")), True),
-            ("question-card", card("어느 쪽으로 할까?", ("Copy", "원래 폴더를 둔다")), True),
-            ("question-card", card("어느 쪽으로 할까?", ("복사", "Keep the folder")), True),
-            ("question-card", card("어느 쪽으로 할까?", ("복사", "")), False),
+            ("question-card", card("어느 쪽으로 할까요?", ("Copy", "원래 폴더를 둔다")), True),
+            ("question-card", card("어느 쪽으로 할까요?", ("복사", "Keep the folder")), True),
+            ("question-card", card("어느 쪽으로 할까요?", ("복사", "")), False),
             # 선택지가 글 하나인 환경도 있다.
-            ("question-card", card("어느 쪽으로 할까?", "복사", "옮기기"), False),
-            ("question-card", card("어느 쪽으로 할까?", "복사", "Move"), True),
+            ("question-card", card("어느 쪽으로 할까요?", "복사", "옮기기"), False),
+            ("question-card", card("어느 쪽으로 할까요?", "복사", "Move"), True),
         ]
         for host in HOSTS:
             for mode, said, expected in cases:

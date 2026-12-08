@@ -29,7 +29,7 @@ Without "끝까지 해", stop at a gate with a 갈림길 카드 and go on with t
 Say the exit condition, how many passes ran, what landed, what was discarded, and the predicate's final state. Then say what you decided at a gate and what you left undone.
 
 ```text
-전체 테스트 통과가 조건이었고, 지금 312개가 모두 통과해. 아홉 번 돌렸어.
-다섯 번의 변경이 남았고 네 번은 효과가 없어서 되돌렸어. 중간에 테스트 러너가 가끔 멈춰서 타임아웃 설정만 고쳤어.
-캐시 계층을 새로 넣으면 더 빨라지지만 할 일에 없는 구조 변경이라 손대지 않았어. 푸시도 하지 않았어.
+전체 테스트 통과가 조건이었고, 지금 312개가 모두 통과합니다. 아홉 번 돌렸습니다.
+다섯 번의 변경이 남았고 네 번은 효과가 없어서 되돌렸습니다. 중간에 테스트 러너가 가끔 멈춰서 타임아웃 설정만 고쳤습니다.
+캐시 계층을 새로 넣으면 더 빨라지지만 할 일에 없는 구조 변경이라 손대지 않았습니다. 푸시도 하지 않았습니다.
 ```

@@ -13,5 +13,5 @@ A rule you have to repeat is a rule that text is not enforcing. Encode it where 
 - A new check in the project is work nobody asked for. Unless `할 일` covers it, propose it in one line of the report and do not build it. Never write a lesson into the user's instruction files on your own.
 
 ```text
-"머리말에 `when`을 빠뜨리지 마"를 두 번째로 적게 돼서, 글로 더 적지 않고 꾸러미를 만들 때 빠진 머리말에서 멈추게 했어. 안내 문장은 지웠어.
+"머리말에 `when`을 빠뜨리지 마"를 두 번째로 적게 돼서, 글로 더 적지 않고 꾸러미를 만들 때 빠진 머리말에서 멈추게 했습니다. 안내 문장은 지웠습니다.
 ```

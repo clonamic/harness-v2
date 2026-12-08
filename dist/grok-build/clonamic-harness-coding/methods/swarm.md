@@ -31,7 +31,7 @@ Read the final results. Drop a result that does not record the hashes and the me
 Give one consolidated account: how many slices passed, each issue in one line, the gaps and dropouts, and the race rule when you used one.
 
 ```text
-열두 조각 가운데 열이 통과했어. 하나에서 문제가 나왔고, 하나는 결과를 받지 못했어.
-문제는 환불 경로야. 새 API로 바꾼 뒤에 금액을 두 번 빼. 재현 명령은 `scripts/repro_refund.sh`야.
-결과를 받지 못한 건 알림 모듈이야. 두 번 맡겼는데 두 번 다 어느 커밋을 봤는지 적지 않아서 통과로 치지 않았어.
+열두 조각 가운데 열이 통과했습니다. 하나에서 문제가 나왔고, 하나는 결과를 받지 못했습니다.
+문제는 환불 경로입니다. 새 API로 바꾼 뒤에 금액을 두 번 뺍니다. 재현 명령은 `scripts/repro_refund.sh`입니다.
+결과를 받지 못한 건 알림 모듈입니다. 두 번 맡겼는데 두 번 다 어느 커밋을 봤는지 적지 않아서 통과로 치지 않았습니다.
 ```

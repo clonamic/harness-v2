@@ -14,5 +14,5 @@ Make the compiler reject impossible states, mismatched primitives, and unhandled
 - Exhaust variants. Handle every case explicitly, so a new variant fails to compile until it is handled.
 
 ```text
-`userId`와 `orderId`에 타입을 따로 줬어. 둘 다 문자열이라 순서를 바꿔 넘겨도 컴파일이 됐는데, 이제는 컴파일에서 걸려.
+`userId`와 `orderId`에 타입을 따로 줬습니다. 둘 다 문자열이라 순서를 바꿔 넘겨도 컴파일이 됐는데, 이제는 컴파일에서 걸립니다.
 ```

@@ -51,7 +51,7 @@ Check the whole against the predicate on the real product, not only on the harne
 Say which phases you designed, the rigor level and why, where the decision log is, what is verified against the predicate, and what is still open.
 
 ```text
-설정 파일을 YAML에서 TOML로 옮기는 일을 다섯 단계로 짜서 끝냈어. 확인하지 못한 건 윈도우에서의 경로 처리 하나야. 이 환경에 윈도우가 없어서야.
-되돌리기 어려운 건 저장된 설정을 바꾸는 3단계뿐이라 거기에만 변환 전후 비교를 걸었어. 설정 파일 214개가 모두 변환 전과 같은 값으로 읽혀.
-단계마다 무엇을 왜 정했는지는 작업 일지 `local_docs/decisions.tsv`에 한 줄씩 적어 뒀어.
+설정 파일을 YAML에서 TOML로 옮기는 일을 다섯 단계로 짜서 끝냈습니다. 확인하지 못한 건 윈도우에서의 경로 처리 하나입니다. 이 환경에 윈도우가 없어서입니다.
+되돌리기 어려운 건 저장된 설정을 바꾸는 3단계뿐이라 거기에만 변환 전후 비교를 걸었습니다. 설정 파일 214개가 모두 변환 전과 같은 값으로 읽힙니다.
+단계마다 무엇을 왜 정했는지는 작업 일지 `local_docs/decisions.tsv`에 한 줄씩 적어 뒀습니다.
 ```

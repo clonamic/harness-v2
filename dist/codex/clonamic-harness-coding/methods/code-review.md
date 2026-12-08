@@ -80,7 +80,7 @@ The spec delegate gets the diff command, the commit list, the spec (its path, or
 Give the two readings one after the other, as they came or lightly cleaned. Do not merge or rerank the findings across the axes. Open with one line: the count per axis and the worst finding within each. Do not pick a single winner across the axes. That is the reranking the separation exists to prevent.
 
 ```text
-규칙 쪽에서 셋, 명세 쪽에서 둘을 찾았어. 고치지는 않았어.
-규칙 쪽에서 가장 큰 건 `api/orders.ts`야. `CONTRIBUTING.md`의 "핸들러에서 DB를 직접 부르지 않는다"를 어겼어. 나머지 둘은 판단이 갈리는 냄새야. `OrderForm`에 같은 검증이 두 번 나오고, `price`와 `currency`가 늘 붙어 다니는데 타입으로 묶여 있지 않아.
-명세 쪽에서 가장 큰 건 환불 알림이야. 할 일 ②의 "환불되면 메일을 보낸다"가 구현되지 않았어. 요청에 없던 관리자 화면 필터도 들어가 있어.
+규칙 쪽에서 셋, 명세 쪽에서 둘을 찾았습니다. 고치지는 않았습니다.
+규칙 쪽에서 가장 큰 건 `api/orders.ts`입니다. `CONTRIBUTING.md`의 "핸들러에서 DB를 직접 부르지 않는다"를 어겼습니다. 나머지 둘은 판단이 갈리는 냄새입니다. `OrderForm`에 같은 검증이 두 번 나오고, `price`와 `currency`가 늘 붙어 다니는데 타입으로 묶여 있지 않습니다.
+명세 쪽에서 가장 큰 건 환불 알림입니다. 할 일 ②의 "환불되면 메일을 보낸다"가 구현되지 않았습니다. 요청에 없던 관리자 화면 필터도 들어가 있습니다.
 ```

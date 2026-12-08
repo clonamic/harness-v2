@@ -47,7 +47,7 @@ Verify the synthesized artifact like any other output, per `principles/prove-it-
 One synthesized artifact, and a short account of how it was made: the base and why, the judge's verdict or that there was no judge, each graft with its source candidate, what you rejected and why, any convergence or dropout, and the verification result.
 
 ```text
-후보 셋 가운데 둘째를 바탕으로 골랐어. 모듈 경계가 가장 단순했고, 심사도 같은 후보를 골랐어.
-첫째에서는 오류를 한 곳에서 바꿔 주는 방식을, 셋째에서는 설정 검증을 가져왔어. 셋째의 플러그인 구조는 쓰는 곳이 하나뿐이라 버렸어.
-합친 결과에 전체 테스트와 실제 요청 세 가지를 돌렸고 모두 통과했어.
+후보 셋 가운데 둘째를 바탕으로 골랐습니다. 모듈 경계가 가장 단순했고, 심사도 같은 후보를 골랐습니다.
+첫째에서는 오류를 한 곳에서 바꿔 주는 방식을, 셋째에서는 설정 검증을 가져왔습니다. 셋째의 플러그인 구조는 쓰는 곳이 하나뿐이라 버렸습니다.
+합친 결과에 전체 테스트와 실제 요청 세 가지를 돌렸고 모두 통과했습니다.
 ```

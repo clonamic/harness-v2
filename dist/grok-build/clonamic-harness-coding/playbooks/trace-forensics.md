@@ -20,7 +20,7 @@ Make no fix unless asked. Once the cause is known, the fix belongs to `playbooks
 Give the artifact and its format, the reduced finding, the source location, where the artifacts are, and whether a paired capture confirmed it.
 
 ```text
-받은 힙 스냅샷에서 새는 곳을 찾았어. 스냅샷이 하나뿐이라 확정은 아니고 가장 유력한 가설이야.
-`EventBus.listeners`가 닫힌 화면의 `ChartView` 3,200개를 붙잡고 있어. 등록은 `src/charts/view.ts:57`에서 하는데 해제하는 곳이 없어.
-스냅샷을 옮겨 담은 sqlite 파일은 `tmp/forensics/heap.db`에 있어.
+받은 힙 스냅샷에서 새는 곳을 찾았습니다. 스냅샷이 하나뿐이라 확정은 아니고 가장 유력한 가설입니다.
+`EventBus.listeners`가 닫힌 화면의 `ChartView` 3,200개를 붙잡고 있습니다. 등록은 `src/charts/view.ts:57`에서 하는데 해제하는 곳이 없습니다.
+스냅샷을 옮겨 담은 sqlite 파일은 `tmp/forensics/heap.db`에 있습니다.
 ```

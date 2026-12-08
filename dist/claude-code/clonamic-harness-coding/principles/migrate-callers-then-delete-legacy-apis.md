@@ -19,5 +19,5 @@ This applies when all three hold:
 If a caller outside the project turns up, the wave cannot finish as planned. Stop at the 방향 gate.
 
 ```text
-`fetchUser`를 부르던 14곳을 모두 `loadUser`로 옮기고 옛 함수는 지웠어. 호환용 래퍼는 남기지 않았어. 옛 함수의 내부 호출 순서만 보던 테스트 둘은 지웠고, 나머지는 새 계약을 보게 고쳤어.
+`fetchUser`를 부르던 14곳을 모두 `loadUser`로 옮기고 옛 함수는 지웠습니다. 호환용 래퍼는 남기지 않았습니다. 옛 함수의 내부 호출 순서만 보던 테스트 둘은 지웠고, 나머지는 새 계약을 보게 고쳤습니다.
 ```

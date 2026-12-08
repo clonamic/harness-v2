@@ -5,7 +5,7 @@ description: Show the intent lines before non-trivial work, decide whether one c
 
 # 의도 줄과 멈추는 문
 
-Everything the user reads is Korean. Copy the Korean formats below as written. Match the user's own register (반말 or 존댓말); the examples use 반말.
+Everything the user reads is Korean. Copy the Korean formats below as written. Write in 존댓말 even when the user writes in 반말.
 
 ## 1. 의도 줄
 
@@ -42,7 +42,7 @@ This holds even when the environment's own guidance says the size of a task is n
 - To confirm, end the intent lines with this line. Write nothing to disk until the answer comes.
 
 ```text
-맞으면 "응"이라고만 해 줘. 틀린 줄이 있으면 그 줄만 고쳐 줘.
+맞으면 "응"이라고만 해 주세요. 틀린 줄이 있으면 그 줄만 고쳐 주세요.
 ```
 
 - While you wait, keep reading and investigating. Only writes wait. When nothing is left to read, end your turn.
@@ -63,7 +63,7 @@ After the start, stop only at these.
 - At a gate, write a 갈림길 카드: what happened in one or two sentences, then two or three options with the recommended one first. Use the question-card tool when the environment has one. Otherwise write plain text:
 
 ```text
-"v1으로 둔다"는 두 가지로 읽혀. 어느 쪽이냐에 따라 원래 폴더가 남거나 사라져.
+"v1으로 둔다"는 두 가지로 읽힙니다. 어느 쪽이냐에 따라 원래 폴더가 남거나 사라집니다.
 ① 복사 (추천): 원래 폴더는 그대로 두고 v1 폴더를 새로 만든다.
 ② 이동: 원래 폴더를 v1으로 옮긴다.
 ```

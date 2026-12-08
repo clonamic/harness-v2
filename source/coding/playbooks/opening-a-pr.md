@@ -31,6 +31,6 @@ Opening the PR does not start `playbooks/babysit.md`. Watching it is its own ite
 Give the link, what the PR holds, and its state right now.
 
 ```text
-PR을 열었어: https://github.com/…/pull/42
-날짜 파싱 수정 하나만 담았고, 커밋은 재현 테스트와 수정 둘이야. 검사는 아직 도는 중이고 결과는 지켜보지 않았어.
+PR을 열었습니다: https://github.com/…/pull/42
+날짜 파싱 수정 하나만 담았고, 커밋은 재현 테스트와 수정 둘입니다. 검사는 아직 도는 중이고 결과는 지켜보지 않았습니다.
 ```

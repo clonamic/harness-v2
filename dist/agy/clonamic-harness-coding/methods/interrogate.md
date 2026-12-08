@@ -36,8 +36,8 @@ Do not judge, pick, or graft as an arena does. Adversaries find different failur
 For each verified finding, give the command, its output, how it breaks the intent, and how many adversaries found it. Say that nothing survived when nothing did. Then say, for each adversary, how many findings you dropped and why. When you read the intent from commits or a pull request, say what you took it to be.
 
 ```text
-검증된 문제는 둘이야. 고치지는 않았어.
-첫째, 빈 장바구니로 결제하면 500이 나. `pytest tests/repro_empty_cart.py`가 `KeyError: 'items'`로 실패해. 의도는 빈 장바구니에 안내 문구를 보여 주는 거였어. 셋 가운데 둘이 찾았어.
-둘째, 쿠폰을 두 번 누르면 할인이 두 번 들어가. `scripts/repro_double_coupon.sh`를 돌리면 10,000원짜리 주문에 2,000원 할인이 두 번 찍혀. 한 명이 찾았어.
-버린 건 다섯이야. 첫째 검토자의 넷은 다시 돌리니 재현되지 않았고, 셋째 검토자의 하나는 이름에 대한 의견이었어.
+검증된 문제는 둘입니다. 고치지는 않았습니다.
+첫째, 빈 장바구니로 결제하면 500이 납니다. `pytest tests/repro_empty_cart.py`가 `KeyError: 'items'`로 실패합니다. 의도는 빈 장바구니에 안내 문구를 보여 주는 거였습니다. 셋 가운데 둘이 찾았습니다.
+둘째, 쿠폰을 두 번 누르면 할인이 두 번 들어갑니다. `scripts/repro_double_coupon.sh`를 돌리면 10,000원짜리 주문에 2,000원 할인이 두 번 찍힙니다. 한 명이 찾았습니다.
+버린 건 다섯입니다. 첫째 검토자의 넷은 다시 돌리니 재현되지 않았고, 셋째 검토자의 하나는 이름에 대한 의견이었습니다.
 ```

@@ -25,7 +25,7 @@ The early stages talk with the user in depth. The later stages run without askin
 
 ## 묻지 않고 간다, 문에서만 멈춘다
 
-After the start, do not ask. Make every choice you can undo, log it, and put it in the report. Never ask "X를 할까?" about work that can be undone: do X and say why. Never hand the user a check you could run. A fork you could settle by running something gets a prototype per `playbooks/prototype.md`, not a question.
+After the start, do not ask. Make every choice you can undo, log it, and put it in the report. Never ask "X를 할까요?" about work that can be undone: do X and say why. Never hand the user a check you could run. A fork you could settle by running something gets a prototype per `playbooks/prototype.md`, not a question.
 
 Being able to undo a change is not enough at one place. Stop at the 방향 gate even when the change could be reverted:
 

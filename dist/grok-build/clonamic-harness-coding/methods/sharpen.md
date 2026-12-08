@@ -17,7 +17,7 @@ Then rewrite the prompt to ask for exactly that. The rewritten prompt tells its 
 Stop at the rewritten prompt. Running it is the user's call.
 
 ```text
-고쳐 쓴 요청이야.
+고쳐 쓴 요청입니다.
 
 결제 실패율이 지난주부터 왜 올랐는지 찾아 줘. 대시보드의 요약 수치 말고 결제 게이트웨이의 원본 응답 로그에서 시작해. 실패를 오류 코드와 카드사별로 나누고, 배포 기록과 날짜를 맞춰 봐. 원인으로 본 것은 스테이징에서 같은 요청으로 재현해서 확인해. 재시도 횟수처럼 돌려 보면 정해지는 것은 직접 돌려 보고 추천해 줘. 실패한 고객에게 무엇을 보여 줄지는 내가 정할게.
 ```

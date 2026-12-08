@@ -18,6 +18,6 @@ You own the resume point. Read the earlier trail. Do not redo it.
 Say where the earlier session stopped, what you inherited and what you redid (ideally nothing), the resume point, and the outcome.
 
 ```text
-앞 세션은 다섯 가운데 셋까지 끝내고 넷째인 내보내기 기능 중간에서 멈췄어. 거기서 이어서 넷째와 다섯째를 마쳤어.
-앞에서 한 일은 다시 하지 않았어. 다만 셋째가 통과했다고 적혀 있던 건 실제로 돌려 봤고, 통과가 맞아.
+앞 세션은 다섯 가운데 셋까지 끝내고 넷째인 내보내기 기능 중간에서 멈췄습니다. 거기서 이어서 넷째와 다섯째를 마쳤습니다.
+앞에서 한 일은 다시 하지 않았습니다. 다만 셋째가 통과했다고 적혀 있던 건 실제로 돌려 봤고, 통과가 맞습니다.
 ```

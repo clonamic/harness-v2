@@ -23,8 +23,8 @@ If the cleanup uncovers a missing feature or a real bug, do not fold it in. Fini
 Say what structure changed, the pin you held it against, the equivalence proof, where reader load dropped, and what you reverted. State that no behavior changed.
 
 ```text
-결제 모듈의 상태 처리를 상태 기계 하나로 모았어. 동작은 바뀌지 않았어.
-옮기기 전에 주문 38건의 입력과 출력을 기록해 뒀고, 옮긴 뒤에 같은 38건을 다시 돌려 모두 같은 것을 확인했어.
-서로 맞춰야 하던 불리언 넷과 분기 열한 곳이 없어졌어. 로깅 정리는 읽기가 쉬워지지 않아서 되돌렸어.
-환불 금액의 반올림이 틀려 보이는 곳이 하나 있어. 동작이 바뀌는 일이라 손대지 않았어.
+결제 모듈의 상태 처리를 상태 기계 하나로 모았습니다. 동작은 바뀌지 않았습니다.
+옮기기 전에 주문 38건의 입력과 출력을 기록해 뒀고, 옮긴 뒤에 같은 38건을 다시 돌려 모두 같은 것을 확인했습니다.
+서로 맞춰야 하던 불리언 넷과 분기 열한 곳이 없어졌습니다. 로깅 정리는 읽기가 쉬워지지 않아서 되돌렸습니다.
+환불 금액의 반올림이 틀려 보이는 곳이 하나 있습니다. 동작이 바뀌는 일이라 손대지 않았습니다.
 ```

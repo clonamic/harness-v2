@@ -30,8 +30,8 @@ One change, one measurement, keep or revert. Never stack untested changes, and n
 Give the metric and the target, baseline to final with the percent change, how many iterations ran and how many were kept, each accepted fix in one line, where the log is, and what you left untried.
 
 ```text
-첫 화면이 뜨는 시간을 2.4초에서 1.1초로 줄였어. 54% 빨라져서 목표였던 50%를 넘겼어.
-12번 시도해서 3번을 남기고 9번을 되돌렸어.
-남긴 건 셋이야. 폰트를 미리 불러오게 했고, 분석 스크립트를 첫 화면 뒤로 미뤘고, 쓰지 않는 아이콘 묶음을 뺐어.
-시도 기록은 `local_docs/decisions-first-paint.tsv`에 있어. 이미지 크기를 서버에서 줄이는 방법은 해 보지 않았어.
+첫 화면이 뜨는 시간을 2.4초에서 1.1초로 줄였습니다. 54% 빨라져서 목표였던 50%를 넘겼습니다.
+12번 시도해서 3번을 남기고 9번을 되돌렸습니다.
+남긴 건 셋입니다. 폰트를 미리 불러오게 했고, 분석 스크립트를 첫 화면 뒤로 미뤘고, 쓰지 않는 아이콘 묶음을 뺐습니다.
+시도 기록은 `local_docs/decisions-first-paint.tsv`에 있습니다. 이미지 크기를 서버에서 줄이는 방법은 해 보지 않았습니다.
 ```

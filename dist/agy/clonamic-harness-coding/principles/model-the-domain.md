@@ -23,5 +23,5 @@ The sign you skipped this: a feature grows an if/else chain by one more branch, 
 Reshaping existing code this way when `할 일` does not ask for it is a structure change. Stop at the 방향 gate.
 
 ```text
-`isLoading`과 `hasError`를 따로 두지 않고 상태 하나(대기, 불러오는 중, 성공, 실패)로 묶었어. 둘 다 참인 경우가 아예 생기지 않고, 화면 쪽 분기 넷이 사라졌어.
+`isLoading`과 `hasError`를 따로 두지 않고 상태 하나(대기, 불러오는 중, 성공, 실패)로 묶었습니다. 둘 다 참인 경우가 아예 생기지 않고, 화면 쪽 분기 넷이 사라졌습니다.
 ```

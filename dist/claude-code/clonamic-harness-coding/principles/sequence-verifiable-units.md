@@ -13,5 +13,5 @@ Order the work as small units that each end in a state you can check. Do not adv
 - When you commit, each commit lands on its own.
 
 ```text
-파일 31개를 모두 옮겼고 테스트는 통과해. 모듈 여섯으로 나눠서 하나를 바꿀 때마다 그 모듈의 테스트를 돌렸어. 넷째에서 한 번 실패해서 거기서 고치고 넘어갔어.
+파일 31개를 모두 옮겼고 테스트는 통과합니다. 모듈 여섯으로 나눠서 하나를 바꿀 때마다 그 모듈의 테스트를 돌렸습니다. 넷째에서 한 번 실패해서 거기서 고치고 넘어갔습니다.
 ```

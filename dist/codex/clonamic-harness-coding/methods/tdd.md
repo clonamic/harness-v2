@@ -57,7 +57,7 @@ One slice per cycle: one seam, one test, one minimal implementation. Refactoring
 Report the evidence, not only the outcome: the test or check that failed first and the failure it produced, the run that passes now, and any nearby validation. If you could not show a failure first, say why and name the closest check you used instead.
 
 ```text
-빈 장바구니로 결제하면 500이 나던 것을 고쳤어.
-먼저 `test_checkout_rejects_empty_cart`를 썼고, 고치기 전에는 400이 아니라 500이 와서 실패했어. 지금은 통과하고, 결제 테스트 31개도 모두 통과해.
-테스트는 결제 API 한 곳에만 뒀어. 장바구니 안쪽 함수는 따로 테스트하지 않았어.
+빈 장바구니로 결제하면 500이 나던 것을 고쳤습니다.
+먼저 `test_checkout_rejects_empty_cart`를 썼고, 고치기 전에는 400이 아니라 500이 와서 실패했습니다. 지금은 통과하고, 결제 테스트 31개도 모두 통과합니다.
+테스트는 결제 API 한 곳에만 뒀습니다. 장바구니 안쪽 함수는 따로 테스트하지 않았습니다.
 ```

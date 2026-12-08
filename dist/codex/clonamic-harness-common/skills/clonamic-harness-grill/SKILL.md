@@ -5,7 +5,7 @@ description: Settle, before building starts, the few decisions that only the use
 
 # 캐묻기
 
-Everything the user reads is Korean. Copy the Korean formats below as written. Match the user's own register (반말 or 존댓말); the examples use 반말.
+Everything the user reads is Korean. Copy the Korean formats below as written. Write in 존댓말 even when the user writes in 반말.
 
 Reach a shared understanding in as few questions as it takes. Ask only what would force a rework if you guessed wrong. Decide the rest yourself and show it once.
 
@@ -47,19 +47,19 @@ Only the last row reaches the user, and both of its conditions must hold. Decisi
 Use the question-card tool when the environment has one, with the recommended option first. Otherwise write plain text:
 
 ```text
-만들기 전에 정해야 할 게 셋 있어. 나중에 바꾸려면 다시 만들어야 하는 것만 골랐어.
-추천대로면 "응"이라고만 해 줘. 다르게 하고 싶은 게 있으면 그 번호만 답해 줘.
+만들기 전에 정해야 할 게 셋 있습니다. 나중에 바꾸려면 다시 만들어야 하는 것만 골랐습니다.
+추천대로면 "응"이라고만 해 주세요. 다르게 하고 싶은 게 있으면 그 번호만 답해 주세요.
 
-1. 누가 쓰는 도구야? 혼자 쓰는지 팀이 함께 쓰는지에 따라 저장 방식과 로그인이 통째로 달라져.
-   추천은 너 혼자 쓰는 쪽이야. 파일에 저장하고 로그인은 만들지 않아.
+1. 누가 쓰는 도구인가요? 혼자 쓰는지 팀이 함께 쓰는지에 따라 저장 방식과 로그인이 통째로 달라집니다.
+   추천은 혼자 쓰는 쪽입니다. 파일에 저장하고 로그인은 만들지 않습니다.
 
-2. 회의록은 어떤 모양으로 들어와? 녹음까지 받으면 받아쓰기가 붙어서 만드는 양이 두 배쯤 돼.
-   추천은 이미 받아쓴 글만 받는 쪽이야.
+2. 회의록은 어떤 모양으로 들어오나요? 녹음까지 받으면 받아쓰기가 붙어서 만드는 양이 두 배쯤 됩니다.
+   추천은 이미 받아쓴 글만 받는 쪽입니다.
 
-3. 뽑아낸 할 일이 틀렸을 때 무엇으로 확인하게 할까? 근거 문장을 함께 저장할지에 따라 데이터 모양이 달라져.
-   추천은 항목마다 원문 문장을 붙이는 쪽이야.
+3. 뽑아낸 할 일이 틀렸을 때 무엇으로 확인하게 할까요? 근거 문장을 함께 저장할지에 따라 데이터 모양이 달라집니다.
+   추천은 항목마다 원문 문장을 붙이는 쪽입니다.
 
-정한 것은 `local_docs/`에 적어 둘게. 다른 폴더가 좋으면 말해 줘.
+정한 것은 `local_docs/`에 적어 두겠습니다. 다른 폴더가 좋으면 말해 주세요.
 ```
 
 A round of more than about five questions usually holds some that are cheap to change. Sort it again. When the user says "그만", close at once with your recommendations.
@@ -69,14 +69,14 @@ A round of more than about five questions usually holds some that are cheap to c
 Close when the answer in step 1 is no. Do not wait until every branch has been visited. Show the close once:
 
 ```text
-이제 뒤엎을 만한 결정은 남지 않았어. 남은 것은 되돌릴 수 있어서 추천값으로 정했어.
+이제 뒤엎을 만한 결정은 남지 않았습니다. 남은 것은 되돌릴 수 있어서 추천값으로 정했습니다.
 - 파이썬으로 만들고 외부 라이브러리는 쓰지 않는다.
 - 결과는 마크다운 파일 하나로 낸다.
 - 설정은 명령줄 옵션으로만 받는다.
 
 할 일: ① 받아쓴 회의록에서 결정과 할 일을 뽑는 명령을 만든다 ② 항목마다 원문 문장을 붙인다 ③ 결과를 마크다운 파일로 낸다
 하지 않을 일: 녹음 받아쓰기, 로그인과 공유
-맞으면 "응"이라고만 해 줘. 틀린 줄이 있으면 그 줄만 고쳐 줘.
+맞으면 "응"이라고만 해 주세요. 틀린 줄이 있으면 그 줄만 고쳐 주세요.
 ```
 
 - The list is how the user catches a close that came too early. Put every default that shapes the work in it. Do not turn it into questions.

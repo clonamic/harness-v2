@@ -15,5 +15,5 @@ When two or more fixes that share one premise fail the same check, suspect the p
 Do not start the next fix until the premise is written down and tested. When the dead premise is the method `할 일` names, stop at the 방향 gate.
 
 ```text
-느린 원인은 캐시가 아니었어. 캐시를 두 번 고쳤는데 둘 다 같은 테스트에서 떨어져서, 둘이 함께 깔고 있던 "캐시가 비어서 느리다"부터 재 봤어. 캐시가 찬 요청도 똑같이 느렸어.
+느린 원인은 캐시가 아니었습니다. 캐시를 두 번 고쳤는데 둘 다 같은 테스트에서 떨어져서, 둘이 함께 깔고 있던 "캐시가 비어서 느리다"부터 재 봤습니다. 캐시가 찬 요청도 똑같이 느렸습니다.
 ```

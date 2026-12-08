@@ -18,8 +18,8 @@ You own the plan, not the code. The plan is a checklist that an owner runs box b
 Give the plan path, the phases with their dependencies, the ones that wait for review, and what stays unproven.
 
 ```text
-검색 개편 계획을 `local_docs/계획-검색-개편.md`에 썼어. 구현은 시작하지 않았어.
-단계는 넷이야. 1번 색인 구조와 2번 검색 API는 서로 기다리지 않고, 3번 화면은 2번을, 4번 옛 API 삭제는 3번을 기다려.
-3번은 검색 화면의 동작이 바뀌어서 합치기 전에 네가 봐야 해.
-대량 색인 속도의 기준값은 재지 못했어. 운영 크기의 데이터가 이 환경에 없어서야. 1번의 성능 칸에 먼저 잴 것으로 적어 뒀어.
+검색 개편 계획을 `local_docs/계획-검색-개편.md`에 썼습니다. 구현은 시작하지 않았습니다.
+단계는 넷입니다. 1번 색인 구조와 2번 검색 API는 서로 기다리지 않고, 3번 화면은 2번을, 4번 옛 API 삭제는 3번을 기다립니다.
+3번은 검색 화면의 동작이 바뀌어서 합치기 전에 직접 보셔야 합니다.
+대량 색인 속도의 기준값은 재지 못했습니다. 운영 크기의 데이터가 이 환경에 없어서입니다. 1번의 성능 칸에 먼저 잴 것으로 적어 뒀습니다.
 ```

@@ -67,11 +67,11 @@ Correct the log, not the story. Never edit or remove a row, even an invented one
 - choices that look risky in hindsight: premature, widening the scope, covering a symptom;
 - gaps a quick read would miss.
 
-In the report the flags go under `네가 볼 것`, each pointing at a row or a moment. Say which model read the trail. "짚은 것 없음" is a valid result. Leaving out who read it is not.
+In the report the flags go under `보실 것`, each pointing at a row or a moment. Say which model read the trail. "짚은 것 없음" is a valid result. Leaving out who read it is not.
 
 ```text
-일지는 작업한 모델과 다른 모델이 따로 읽었고, 둘을 짚었어.
-11시 15분 줄은 근거가 커밋 하나뿐이라 화면 비교를 다시 돌려 볼 만해. 12시 30분에 맡긴 작업을 버린 뒤 지시를 고쳐 쓴 일이 일지에 없어서 줄을 더했어.
+일지는 작업한 모델과 다른 모델이 따로 읽었고, 둘을 짚었습니다.
+11시 15분 줄은 근거가 커밋 하나뿐이라 화면 비교를 다시 돌려 볼 만합니다. 12시 30분에 맡긴 작업을 버린 뒤 지시를 고쳐 쓴 일이 일지에 없어서 줄을 더했습니다.
 ```
 
 To read a log in a terminal, run `column -s$'\t' -t decisions.tsv`.

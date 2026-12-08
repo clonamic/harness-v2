@@ -17,5 +17,5 @@ When the description could name more than one problem, first list the two or thr
 Open every link and confirm the source uses the term that way. Cut any citation you cannot confirm. When the session cannot open links, give none and say so. No padding.
 
 ```text
-멱등성(idempotency)은 같은 요청을 여러 번 보내도 결과가 한 번 보낸 것과 같은 성질이야. 네 설명에서 "재시도해도 결제가 두 번 되면 안 된다"가 이거야. HTTP 표준이 PUT과 DELETE를 이렇게 정의해(https://www.rfc-editor.org/rfc/rfc9110#section-9.2.2). 이 말을 알면 "결제 요청을 멱등하게 만들어 줘"라고 시킬 수 있어.
+멱등성(idempotency)은 같은 요청을 여러 번 보내도 결과가 한 번 보낸 것과 같은 성질입니다. 하신 설명에서 "재시도해도 결제가 두 번 되면 안 된다"가 이겁니다. HTTP 표준이 PUT과 DELETE를 이렇게 정의합니다(https://www.rfc-editor.org/rfc/rfc9110#section-9.2.2). 이 말을 알면 "결제 요청을 멱등하게 만들어 줘"라고 시킬 수 있습니다.
 ```

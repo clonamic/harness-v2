@@ -17,7 +17,7 @@ You own a clean stop. Pause only when the user says so in words. "계속해", "�
 This is a pause, not the closing report. Say where you stopped, what is on disk and what lives only in this conversation (paths, no diffs), any commit you made and whether the tree is clean, and the first action on resume.
 
 ```text
-멈췄어. 다섯 가운데 둘까지 끝났고, 셋째인 결제 화면은 절반쯤이야.
-고친 파일 넷은 커밋하지 않은 채 작업 폴더에 그대로 있고, 테스트는 지금 두 개가 깨져 있어. 이어갈 때 볼 메모는 local_docs/resume-checkout.md에 적었어.
-다시 시작하면 깨진 테스트 둘부터 보면 돼.
+멈췄습니다. 다섯 가운데 둘까지 끝났고, 셋째인 결제 화면은 절반쯤입니다.
+고친 파일 넷은 커밋하지 않은 채 작업 폴더에 그대로 있고, 테스트는 지금 두 개가 깨져 있습니다. 이어갈 때 볼 메모는 local_docs/resume-checkout.md에 적었습니다.
+다시 시작하면 깨진 테스트 둘부터 보면 됩니다.
 ```

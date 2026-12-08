@@ -14,5 +14,5 @@ When concurrent actors might write the same file, branch, key, or object, first 
 - Instructions are not concurrency control. "We need a lock" is a smell to check first.
 
 ```text
-하위 에이전트 셋이 결과를 한 파일에 쓰지 않고 저마다 `results/<이름>.json`에 쓰게 했어. 합치는 건 다 끝난 뒤 읽을 때 한 번만 해. 잠금은 만들지 않았어.
+하위 에이전트 셋이 결과를 한 파일에 쓰지 않고 저마다 `results/<이름>.json`에 쓰게 했습니다. 합치는 건 다 끝난 뒤 읽을 때 한 번만 합니다. 잠금은 만들지 않았습니다.
 ```

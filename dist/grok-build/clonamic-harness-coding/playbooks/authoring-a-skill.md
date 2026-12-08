@@ -20,7 +20,7 @@ A workflow you keep hitting that no skill captures is a new skill to propose in 
 Say what the skill does and what triggers it, the design decisions that were yours, and what validation covered.
 
 ```text
-배포 전 확인 스킬을 만들었어. "배포"나 "릴리스"라는 말이 나오면 열려.
-본문은 단계 넷으로 짧게 썼어. 환경 변수 목록은 스킬에 옮겨 적지 않고 설정 파일을 가리키게 했어. 적어 두면 금방 낡아서야.
-가리키는 파일 셋이 모두 있고, 스테이징에서 한 번 그대로 따라 해 봤어. 통과했어.
+배포 전 확인 스킬을 만들었습니다. "배포"나 "릴리스"라는 말이 나오면 열립니다.
+본문은 단계 넷으로 짧게 썼습니다. 환경 변수 목록은 스킬에 옮겨 적지 않고 설정 파일을 가리키게 했습니다. 적어 두면 금방 낡아서입니다.
+가리키는 파일 셋이 모두 있고, 스테이징에서 한 번 그대로 따라 해 봤습니다. 통과했습니다.
 ```

@@ -29,7 +29,7 @@ The files or the diff the caller names. Otherwise the current diff against the b
 Give the deletion count, the comments you restored, any rerun, any sketch, the fixes, the constraints you encoded, the constraints left unenforced with the encoding that would hold each, and other open work.
 
 ```text
-주석 41개를 지웠고 2개는 되살렸어. 되살린 둘은 결제사 API가 강제하는 호출 순서를 설명하는 주석이야.
-주석이 가리던 코드 세 곳을 고쳤어. 쓰이지 않는 재시도 경로를 지웠고, `# type: ignore` 둘은 타입을 바로잡아 없앴어.
-"이 순서를 바꾸지 말 것"이라는 주석은 지웠는데, 그 제약을 지켜 주는 장치는 아직 없어. 순서를 확인하는 테스트 하나면 지킬 수 있어.
+주석 41개를 지웠고 2개는 되살렸습니다. 되살린 둘은 결제사 API가 강제하는 호출 순서를 설명하는 주석입니다.
+주석이 가리던 코드 세 곳을 고쳤습니다. 쓰이지 않는 재시도 경로를 지웠고, `# type: ignore` 둘은 타입을 바로잡아 없앴습니다.
+"이 순서를 바꾸지 말 것"이라는 주석은 지웠는데, 그 제약을 지켜 주는 장치는 아직 없습니다. 순서를 확인하는 테스트 하나면 지킬 수 있습니다.
 ```

@@ -15,5 +15,5 @@ Design every state-changing operation to converge on the correct state, however 
 The test: what happens if this runs twice? What if the previous run crashed at each possible point? If the answer depends on what was left behind, add a reconciliation step.
 
 ```text
-설치 명령을 중간에 끊고 다시 돌려도 끝 상태가 같아. 지난번에 어디까지 했는지 기억하지 않고, 지금 상태를 읽어서 목표와 다른 것만 고치게 했어.
+설치 명령을 중간에 끊고 다시 돌려도 끝 상태가 같습니다. 지난번에 어디까지 했는지 기억하지 않고, 지금 상태를 읽어서 목표와 다른 것만 고치게 했습니다.
 ```

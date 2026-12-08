@@ -17,7 +17,7 @@ The glossary and the decision records live in the project's document folder.
 - Never edit `.gitignore` for this folder.
 
 ```text
-용어집은 `local_docs/용어집.md`에 새로 만들었어. 문서 폴더가 없어서 `local_docs/`를 만들었고 `.gitignore`는 건드리지 않았어. 다른 폴더가 좋으면 말해 줘.
+용어집은 `local_docs/용어집.md`에 새로 만들었습니다. 문서 폴더가 없어서 `local_docs/`를 만들었고 `.gitignore`는 건드리지 않았습니다. 다른 폴더가 좋으면 말해 주세요.
 ```
 
 ## 대화하는 동안
@@ -28,9 +28,9 @@ The glossary and the decision records live in the project's document folder.
 - **Cross-reference with code.** When the user states how something works, check whether the code agrees. Surface any contradiction.
 
 ```text
-용어집에는 "취소"가 주문 전체를 없애는 것으로 적혀 있는데, 지금은 품목 하나만 빼는 뜻으로 쓴 것 같아. 어느 쪽이야? 코드는 품목 단위로 다루고 있어서 나는 품목 하나만 빼는 뜻으로 읽었어.
-"계정"이 고객을 말하는 거야, 로그인하는 사용자를 말하는 거야? 둘은 다른 거야.
-부분 취소가 된다고 했는데 코드는 주문을 통째로 취소해. 어느 쪽이 맞아?
+용어집에는 "취소"가 주문 전체를 없애는 것으로 적혀 있는데, 지금은 품목 하나만 빼는 뜻으로 쓰신 것 같습니다. 어느 쪽인가요? 코드는 품목 단위로 다루고 있어서 저는 품목 하나만 빼는 뜻으로 읽었습니다.
+"계정"이 고객을 말하는 건가요, 로그인하는 사용자를 말하는 건가요? 둘은 다른 겁니다.
+부분 취소가 된다고 하셨는데 코드는 주문을 통째로 취소합니다. 어느 쪽이 맞나요?
 ```
 
 ## 용어집

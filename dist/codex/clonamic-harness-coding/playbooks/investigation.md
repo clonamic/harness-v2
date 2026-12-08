@@ -17,8 +17,8 @@ Change no code and open no pull request. When the answer calls for a change, say
 The answer is the report. Cite the files and lines it rests on. Asked "are we sure?", give your real judgment with reasons, and push back when the premise is wrong.
 
 ```text
-세션은 서버 메모리가 아니라 Redis에 있어. 그래서 서버를 다시 띄워도 로그인이 유지돼.
-로그인하면 `auth/session.ts:34`가 세션을 만들어 Redis에 넣고, 요청마다 `middleware/auth.ts:12`가 쿠키의 id로 꺼내 와.
-조심할 건 만료야. Redis의 TTL과 쿠키의 만료 시간이 따로 설정돼 있어서 한쪽만 바꾸면 어긋나.
-세션을 DB로 옮기자는 건 권하지 않아. 요청마다 조회가 한 번 늘고, 지금 구조에서 얻는 게 없어.
+세션은 서버 메모리가 아니라 Redis에 있습니다. 그래서 서버를 다시 띄워도 로그인이 유지됩니다.
+로그인하면 `auth/session.ts:34`가 세션을 만들어 Redis에 넣고, 요청마다 `middleware/auth.ts:12`가 쿠키의 id로 꺼내 옵니다.
+조심할 건 만료입니다. Redis의 TTL과 쿠키의 만료 시간이 따로 설정돼 있어서 한쪽만 바꾸면 어긋납니다.
+세션을 DB로 옮기자는 건 권하지 않습니다. 요청마다 조회가 한 번 늘고, 지금 구조에서 얻는 게 없습니다.
 ```

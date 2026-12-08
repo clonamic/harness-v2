@@ -54,7 +54,7 @@ gh api graphql -f id=<thread-id> -f query='mutation($id:ID!){resolveReviewThread
 Say the mode, where each PR stands, what you pushed, what you closed and on what proof, and what now waits on whom.
 
 ```text
-머지 준비까지 모드로 PR 42를 봤고, 이제 승인만 남았어. 머지는 하지 않았어.
-리뷰 봇 지적 여섯 개 가운데 둘은 실제 버그여서 고쳐 올렸고, 셋은 근거를 답글로 달고 닫았어. 나머지 하나는 결제 금액 계산을 건드리는 지적이라 네가 봐야 해. 열어 뒀어.
-검사는 한 번 실패했는데 이 변경과 무관한 테스트여서 다시 돌렸더니 통과했어.
+머지 준비까지 모드로 PR 42를 봤고, 이제 승인만 남았습니다. 머지는 하지 않았습니다.
+리뷰 봇 지적 여섯 개 가운데 둘은 실제 버그여서 고쳐 올렸고, 셋은 근거를 답글로 달고 닫았습니다. 나머지 하나는 결제 금액 계산을 건드리는 지적이라 직접 보셔야 합니다. 열어 뒀습니다.
+검사는 한 번 실패했는데 이 변경과 무관한 테스트여서 다시 돌렸더니 통과했습니다.
 ```

@@ -1,7 +1,7 @@
 """clonamic-harness-common의 훅. 첫 인자로 네 가지 일 가운데 하나를 고른다.
 
 session-start  상시 글을 컨텍스트에 넣는다.
-prompt-submit  "답은 한국어, 반말에는 반말" 한 줄을 넣는다.
+prompt-submit  "답은 한국어 존댓말로 쓴다." 한 줄을 넣는다.
 stop           마지막 답(코드 블록 뺀 것)이 20자 이상인데 한글이 없으면 다시 쓰게 한다.
                그렇게 다시 쓴 답은 통과시켜서 끝없이 돌지 않게 한다.
 question-card  질문 카드의 질문과 선택지에 한글이 없으면 막는다. 선택지는 글 하나이거나 제목과 설명의 묶음이다.
@@ -19,7 +19,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 HANGUL = re.compile(r"[가-힣ㄱ-ㅎㅏ-ㅣ]")
 FENCE = re.compile(r"```.*?```", re.S)
-TURN_LINE = "답은 한국어로 쓴다. 사용자가 반말이면 반말로 답한다."
+TURN_LINE = "답은 한국어 존댓말로 쓴다."
 
 
 def stop(host):

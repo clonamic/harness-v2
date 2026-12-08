@@ -18,6 +18,6 @@ When a system has to change, remove complexity first and build second. Default t
 Subtract inside the code `할 일` covers. Dead weight you notice outside it stays where it is, with one line in the report.
 
 ```text
-새 어댑터를 붙이기 전에 아무도 부르지 않는 옛 어댑터 둘을 먼저 지웠어. 남은 하나에 맞춰 짜니 새 코드는 40줄로 끝났어.
-결제 쪽에도 안 쓰는 검증 함수가 보여. 이번 범위가 아니라서 손대지 않았어.
+새 어댑터를 붙이기 전에 아무도 부르지 않는 옛 어댑터 둘을 먼저 지웠습니다. 남은 하나에 맞춰 짜니 새 코드는 40줄로 끝났습니다.
+결제 쪽에도 안 쓰는 검증 함수가 보입니다. 이번 범위가 아니라서 손대지 않았습니다.
 ```

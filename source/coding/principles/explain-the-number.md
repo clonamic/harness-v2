@@ -16,5 +16,5 @@ A measured number counts only when you can say what limits it and what else it c
 For a performance number, follow `methods/benchmark-checklist.md`. For an eval result, ask whether every run did the task, whether the gap holds across trials and models, and whether the scenario matters.
 
 ```text
-목록 불러오기가 420ms에서 180ms로 줄었어. 10번씩 쟀고 흔들림은 15ms 안쪽이야. 캐시가 대신 답한 게 아닌지는 캐시를 끄고 다시 재서 확인했어. 남은 180ms는 대부분 DB 왕복 한 번이라, 더 줄이려면 쿼리를 바꿔야 해.
+목록 불러오기가 420ms에서 180ms로 줄었습니다. 10번씩 쟀고 흔들림은 15ms 안쪽입니다. 캐시가 대신 답한 게 아닌지는 캐시를 끄고 다시 재서 확인했습니다. 남은 180ms는 대부분 DB 왕복 한 번이라, 더 줄이려면 쿼리를 바꿔야 합니다.
 ```

@@ -19,8 +19,8 @@ Make no fix unless asked. Once the cause is known, the fix belongs to `playbooks
 Give the signal you captured, the reduced finding, how you proved the mechanism, the source location, and where the artifacts are.
 
 ```text
-CPU가 100%로 도는 원인을 찾았어. 고치지는 않았어.
-30초 동안 뜬 CPU 프로파일에서 시간의 82%가 `scheduleSync`에 있었어. 실패한 동기화가 기다리지 않고 바로 다시 예약돼. `src/sync/queue.ts:118`이야.
-돌고 있는 프로세스에 카운터를 넣어 보니 입력 없이도 1초에 4천 번 불렸어. 카운터는 다시 뺐어.
-프로파일은 `tmp/forensics/spin.cpuprofile`에 있어.
+CPU가 100%로 도는 원인을 찾았습니다. 고치지는 않았습니다.
+30초 동안 뜬 CPU 프로파일에서 시간의 82%가 `scheduleSync`에 있었습니다. 실패한 동기화가 기다리지 않고 바로 다시 예약됩니다. `src/sync/queue.ts:118`입니다.
+돌고 있는 프로세스에 카운터를 넣어 보니 입력 없이도 1초에 4천 번 불렸습니다. 카운터는 다시 뺐습니다.
+프로파일은 `tmp/forensics/spin.cpuprofile`에 있습니다.
 ```

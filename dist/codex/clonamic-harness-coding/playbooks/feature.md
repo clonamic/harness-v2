@@ -28,7 +28,7 @@ When implementation shows the shape from step 2 is wrong, go back to design. Tha
 Say what you built, what you chose and why, how the work was split, and which decisions are still open.
 
 ```text
-주문 목록에 CSV 내보내기를 넣었어. 실제 화면에서 내려받은 파일을 열어 1,204줄이 목록과 같은 것까지 확인했어.
-파일은 서버에서 한 줄씩 흘려보내게 했어. 한 번에 만들면 큰 목록에서 메모리가 넘쳐서야. 나눌 만한 독립된 조각이 없어서 구현은 한 명에게 맡겼어.
-날짜는 목록 화면과 같은 형식으로 뒀어. 엑셀에 맞춘 형식이 필요한지는 네가 정해 줘.
+주문 목록에 CSV 내보내기를 넣었습니다. 실제 화면에서 내려받은 파일을 열어 1,204줄이 목록과 같은 것까지 확인했습니다.
+파일은 서버에서 한 줄씩 흘려보내게 했습니다. 한 번에 만들면 큰 목록에서 메모리가 넘쳐서입니다. 나눌 만한 독립된 조각이 없어서 구현은 한 명에게 맡겼습니다.
+날짜는 목록 화면과 같은 형식으로 뒀습니다. 엑셀에 맞춘 형식이 필요한지는 직접 정해 주세요.
 ```

@@ -15,5 +15,5 @@ Reader load is the work a reader does to understand code. It has two independent
 The test: can a new reader answer "where does X come from?" and "what can change X?" in under 30 seconds? If not, cut layers or cut state.
 
 ```text
-`getUser`를 그대로 넘기기만 하던 래퍼 둘을 없애고, 부르는 곳에서 바로 부르게 했어. 이제 사용자 값이 어디서 오는지 파일 하나만 보면 알 수 있어.
+`getUser`를 그대로 넘기기만 하던 래퍼 둘을 없애고, 부르는 곳에서 바로 부르게 했습니다. 이제 사용자 값이 어디서 오는지 파일 하나만 보면 알 수 있습니다.
 ```

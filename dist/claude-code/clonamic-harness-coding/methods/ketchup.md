@@ -7,7 +7,7 @@ when: The user comes back mid-conversation and asks what happened while they wer
 
 Catch the user up on what changed in this conversation since the last message they wrote, then lay out every call that waits on them. Notifications and delegate reports are not their messages. Assume they remember their last message and nothing after it.
 
-Use the voice of `methods/bro.md`: plain words and short sentences. Say what changed for the user, not how you did it: "테스트가 통과해", not the name of a check. Leave out hashes, file paths, commands, and counts unless the user needs one to act. Call each PR, branch, or delegate by a name the user would know. A fact that needs context gets the context or gets left out.
+Use the voice of `methods/bro.md`: plain words and short sentences. Say what changed for the user, not how you did it: "테스트가 통과합니다", not the name of a check. Leave out hashes, file paths, commands, and counts unless the user needs one to act. Call each PR, branch, or delegate by a name the user would know. A fact that needs context gets the context or gets left out.
 
 ## 모으기
 
@@ -37,13 +37,13 @@ Say what waiting costs only when it is more than a delay: a deadline, lost data.
 
 ## 그림
 
-Text comes first. When the change is visible, point to a screenshot the work already produced. When there is none, say "화면은 아직 못 찍었어" and what changed on screen. Draw only what is easier to see than to read: a PR stack, a dependency chain, a before and after. Draw it in plain text, with at most six boxes of at most eight words. Never draw a status list, a list of calls, or boxes with nothing between them. Never invent a number, and never picture a screen you did not capture.
+Text comes first. When the change is visible, point to a screenshot the work already produced. When there is none, say "화면은 아직 못 찍었습니다" and what changed on screen. Draw only what is easier to see than to read: a PR stack, a dependency chain, a before and after. Draw it in plain text, with at most six boxes of at most eight words. Never draw a status list, a list of calls, or boxes with nothing between them. Never invent a number, and never picture a screen you did not capture.
 
 ```text
-네가 정할 게 하나 있어. 검색 속도 PR을 머지할지야.
+정하실 게 하나 있습니다. 검색 속도 PR을 머지할지입니다.
 
-검색이 느렸던 건 색인이 빠져 있어서였고, 고쳐서 올렸어. 테스트는 통과해.
-결과 화면의 정렬 버그도 찾아서 같이 고쳤어. 화면은 아직 못 찍었어.
+검색이 느렸던 건 색인이 빠져 있어서였고, 고쳐서 올렸습니다. 테스트는 통과합니다.
+결과 화면의 정렬 버그도 찾아서 같이 고쳤습니다. 화면은 아직 못 찍었습니다.
 
-검색 속도 PR(87번)을 머지할까? 나는 머지를 추천해. 검색 결과가 3초에서 0.2초로 빨라져. 실제 데이터 사본으로 잰 값이야. 위험은 낮아. 색인만 더했고 기존 조회는 건드리지 않았어.
+검색 속도 PR(87번)을 머지할까요? 저는 머지를 추천합니다. 검색 결과가 3초에서 0.2초로 빨라집니다. 실제 데이터 사본으로 잰 값입니다. 위험은 낮습니다. 색인만 더했고 기존 조회는 건드리지 않았습니다.
 ```

@@ -15,7 +15,7 @@ Fix the fault, not the place where it surfaced. The root cause is the first poin
 - When the root cause sits outside `할 일` (a structure change, a new dependency, a design that is wrong), that is the 방향 gate. Stop with a 갈림길 카드. Do not patch the symptom to stay in scope, and do not widen the work on your own.
 
 ```text
-증상은 목록 화면이지만 원인은 캐시가 사용자별로 나뉘지 않은 데 있어. 고치려면 캐시 키 구조를 바꿔야 해.
+증상은 목록 화면이지만 원인은 캐시가 사용자별로 나뉘지 않은 데 있습니다. 고치려면 캐시 키 구조를 바꿔야 합니다.
 ① 캐시 키에 사용자 id를 넣는다 (추천): 파일 셋을 고치고, 기존 캐시는 한 번 비워진다.
 ② 목록 화면에서만 캐시를 끈다: 증상은 사라지지만 다른 화면에 같은 문제가 남는다.
 ```

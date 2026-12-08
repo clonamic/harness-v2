@@ -51,7 +51,7 @@ python3 -I scripts/mapping.py --grade harness-high
 7. The main session's model is not yours to change. When the job in front of you belongs to a higher slot than the session runs on, say so in one line and go on.
 
 ```text
-깊은 작업 자리는 model-high인데 이 환경에서 그 이름이 거부됐어. 한 단계 아래인 model-std로 띄웠어.
+깊은 작업 자리는 model-high인데 이 환경에서 그 이름이 거부됐습니다. 한 단계 아래인 model-std로 띄웠습니다.
 ```
 
 ## 3. 봇과 다른 곳에 옮겨 적을 때

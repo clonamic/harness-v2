@@ -14,5 +14,5 @@ A full context degrades reasoning, loses detail when the conversation is summari
 - Size phases and cap scope. Limit the files per phase, set a turn budget, and count what the mechanism itself costs, such as the reading every delegate does at startup.
 
 ```text
-로그 2만 줄은 직접 읽지 않고 하위 에이전트에게 맡겼어. 돌아온 건 실패가 난 세 구간과 줄 번호뿐이고, 그 세 구간만 내가 다시 읽었어.
+로그 2만 줄은 직접 읽지 않고 하위 에이전트에게 맡겼습니다. 돌아온 건 실패가 난 세 구간과 줄 번호뿐이고, 그 세 구간만 제가 다시 읽었습니다.
 ```

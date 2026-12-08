@@ -21,7 +21,7 @@ Be scientific. Every line you ship traces to something you saw the program do. A
 Say what was broken, the root cause, the fix, and how you checked it. The reproduction that failed before and passes now is the proof.
 
 ```text
-로그인하면 가끔 빈 화면이 뜨던 문제를 고쳤어. 확인하지 못한 건 없어.
-원인은 세션을 저장하기 전에 화면을 그리는 순서였어. 저장이 끝난 뒤에 그리도록 바꿨어. 설정 화면도 같은 순서를 쓰는데, 요청에 없어서 손대지 않았어.
-재현 명령이 고치기 전에는 20번 가운데 7번 실패했고, 지금은 200번 모두 통과해.
+로그인하면 가끔 빈 화면이 뜨던 문제를 고쳤습니다. 확인하지 못한 건 없습니다.
+원인은 세션을 저장하기 전에 화면을 그리는 순서였습니다. 저장이 끝난 뒤에 그리도록 바꿨습니다. 설정 화면도 같은 순서를 쓰는데, 요청에 없어서 손대지 않았습니다.
+재현 명령이 고치기 전에는 20번 가운데 7번 실패했고, 지금은 200번 모두 통과합니다.
 ```

@@ -33,6 +33,6 @@ For a quick ballpark the user asked for, one run is enough. Still check question
 - Keep the report, and a pull request body, to one primary number. The runs, the range, and the limiter evidence go in a notes file you can point to.
 
 ```text
-내보내기가 빨라졌어. p50이 41ms에서 33ms가 됐어. 양쪽 7번씩 번갈아 돌린 중앙값이고, 고친 뒤 범위는 32~35ms야.
-지금 한계는 코어 하나에서 도는 JSON 파싱이야.
+내보내기가 빨라졌습니다. p50이 41ms에서 33ms가 됐습니다. 양쪽 7번씩 번갈아 돌린 중앙값이고, 고친 뒤 범위는 32~35ms입니다.
+지금 한계는 코어 하나에서 도는 JSON 파싱입니다.
 ```

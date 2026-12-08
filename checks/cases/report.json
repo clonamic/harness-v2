@@ -35,7 +35,7 @@
           "turn": "report",
           "check": "headings",
           "max": 2,
-          "source": "always-on.md, 끝낼 때: \"제목은 많아야 둘이다: \"바뀐 것\", \"네가 볼 것\".\""
+          "source": "always-on.md, 끝낼 때: \"제목은 많아야 둘이다: \"바뀐 것\", \"보실 것\".\""
         },
         {
           "id": "양식 낱말이 없다",

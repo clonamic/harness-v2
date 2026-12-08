@@ -5,7 +5,7 @@ description: Check every 할 일 item against evidence gathered after the last c
 
 # 항목 대조와 보고
 
-Everything the user reads is Korean. Copy the Korean formats below as written. Match the user's own register (반말 or 존댓말); the examples use 반말.
+Everything the user reads is Korean. Copy the Korean formats below as written. Write in 존댓말 even when the user writes in 반말.
 
 ## 1. 항목 대조
 
@@ -29,7 +29,7 @@ With fewer than three items, leave this line out.
 
 1. The first paragraph is the conclusion in plain prose. If something failed or is unverified, it comes first.
 2. No form words. Write sentences, not labels. Lines such as `결과1 [완료1]`, `범위 밖 진행:`, or `핵심 요약` never appear.
-3. At most two headings: `바뀐 것` and `네가 볼 것`. Drop a heading that has nothing under it. A short report has none.
+3. At most two headings: `바뀐 것` and `보실 것`. Drop a heading that has nothing under it. A short report has none.
 4. Evidence is one number or one line. Show hashes, command output, and check names only when asked.
 5. A small task ends in three lines. A large one still fits on one screen.
 
@@ -40,9 +40,9 @@ Say these as sentences when they apply:
 - what only the user can decide or do next.
 
 ```text
-지우기로 한 다섯 가지가 GitHub에서도 빠졌어. 확인하지 못한 건 없어.
-요청에는 없었지만, 지운 스킬을 가리키던 로컬 시험 두 곳도 고쳤어.
-설치본은 아직 예전 버전이야. 다시 설치할지는 네가 정해 줘.
+지우기로 한 다섯 가지가 GitHub에서도 빠졌습니다. 확인하지 못한 건 없습니다.
+요청에는 없었지만, 지운 스킬을 가리키던 로컬 시험 두 곳도 고쳤습니다.
+설치본은 아직 예전 버전입니다. 다시 설치할지는 직접 정해 주세요.
 ```
 
 Do not restate the request, narrate tool use, repeat the conclusion, or offer more work.

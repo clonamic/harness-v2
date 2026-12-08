@@ -17,5 +17,5 @@ Verify every output by checking the real thing directly: run the feature, read t
 In the report the proof is one number or one line. Show the script and its full output when the user asks.
 
 ```text
-고친 뒤에 같은 재현 명령을 다시 돌렸고 통과했어. 실제 화면에서는 확인하지 못했어. 이 환경에 브라우저가 없어서야.
+고친 뒤에 같은 재현 명령을 다시 돌렸고 통과했습니다. 실제 화면에서는 확인하지 못했습니다. 이 환경에 브라우저가 없어서입니다.
 ```

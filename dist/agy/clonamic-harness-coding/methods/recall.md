@@ -28,8 +28,8 @@ Write it in this order. When it outgrows a screen, cut detail before you cut a t
 A neighboring feature or ticket stays out unless it blocks this one. Cite a conversation by its date or id, and a shared-record finding by its source: a PR number, a ticket id, a link. Remove private context before any of it goes somewhere public.
 
 ```text
-결제 재시도 작업은 절반쯤 왔어. 재시도 로직은 들어갔고 알림 쪽이 남았어.
-재시도 로직은 머지됐어(PR 118). 실패 알림은 PR이 열려 있고 리뷰를 기다려(PR 131). 관리자 화면 표시는 계획만 있어.
-되풀이된 문제는 둘이야. 중복 결제 신고가 지난주에도 두 건 들어왔고(이슈 402), 타임아웃을 늘린 수정은 한 번 나갔다가 되돌려졌어(PR 109).
-다음은 PR 131의 리뷰 지적 둘을 처리하는 거야.
+결제 재시도 작업은 절반쯤 왔습니다. 재시도 로직은 들어갔고 알림 쪽이 남았습니다.
+재시도 로직은 머지됐습니다(PR 118). 실패 알림은 PR이 열려 있고 리뷰를 기다립니다(PR 131). 관리자 화면 표시는 계획만 있습니다.
+되풀이된 문제는 둘입니다. 중복 결제 신고가 지난주에도 두 건 들어왔고(이슈 402), 타임아웃을 늘린 수정은 한 번 나갔다가 되돌려졌습니다(PR 109).
+다음은 PR 131의 리뷰 지적 둘을 처리하는 겁니다.
 ```

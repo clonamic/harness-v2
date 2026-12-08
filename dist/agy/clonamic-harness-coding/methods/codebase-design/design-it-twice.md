@@ -18,7 +18,7 @@ Your first idea for an interface is unlikely to be the best. Use this when the u
 3. **Present and compare.** Show the designs one at a time so the user can absorb each. Then compare them in prose by depth, locality, and seam placement. Skip the arena's pick and graft: the choice is the user's. Give your own recommendation and say why. Propose a hybrid when parts of different designs combine well. Be opinionated. The user wants a strong read, not a menu.
 
 ```text
-셋 가운데 둘째를 추천해. 들어가는 곳이 `open`과 `query` 둘뿐이라 부르는 쪽이 알아야 할 것이 가장 적어.
-첫째는 무엇이든 되지만 설정 객체를 다 알아야 쓸 수 있어. 셋째는 흔한 경우가 가장 쉬운데, 캐시를 끄려면 안쪽을 건드려야 해.
-둘째에 셋째의 기본값 처리만 얹으면 더 나아질 거야.
+셋 가운데 둘째를 추천합니다. 들어가는 곳이 `open`과 `query` 둘뿐이라 부르는 쪽이 알아야 할 것이 가장 적습니다.
+첫째는 무엇이든 되지만 설정 객체를 다 알아야 쓸 수 있습니다. 셋째는 흔한 경우가 가장 쉬운데, 캐시를 끄려면 안쪽을 건드려야 합니다.
+둘째에 셋째의 기본값 처리만 얹으면 더 나아질 겁니다.
 ```

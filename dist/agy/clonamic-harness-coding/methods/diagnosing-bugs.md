@@ -52,10 +52,10 @@ If you catch yourself reading code to build a theory before this command exists,
 **When you cannot build one,** do not go on to hypotheses. That is the 방향 gate, because the planned method cannot run. List what you tried and write a 갈림길 카드 that asks for one of three things.
 
 ```text
-이 버그를 여기서는 재현하지 못했어. 로컬 서버, 저장해 둔 요청 재생, 무작위 입력 1000번을 해 봤는데 한 번도 나지 않았어.
-① 문제가 나는 환경에 내가 들어갈 수 있게 해 준다 (추천): 스테이징이면 충분하다.
-② 그때의 기록을 나한테 준다: HAR 파일, 로그, 시각이 찍힌 화면 녹화 가운데 하나. 비밀 값은 가린다.
-③ 내가 운영에 임시 로그를 넣게 해 준다: 원인을 찾으면 바로 뺀다.
+이 버그를 여기서는 재현하지 못했습니다. 로컬 서버, 저장해 둔 요청 재생, 무작위 입력 1000번을 해 봤는데 한 번도 나지 않았습니다.
+① 문제가 나는 환경에 제가 들어갈 수 있게 해 준다 (추천): 스테이징이면 충분하다.
+② 그때의 기록을 저에게 준다: HAR 파일, 로그, 시각이 찍힌 화면 녹화 가운데 하나. 비밀 값은 가린다.
+③ 제가 운영에 임시 로그를 넣게 해 준다: 원인을 찾으면 바로 뺀다.
 ```
 
 ## 2. 재현하고 줄인다

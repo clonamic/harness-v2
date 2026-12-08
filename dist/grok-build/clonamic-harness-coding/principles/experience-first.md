@@ -21,5 +21,5 @@ Foundations serve the experience. `principles/foundational-thinking.md` governs 
 Dropping or adding a feature that `할 일` names is the user's call. Stop at the 방향 gate.
 
 ```text
-저장을 누르면 바로 "저장 중"이 보이게 했어. 응답을 받은 뒤에 바꾸는 쪽이 만들기는 쉬웠지만, 0.4초 동안 아무 반응이 없어서 멈춘 것처럼 보였어.
+저장을 누르면 바로 "저장 중"이 보이게 했습니다. 응답을 받은 뒤에 바꾸는 쪽이 만들기는 쉬웠지만, 0.4초 동안 아무 반응이 없어서 멈춘 것처럼 보였습니다.
 ```
