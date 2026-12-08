@@ -32,6 +32,7 @@ test/
 .cursor/
 .grok/
 Docs/
+local_docs/
 
 # local data and archives
 *.sqlite
