@@ -1,0 +1,50 @@
+{
+  "host": "grok-build",
+  "checked": "grok 1.0.106의 문서와 명령, 2026-12-09. 실제 세션으로는 확인하지 않았다",
+  "manifest": {
+    "path": ".grok-plugin/plugin.json",
+    "fields": ["name", "version", "description", "author"]
+  },
+  "tools": {
+    "subagent": "spawn_subagent",
+    "question-card": "ask_user_question",
+    "todo-list": ["todo_write"]
+  },
+  "models": {
+    "model-max": "grok-4.7",
+    "model-high": "grok-4.7",
+    "model-std": "grok-4.6",
+    "model-lite": "grok-4.5"
+  },
+  "effort": {
+    "최고": "xhigh",
+    "높음": "high",
+    "보통": "medium",
+    "낮음": "low"
+  },
+  "effort-values": ["low", "medium", "high", "xhigh"],
+  "subagent-accepts": ["model"],
+  "detect": {"command": "grok"},
+  "list-models": {
+    "command": ["grok", "models"],
+    "pattern": "^\\s+[*-]\\s+(\\S+)"
+  },
+  "validate": ["grok", "plugin", "validate"],
+  "skill": {
+    "user-only": {
+      "frontmatter": {"disable-model-invocation": true}
+    }
+  },
+  "hooks": {
+    "config": "hooks/hooks.json",
+    "command": "python3 -I \"${GROK_PLUGIN_ROOT}/hooks/hook.py\" {mode}",
+    "context_shape": {
+      "hookSpecificOutput": {"hookEventName": "{event}", "additionalContext": "{text}"}
+    },
+    "block": "exit-2-stderr",
+    "events": {
+      "stop": {"event": "Stop"},
+      "question-card": {"event": "PreToolUse", "tool": "question-card"}
+    }
+  }
+}

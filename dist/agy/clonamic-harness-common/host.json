@@ -1,0 +1,74 @@
+{
+  "host": "agy",
+  "context": {
+    "prompt-submit": {
+      "injectSteps": [
+        {
+          "systemMessage": {
+            "systemMessage": "{text}"
+          }
+        }
+      ]
+    },
+    "stop": {
+      "injectSteps": [
+        {
+          "systemMessage": {
+            "systemMessage": "{text}"
+          }
+        }
+      ]
+    },
+    "question-card": {
+      "injectSteps": [
+        {
+          "systemMessage": {
+            "systemMessage": "{text}"
+          }
+        }
+      ]
+    }
+  },
+  "when": {
+    "prompt-submit": {
+      "invocationNum": 0
+    }
+  },
+  "main-only": {
+    "prompt-submit": [
+      "conversationId",
+      "rootConversationId"
+    ],
+    "stop": [
+      "conversationId",
+      "rootConversationId"
+    ]
+  },
+  "idle": {
+    "prompt-submit": {},
+    "stop": {}
+  },
+  "block": {
+    "stop": {
+      "decision": "continue",
+      "reason": "{text}"
+    },
+    "question-card": {
+      "decision": "deny",
+      "reason": "{text}"
+    }
+  },
+  "input": {
+    "prompt": "lastUserInput",
+    "session": "conversationId",
+    "already-blocked": "executionNum",
+    "last-answer": {
+      "transcript": "transcriptPath",
+      "where": {
+        "type": "PLANNER_RESPONSE"
+      },
+      "text": "content"
+    },
+    "tool-input": "toolCall.args"
+  }
+}

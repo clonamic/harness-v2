@@ -1,0 +1,102 @@
+{
+  "agy": {
+    "models": {
+      "model-max": "pro",
+      "model-high": "pro",
+      "model-std": "flash",
+      "model-lite": "flash_lite"
+    },
+    "effort": {
+      "최고": "xhigh",
+      "높음": "high",
+      "보통": "medium",
+      "낮음": "low"
+    },
+    "detect": {
+      "command": "agy"
+    },
+    "subagent-accepts": [
+      "model"
+    ],
+    "session-models": {
+      "model-max": "gemini-4-carbon",
+      "model-high": "gemini-4-neon",
+      "model-std": "gemini-4-neon",
+      "model-lite": "gemini-4-hydrogen"
+    }
+  },
+  "claude-code": {
+    "models": {
+      "model-max": "fable",
+      "model-high": "opus",
+      "model-std": "sonnet",
+      "model-lite": "haiku"
+    },
+    "effort": {
+      "최고": "xhigh",
+      "높음": "high",
+      "보통": "medium",
+      "낮음": "low"
+    },
+    "detect": {
+      "command": "claude"
+    }
+  },
+  "codex": {
+    "models": {
+      "model-max": "gpt-6.2-astra",
+      "model-high": "gpt-6.2-sol",
+      "model-std": "gpt-6.1-terra",
+      "model-lite": "gpt-6-luna"
+    },
+    "effort": {
+      "최고": "xhigh",
+      "높음": "high",
+      "보통": "medium",
+      "낮음": "low"
+    },
+    "detect": {
+      "command": "codex"
+    },
+    "list-models": {
+      "command": [
+        "codex",
+        "debug",
+        "models",
+        "--bundled"
+      ],
+      "pattern": "\"slug\":\\s*\"([^\"]+)\""
+    },
+    "subagent-accepts": [
+      "model",
+      "effort"
+    ]
+  },
+  "grok-build": {
+    "models": {
+      "model-max": "grok-4.7",
+      "model-high": "grok-4.7",
+      "model-std": "grok-4.6",
+      "model-lite": "grok-4.5"
+    },
+    "effort": {
+      "최고": "xhigh",
+      "높음": "high",
+      "보통": "medium",
+      "낮음": "low"
+    },
+    "detect": {
+      "command": "grok"
+    },
+    "list-models": {
+      "command": [
+        "grok",
+        "models"
+      ],
+      "pattern": "^\\s+[*-]\\s+(\\S+)"
+    },
+    "subagent-accepts": [
+      "model"
+    ]
+  }
+}

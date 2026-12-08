@@ -1,0 +1,297 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>하네스 설정</title>
+<link rel="icon" href="data:,">
+<style>
+:root {
+  color-scheme: light dark;
+  --bg: #f5f5f2; --card: #ffffff; --text: #1d1d1b; --dim: #62625c; --line: #dcdcd5;
+  --accent: #1f6b4a; --accent-bg: #e4f1ea; --warn: #8a4b00; --warn-bg: #fcf0d9;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #161615; --card: #1f1f1d; --text: #ecece6; --dim: #a5a59d; --line: #393935;
+    --accent: #82d3a8; --accent-bg: #1c3227; --warn: #f1c476; --warn-bg: #3a2d12;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.55 system-ui, -apple-system, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif; }
+main { max-width: 1040px; margin: 0 auto; padding: 24px 20px 96px; }
+h1 { margin: 0; font-size: 22px; }
+h2 { margin: 0 0 4px; font-size: 17px; }
+h3 { margin: 0 0 8px; font-size: 15px; }
+p { margin: 4px 0 10px; }
+small, .dim { color: var(--dim); }
+small { font-size: 12px; }
+code, pre, #file { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 13px; }
+section, article { background: var(--card); border: 1px solid var(--line); border-radius: 10px; }
+section { margin-top: 16px; padding: 16px 18px; }
+article { margin-top: 10px; padding: 12px 14px; }
+.head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.scroll { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; }
+th, td { padding: 8px 10px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+thead th { font-size: 13px; white-space: nowrap; }
+th small, td small { display: block; font-weight: normal; white-space: normal; }
+tbody tr:last-child > * { border-bottom: 0; }
+tr.chosen > * { background: var(--accent-bg); }
+tr.chosen > th { box-shadow: inset 4px 0 var(--accent); }
+tbody th { white-space: nowrap; font-weight: 600; }
+td b { color: var(--accent); }
+dl { display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; margin: 6px 0 0; }
+dt { color: var(--dim); }
+dd { margin: 0; }
+.chip { display: inline-block; margin: 2px 4px 2px 0; padding: 1px 9px; border: 1px solid var(--line); border-radius: 999px; font-size: 13px; color: var(--dim); }
+.chip.on { color: var(--accent); border-color: var(--accent); }
+.chip.new { color: var(--warn); border-color: var(--warn); background: var(--warn-bg); }
+.pair { display: grid; grid-template-columns: 110px minmax(160px, 320px) 1fr; align-items: center; gap: 10px; margin: 6px 0; }
+select, input[type="text"], button { font: inherit; color: inherit; background: var(--card); border: 1px solid var(--line); border-radius: 7px; padding: 5px 9px; }
+select { display: block; width: 100%; min-width: 118px; margin-bottom: 4px; }
+input[type="text"] { width: 100%; }
+button { padding: 7px 14px; }
+button.main { background: var(--accent); border-color: var(--accent); color: var(--card); font-weight: 600; }
+button:disabled, select:disabled, input:disabled { opacity: .5; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.warn { margin-top: 12px; padding: 10px 14px; border-radius: 8px; background: var(--warn-bg); color: var(--warn); }
+.warn ul { margin: 6px 0 0; padding-left: 20px; }
+details { margin-top: 12px; }
+pre { margin: 8px 0 0; padding: 12px; overflow-x: auto; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); }
+footer { position: fixed; left: 0; right: 0; bottom: 0; background: var(--card); border-top: 1px solid var(--line); }
+footer div { max-width: 1040px; margin: 0 auto; padding: 12px 20px; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+@media (max-width: 640px) { .pair { grid-template-columns: 1fr; gap: 2px; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>하네스 설정</h1>
+  <p class="dim">설정 파일 <span id="file"></span></p>
+  <div id="alert" class="warn" role="alert" hidden></div>
+
+  <section aria-labelledby="h-now">
+    <h2 id="h-now">1. 지금 상태</h2>
+    <div id="now"></div>
+  </section>
+
+  <section aria-labelledby="h-grades">
+    <h2 id="h-grades">2. 등급 표</h2>
+    <p class="dim">고른 줄이 기본 등급이 된다. 칸은 모델과 강도다. harness-custom은 칸마다 직접 고른다. 다른 등급의 칸은 말로 시키거나 설정 파일에서 바꾸고, 바꾼 칸에는 "바꿈"이 붙는다.</p>
+    <div id="grades" class="scroll"></div>
+  </section>
+
+  <section aria-labelledby="h-models">
+    <div class="head">
+      <h2 id="h-models">3. 환경별 모델 대응</h2>
+      <button type="button" id="find">모델 다시 찾기</button>
+    </div>
+    <p class="dim">모델의 공통 이름을 그 환경에서 부르는 이름으로 바꾼다. 비워 두면 기본값이다. 아는 이름에서 고르거나 직접 적는다. 적은 그대로 쓴다.</p>
+    <div id="models"></div>
+  </section>
+
+  <section aria-labelledby="h-preview">
+    <h2 id="h-preview">4. 풀린 결과 미리보기</h2>
+    <p class="dim">지금 화면대로 저장하면 환경마다 자리별로 이렇게 된다.</p>
+    <div id="preview"></div>
+    <details id="bot">
+      <summary>봇에게 줄 글</summary>
+      <pre id="text"></pre>
+    </details>
+  </section>
+</main>
+
+<footer>
+  <div>
+    <button type="button" id="save" class="main">저장</button>
+    <button type="button" id="reset">기본값으로 되돌리기</button>
+    <button type="button" id="copy">봇에게 줄 글 복사</button>
+    <span id="status" role="status"></span>
+  </div>
+</footer>
+
+<script>
+// 화면은 그리기만 한다. 설정을 따지고 푸는 일은 서버가 한다.
+// S는 서버가 알려 준 상태, D는 화면에서 고치고 있는 설정, P는 D를 서버가 풀어 준 결과다.
+const token = new URLSearchParams(location.search).get("token") || "";
+const $ = id => document.getElementById(id);
+const esc = value => String(value).replace(/[&<>"']/g, mark => `&#${mark.charCodeAt(0)};`);
+let S, D, P, turn = 0, saved = false;
+
+async function api(path, body) {
+  const options = body === undefined ? {} : {method: "POST", body: JSON.stringify(body)};
+  const response = await fetch(`${path}?token=${encodeURIComponent(token)}`, options);
+  const data = await response.json();
+  if (!response.ok) throw new Error(data.error || "요청이 실패했다");
+  return data;
+}
+
+function say(message) {
+  $("status").textContent = message;
+}
+
+function fail(error) {
+  $("alert").textContent = error instanceof TypeError
+    ? "서버가 꺼져 있다. 여기서 바꾼 것은 저장되지 않았다. 설정 명령을 다시 쳐서 새 주소로 열어야 한다."
+    : error.message;
+  $("alert").hidden = false;
+}
+
+function drawNow() {
+  const grade = S.settings.grade;
+  const found = Object.entries(S.hosts)
+    .map(([name, host]) => `<span class="chip${host.here ? " on" : ""}">${esc(name)} · ${host.here ? "있음" : "없음"}</span>`).join("");
+  const ignored = S.file_notes.length
+    ? `<div class="warn"><b>설정 파일에서 무시한 값</b> (기본값을 썼다. 저장하면 파일에서 지워진다)<ul>${S.file_notes.map(note => `<li>${esc(note)}</li>`).join("")}</ul></div>`
+    : "";
+  $("now").innerHTML = `<dl>
+    <dt>기본 등급</dt><dd><b>${esc(grade || S.table.default)}</b>${grade ? "" : " <small>정한 적이 없어서 기본값이다</small>"}</dd>
+    <dt>이 컴퓨터에서 찾은 환경</dt><dd>${found || "없음"}</dd>
+  </dl>${ignored}`;
+}
+
+function drawGrades() {
+  const chosen = D.grade || S.table.default;
+  const head = S.table.slots.map(slot => `<th scope="col">${esc(slot.name)}<small>${esc(slot.role)}</small></th>`).join("");
+  const pick = (cell, index, key, label) =>
+    `<select id="cell-${index}-${key}" data-slot="${esc(cell.slot)}" data-key="${key}" aria-label="${esc(cell.slot)} ${label}">`
+    + S.table[key + "s"].map(name => `<option${name === cell[key] ? " selected" : ""}>${esc(name)}</option>`).join("")
+    + "</select>";
+  const body = Object.entries(P.grades).map(([name, row]) => {
+    const cells = row.map((cell, index) => name === S.table.custom
+      ? `<td>${pick(cell, index, "model", "모델")}${pick(cell, index, "effort", "강도")}</td>`
+      : `<td>${esc(cell.model)}<small>${esc(cell.effort)}${D.cells[name]?.[cell.slot] ? " · 바꿈" : ""}</small></td>`).join("");
+    const on = name === chosen;
+    return `<tr${on ? ' class="chosen"' : ""}><th scope="row"><label><input type="radio" name="grade" id="grade-${esc(name)}" value="${esc(name)}"${on ? " checked" : ""}> ${esc(name)}</label></th>${cells}</tr>`;
+  }).join("");
+  $("grades").innerHTML = `<table><thead><tr><th scope="col">등급</th>${head}</tr></thead><tbody>${body}</tbody></table>`;
+}
+
+function drawModels() {
+  $("models").innerHTML = Object.entries(S.hosts).map(([name, host]) => {
+    const pairs = S.table.models.map(model => `<label class="pair"><span>${esc(model)}</span>
+      <input type="text" maxlength="200" list="known-${esc(name)}" data-host="${esc(name)}" data-model="${esc(model)}" value="${esc(D.models[name]?.[model] ?? "")}" placeholder="${esc(host.models[model])}">
+      <small>기본값 ${esc(host.models[model])}</small></label>`).join("");
+    const known = host.known.map(model => host.new.includes(model)
+      ? `<span class="chip new">${esc(model)} · 새로 보임</span>`
+      : `<span class="chip">${esc(model)}</span>`).join("");
+    return `<article>
+      <h3>${esc(name)} <small>${host.here ? "이 컴퓨터에 있다" : "이 컴퓨터에서 찾지 못했다"}${name === S.host ? " · 이 설정 화면을 띄운 환경" : ""}</small></h3>
+      ${pairs}
+      <datalist id="known-${esc(name)}">${host.known.map(model => `<option value="${esc(model)}"></option>`).join("")}</datalist>
+      <p class="dim">아는 이름 ${known}</p>
+      ${host.lists ? "" : `<small>이 환경에는 모델 목록을 알려 주는 명령이 없다. 기본값, 저장한 이름, 전에 본 이름만 보여 준다.</small>`}
+    </article>`;
+  }).join("");
+}
+
+function drawPreview() {
+  const value = (row, key) => row[key + "_value"] ? `${esc(row[key])} → <b>${esc(row[key + "_value"])}</b>` : esc(row[key]);
+  $("preview").innerHTML = Object.entries(P.rows).map(([name, rows]) => `<article>
+    <h3>${esc(name)}</h3>
+    <div class="scroll"><table>
+      <thead><tr><th scope="col">자리</th><th scope="col">맡는 일</th><th scope="col">모델</th><th scope="col">강도</th></tr></thead>
+      <tbody>${rows.map(row => `<tr><th scope="row">${esc(row.slot)}</th><td class="dim">${esc(row.role)}</td><td>${value(row, "model")}</td><td>${value(row, "effort")}</td></tr>`).join("")}</tbody>
+    </table></div>
+  </article>`).join("");
+  $("text").textContent = P.text;
+}
+
+// 등급 표와 미리보기만 다시 그린다. 모델 이름 칸은 적는 도중에 건드리지 않는다.
+function draw() {
+  const focus = document.activeElement && document.activeElement.id;
+  drawGrades();
+  drawPreview();
+  if (focus && $(focus)) $(focus).focus();
+  if (P.notes.length) fail(new Error("쓸 수 없는 값이 있다. " + P.notes.join(" / ")));
+  else $("alert").hidden = true;
+}
+
+async function edited(message = "바꾼 것이 있다. 저장해야 적용된다.") {
+  say(message);
+  const mine = ++turn;
+  try {
+    const next = await api("/preview", D);
+    if (mine !== turn) return;  // 더 새로운 요청이 나갔다
+    P = next;
+    draw();
+  } catch (error) {
+    fail(error);
+  }
+}
+
+async function load() {
+  try {
+    S = P = await api("/state");
+    D = structuredClone(S.settings);
+    $("file").textContent = S.file;
+    drawNow();
+    drawModels();
+    draw();
+  } catch (error) {
+    fail(error);
+  }
+}
+
+$("grades").addEventListener("change", event => {
+  const {slot, key} = event.target.dataset;
+  if (event.target.name === "grade") D.grade = event.target.value;
+  else ((D.cells[S.table.custom] ??= {})[slot] ??= {})[key] = event.target.value;
+  edited();
+});
+
+$("models").addEventListener("input", event => {
+  const {host, model} = event.target.dataset;
+  const name = event.target.value.trim();
+  if (name) (D.models[host] ??= {})[model] = name;
+  else delete D.models[host]?.[model];
+  edited();
+});
+
+$("find").addEventListener("click", async () => {
+  try {
+    S.hosts = (await api("/state")).hosts;
+    drawNow();
+    drawModels();
+    say("모델을 다시 찾았다.");
+  } catch (error) {
+    fail(error);
+  }
+});
+
+$("save").addEventListener("click", async () => {
+  try {
+    const result = await api("/save", D);
+    saved = true;
+    document.querySelectorAll("button, input, select").forEach(control => { control.disabled = true; });
+    say(result.done.join(" · ") + " · 설정 화면은 꺼졌다. 이 탭은 닫아도 된다.");
+  } catch (error) {
+    fail(error);
+  }
+});
+
+$("reset").addEventListener("click", () => {
+  D = {cells: {}, models: {}};
+  drawModels();
+  edited("기본값으로 돌려놨다. 저장해야 적용된다.");
+});
+
+$("copy").addEventListener("click", async () => {
+  try {
+    await navigator.clipboard.writeText(P.text);
+    say("봇에게 줄 글을 복사했다. 지금 화면대로 저장했을 때의 매핑이다.");
+  } catch {
+    $("bot").open = true;
+    say("복사하지 못했다. 미리보기 아래에 펼친 글을 직접 복사해야 한다.");
+  }
+});
+
+// 탭을 닫으면 서버도 꺼진다. 새로 고침이면 서버가 곧 다음 요청을 받고 계속 돈다.
+addEventListener("pagehide", () => {
+  if (!saved) navigator.sendBeacon(`/bye?token=${encodeURIComponent(token)}`);
+});
+
+load();
+</script>
+</body>
+</html>

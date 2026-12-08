@@ -1,0 +1,52 @@
+{
+  "host": "codex",
+  "checked": "Codex CLI 0.172.0과 0.174.0의 소스와 명령, 2026-12-09. 실제 세션으로는 확인하지 않았다",
+  "manifest": {
+    "path": ".codex-plugin/plugin.json",
+    "fields": ["name", "version", "description", "author"]
+  },
+  "marketplace": ".agents/plugins/marketplace.json",
+  "tools": {
+    "subagent": "spawn_agent",
+    "question-card": "request_user_input",
+    "todo-list": ["update_plan"]
+  },
+  "models": {
+    "model-max": "gpt-6.2-astra",
+    "model-high": "gpt-6.2-sol",
+    "model-std": "gpt-6.1-terra",
+    "model-lite": "gpt-6-luna"
+  },
+  "effort": {
+    "최고": "xhigh",
+    "높음": "high",
+    "보통": "medium",
+    "낮음": "low"
+  },
+  "effort-values": ["low", "medium", "high", "xhigh", "max", "ultra"],
+  "subagent-accepts": ["model", "effort"],
+  "detect": {"command": "codex"},
+  "list-models": {
+    "command": ["codex", "debug", "models", "--bundled"],
+    "pattern": "\"slug\":\\s*\"([^\"]+)\""
+  },
+  "skill": {
+    "user-only": {
+      "file": {"path": "agents/openai.yaml", "text": "policy:\n  allow_implicit_invocation: false\n"}
+    }
+  },
+  "hooks": {
+    "config": "hooks/hooks.json",
+    "command": "python3 -I \"${CLAUDE_PLUGIN_ROOT}/hooks/hook.py\" {mode}",
+    "context_shape": {
+      "hookSpecificOutput": {"hookEventName": "{event}", "additionalContext": "{text}"}
+    },
+    "block": "exit-2-stderr",
+    "events": {
+      "session-start": {"event": "SessionStart"},
+      "prompt-submit": {"event": "UserPromptSubmit"},
+      "stop": {"event": "Stop"},
+      "question-card": {"event": "PreToolUse", "tool": "question-card"}
+    }
+  }
+}

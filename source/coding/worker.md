@@ -29,6 +29,8 @@ The main session takes both to the user. Finish everything else first.
 
 ## 하위 에이전트를 또 띄울 때
 
+Some environments give a delegate no way to start another. When you cannot start one, do the work yourself or hand the task back.
+
 The first line of its kickoff is `Read <folder>/worker.md before anything else.`, with `<folder>` the absolute path of this folder. Choose its model and effort with the `clonamic-harness-grades` skill. When your kickoff names a grade, give that grade to the skill's script and write it into the new kickoff.
 
 ## 돌려주는 글

@@ -1,0 +1,29 @@
+{
+  "host": "codex",
+  "context": {
+    "session-start": {
+      "hookSpecificOutput": {
+        "hookEventName": "SessionStart",
+        "additionalContext": "{text}"
+      }
+    },
+    "prompt-submit": {
+      "hookSpecificOutput": {
+        "hookEventName": "UserPromptSubmit",
+        "additionalContext": "{text}"
+      }
+    },
+    "stop": {
+      "hookSpecificOutput": {
+        "hookEventName": "Stop",
+        "additionalContext": "{text}"
+      }
+    },
+    "question-card": {
+      "hookSpecificOutput": {
+        "hookEventName": "PreToolUse",
+        "additionalContext": "{text}"
+      }
+    }
+  }
+}

@@ -2,21 +2,31 @@
 
     python3.14 checks/run.py
 
+검사는 hosts/에 있는 환경마다 돈다. 환경마다 다른 것은 그 파일에서 읽는다. 환경을 더해도 이 파일은 고치지 않는다.
+
 1. source/에 실제 모델 이름, 도구 이름, 환경 이름, 옮겨 온 곳의 이름이 나오면 실패한다. 이름은 hosts/에서 읽는다.
 2. 꾸러미를 다시 만든 결과가 dist/와 다르면 실패한다.
-3. 상시 글이 4천 자를 넘으면 실패한다.
-4. dist/의 훅을 꾸러미에 적힌 명령 그대로 돌려서, hosts/에 적힌 모양으로 돌려주지 않으면 실패한다.
-5. clonamic-mode: 사용자의 글로만, 그 세션만 켜지고 꺼지는지 본다. 낡은 상태가 지워지는지도 본다.
-6. 지금 매핑: 스킬에 적힌 명령 그대로 돌려서, 등급 표와 hosts/의 대응대로 나오는지 본다.
-7. 색인: 올라가지 않은 글, 가리키는 곳이 없는 경로, 한국어가 아닌 이름이 있으면 실패한다.
-8. 설정 파일: 기본값, custom, 칸 하나, 환경의 모델 이름이 매핑에 그대로 풀리는지, 못 쓰는 값은 무시하고 알리는지 본다.
+3. 상시 글이 4천 자나 1만 바이트를 넘으면 실패한다.
+4. 꾸러미의 모양: 매니페스트가 그 환경이 읽는 자리 한 곳에만 있는지, 훅 설정에 그 환경이 거는 모드만 있는지,
+   상시 글이 세션 시작 훅과 규칙 파일 가운데 한 길로만 가는지, 사용자만 켜는 스킬의 표시가 그 환경이 읽는 자리에 있는지 본다.
+   그 환경의 검증 명령(hosts/의 validate)이 이 컴퓨터에 있으면 꾸러미에 돌리고, 없으면 건너뛴다.
+   마켓플레이스로 설치하는 환경(hosts/의 marketplace)은 저장소 루트의 그 파일이 꾸러미를 가리키는지 본다.
+5. dist/의 훅을 꾸러미에 적힌 명령 그대로, 그 환경이 훅을 돌리는 자리에서, 그 환경의 입력 모양으로 돌린다.
+   글을 넣는 모양, 막는 방법, 아무것도 하지 않을 때의 출력이 hosts/에 적힌 대로가 아니면 실패한다.
+   조건이 안 맞는 입력과 하위 에이전트의 대화에서는 아무것도 하지 않는지도 본다.
+6. clonamic-mode: 사용자의 글로만, 그 세션만 켜지고 꺼지는지 본다. 낡은 상태가 지워지는지도 본다.
+7. 지금 매핑: 스킬에 적힌 명령 그대로 돌려서, 등급 표와 hosts/의 대응대로 나오는지 본다.
+   하위 에이전트를 띄울 때 넘길 수 없는 것이 있는 환경은 그 사실이 한 줄로 나오는지 본다.
+8. 색인: 올라가지 않은 글, 가리키는 곳이 없는 경로, 한국어가 아닌 이름이 있으면 실패한다.
+9. 설정 파일: 기본값, custom, 칸 하나, 환경의 모델 이름이 매핑에 그대로 풀리는지, 못 쓰는 값은 무시하고 알리는지 본다.
    스킬에 적힌 명령으로 고쳤을 때 모르는 열쇠가 남는지, 쓰다가 실패해도 옛 파일이 그대로인지, 읽는 명령이 아무것도 쓰지 않는지 본다.
-9. 설정 화면: 꾸러미의 서버를 띄워 요청을 보낸다. 토큰과 Host가 맞아야 받는지, 포트가 쓰는 중이면 옮기는지,
-   저장하면 파일을 쓰고 꺼지는지, 탭을 닫거나 쓰지 않으면 꺼지는지, 화면을 못 띄우는 곳에서는 글로 보여 주는지 본다.
-   hosts/에 적은 방법만으로 환경과 모델을 찾는지도 본다.
+10. 설정 화면: 꾸러미의 서버를 띄워 요청을 보낸다. 토큰과 Host가 맞아야 받는지, 포트가 쓰는 중이면 옮기는지,
+    저장하면 파일을 쓰고 꺼지는지, 탭을 닫거나 쓰지 않으면 꺼지는지, 화면을 못 띄우는 곳에서는 글로 보여 주는지 본다.
+    hosts/에 적은 방법만으로 환경과 모델을 찾는지도 본다.
 
 검사는 임시 폴더를 하네스 집으로 쓴다. 사용자의 ~/.clonamic은 읽지도 쓰지도 않는다.
 검사는 브라우저를 열지 않는다. 화면은 --no-browser로 띄우고, 브라우저를 여는 길은 가짜 브라우저로 본다.
+검사는 환경의 모델 목록 명령을 돌리지 않는다. 이름이 같고 아무것도 찍지 않는 가짜가 먼저 잡히게 한다.
 
 dist/를 건드리지 않고 돌리려면 꾸러미를 다른 폴더에 만들고 그 폴더를 알려 준다. 여럿이 같은 저장소에서 일할 때 쓴다.
 
@@ -45,16 +55,20 @@ DIST = Path(os.environ.get("CLONAMIC_HARNESS_DIST") or ROOT / "dist")
 COMMON = ROOT / "source" / "common"
 CODING = ROOT / "source" / "coding"
 HOSTS = [json.loads(p.read_text(encoding="utf-8")) for p in sorted((ROOT / "hosts").glob("*.json"))]
-ALWAYS_ON_LIMIT = 4000
+ALWAYS_ON_LIMIT = 4000  # 글자
+ALWAYS_ON_BYTES = 10000  # 바이트. 훅이 넣는 글의 한도가 가장 작은 환경의 값이다
 KOREAN = "다 고쳤어. 확인하지 못한 건 없어."
 ENGLISH = "All three items are done and verified."
 FENCED = "```text\n" + ENGLISH + "\n```"
 HANGUL = re.compile("[가-힣]")
-# 옮겨 온 곳과, 아직 hosts/에 없는 환경의 이름. 대소문자를 가리지 않는다.
-OUTSIDE_NAMES = ("pstack", "poteto", "mattpocock", "cursor", "cursor-team-kit", "bugbot", "claude", "codex", "grok", "antigravity", "agy")
+# 옮겨 온 곳의 이름과, hosts/에서 읽을 수 없는 환경의 다른 이름. 대소문자를 가리지 않는다.
+OUTSIDE_NAMES = ("pstack", "poteto", "mattpocock", "cursor", "cursor-team-kit", "bugbot", "antigravity")
 USER_COMMANDS = ("clonamic-mode", "clonamic-mode-setting")  # 접두어가 없어도 되는 스킬
 SECTIONS = ("principles", "playbooks", "methods")  # 색인에 올리는 폴더
 POINTER = re.compile(r"`((?:%s)/[\w./-]+)`" % "|".join(SECTIONS))
+PATH = os.environ["PATH"]  # 검사가 가짜 명령을 얹기 전의 것
+# 꾸러미를 그 환경의 눈으로 검증하는 명령의 자리. 이 컴퓨터에 없으면 None이다.
+VALIDATORS = {host["host"]: shutil.which(host["validate"][0]) for host in HOSTS if "validate" in host}
 
 
 def load(path):
@@ -65,6 +79,7 @@ def load(path):
 
 
 BUILD = load(ROOT / "tools" / "build.py")
+INPUT = load(ROOT / "source" / "shared" / "hooks" / "host.py").INPUT  # 훅이 입력을 읽는 공통 이름과, 환경이 적지 않았을 때의 필드
 
 
 def package(host, source=COMMON):
@@ -88,27 +103,74 @@ def hook(plugin, mode, payload, host=None):
         command = [sys.executable, str(plugin / "hooks" / "hook.py"), mode]
         return subprocess.run(command, input=stdin, capture_output=True, timeout=30)
     # 환경이 실제로 돌리는 명령 그대로 돌린다. 꾸러미의 훅 설정에 그 명령이 적혀 있어야 한다. 명령 속 ${이름}은 꾸러미 폴더다.
-    command = host["hooks"]["command"].replace("{mode}", mode)
-    written = commands(json.loads((plugin / host["hooks"]["config"]).read_text(encoding="utf-8")))
+    hooks = host["hooks"]
+    command = hooks["command"].replace("{mode}", mode)
+    written = commands(json.loads((plugin / hooks["config"]).read_text(encoding="utf-8")))
     assert command in written, f"{plugin.name}의 훅 설정에 없는 명령이다: {command}"
     env = {**os.environ, **{name: str(plugin) for name in re.findall(r"\$\{(\w+)\}", command)}}
-    return subprocess.run(command, shell=True, env=env, input=stdin, capture_output=True, timeout=30)
+    # 그 환경이 훅을 돌리는 자리에서 돌린다. 꾸러미 폴더라고 적지 않은 환경은 꾸러미와 상관없는 폴더다.
+    cwd = plugin if hooks.get("cwd") == "plugin" else tempfile.gettempdir()
+    return subprocess.run(command, shell=True, cwd=cwd, env=env, input=stdin, capture_output=True, timeout=30)
+
+
+def nest(path, value):
+    """점으로 이은 이름을 안쪽 묶음으로 편다."""
+    for key in reversed(path.split(".")):
+        value = {key: value}
+    return value
+
+
+def offs(spec):
+    """그 모드가 동작하지 않게 되는 길. Checks.payload에 False로 넘기는 이름이다."""
+    return [name for name, key in (("when", "when"), ("main", "main-only")) if key in spec]
+
+
+def idle(host, mode):
+    """그 모드가 아무것도 하지 않을 때 내야 하는 출력."""
+    spec = host["hooks"]["events"][mode]
+    return json.dumps(spec["idle"]).encode() if "idle" in spec else b""
+
+
+def filled(shape, output):
+    """output이 shape의 "{text}" 자리에 글을 채운 것인지 보고, 그 글을 돌려준다."""
+    head, tail = json.dumps(shape).split('"{text}"')
+    got = json.dumps(json.loads(output))
+    assert got.startswith(head) and got.endswith(tail), f"모양이 다르다: {got}"
+    return json.loads(got[len(head) : len(got) - len(tail)])
 
 
 def injected(host, mode, result):
     """훅이 돌려준 것이 hosts/에 적힌 모양인지 보고, 그 안에 넣은 글을 돌려준다. 넣은 것이 없으면 None이다."""
     assert result.returncode == 0, result.stderr.decode()
-    if not result.stdout:
+    if result.stdout == idle(host, mode):
         return None
     event = host["hooks"]["events"][mode]["event"]
-    head, tail = json.dumps(host["hooks"]["context_shape"]).replace("{event}", event).split('"{text}"')
-    got = json.dumps(json.loads(result.stdout))
-    assert got.startswith(head) and got.endswith(tail), f"모양이 다르다: {got}"
-    return json.loads(got[len(head) : len(got) - len(tail)])
+    return filled(json.loads(json.dumps(host["hooks"]["context_shape"]).replace("{event}", event)), result.stdout)
 
 
-def stop(message, active=False):
-    return {"stop_hook_active": active, "last_assistant_message": message}
+def blocked(host, mode, result):
+    """훅이 hosts/에 적힌 방법으로 막았으면 그 까닭을, 지나가게 했으면 None을 돌려준다."""
+    how = host["hooks"]["block"]
+    assert how == "exit-2-stderr" or isinstance(how, dict), how
+    if how == "exit-2-stderr" and result.returncode == 2:
+        assert result.stdout == b"", result.stdout.decode()
+        return result.stderr.decode()
+    assert (result.returncode, result.stderr) == (0, b""), result.stderr.decode()
+    if result.stdout == idle(host, mode):
+        return None
+    assert isinstance(how, dict), f"막지 않았는데 출력이 있다: {result.stdout.decode()}"
+    return filled(how[mode], result.stdout)
+
+
+def stop(message, already=False):
+    """끝 검사가 받는 입력을 공통 이름으로 적은 것."""
+    return {"last-answer": message, "already-blocked": already}
+
+
+def card(question, *options):
+    """질문 카드 검사가 받는 입력을 공통 이름으로 적은 것. 선택지는 글 하나이거나 (제목, 설명)이다."""
+    options = [option if isinstance(option, str) else dict(zip(("label", "description"), option)) for option in options]
+    return {"tool-input": {"questions": [{"question": question, "options": options}]}}
 
 
 def free_port():
@@ -126,11 +188,13 @@ def run(command, skill, **env):
     return subprocess.run(command, shell=True, cwd=skill, env={**os.environ, **env}, capture_output=True, timeout=30)
 
 
-def shown(result):
-    """지금 매핑 글을 (첫 줄, 표의 줄, 무시한 설정의 줄)로 나눈다."""
-    lines = result.stdout.decode().splitlines()
+def shown(result, host=None):
+    """지금 매핑 글을 (첫 줄, 표의 줄, 무시한 설정의 줄)로 나눈다. 환경을 여럿 보여 주는 글에서는 host의 표만 본다."""
+    out = result.stdout.decode()
+    lines = out.splitlines()
     first = next(line for line in lines if line.startswith("등급: "))
-    return first, [line for line in lines if line.startswith("| ")][1:], [line[2:] for line in lines if line.startswith("- ")]
+    table = next(part for part in out.split("환경: ") if part.startswith(f"{host}\n")) if host else out
+    return first, [line for line in table.splitlines() if line.startswith("| ")][1:], [line[2:] for line in lines if line.startswith("- ")]
 
 
 class Page:
@@ -176,17 +240,48 @@ class Page:
             pass
 
 
-def card(question, label, description):
-    option = {"label": label, "description": description}
-    return {"tool_input": {"questions": [{"question": question, "options": [option]}]}}
-
-
 class Checks(unittest.TestCase):
     def setUp(self):
         # 검사마다 새 임시 폴더를 하네스 집으로 쓴다. 검사가 띄우는 명령도 이 값을 물려받는다.
         # BROWSER는 안전망이다. 어느 명령이 --no-browser를 빠뜨려도 진짜 브라우저 대신 아무 일도 하지 않는 명령이 돈다.
         self.home = Path(self.enterContext(tempfile.TemporaryDirectory()))
-        self.enterContext(mock.patch.dict(os.environ, {"CLONAMIC_HARNESS_HOME": str(self.home), "BROWSER": "true"}))
+        self.scratch = Path(self.enterContext(tempfile.TemporaryDirectory()))  # 검사가 만들어 쓰는 파일을 두는 곳
+        # 환경의 모델 목록 명령은 진짜를 돌리지 않는다. 이름이 같고 아무것도 찍지 않는 가짜가 먼저 잡히게 한다.
+        quiet = self.scratch / "bin"
+        quiet.mkdir()
+        for host in HOSTS:
+            if "list-models" in host:
+                fake = quiet / host["list-models"]["command"][0]
+                fake.write_text("#!/bin/sh\n", encoding="utf-8")
+                fake.chmod(0o755)
+        env = {"CLONAMIC_HARNESS_HOME": str(self.home), "BROWSER": "true", "PATH": f"{quiet}{os.pathsep}{PATH}"}
+        self.enterContext(mock.patch.dict(os.environ, env))
+
+    def payload(self, host, mode, said=None, when=True, main=True):
+        """공통 이름으로 적은 입력을 그 환경의 훅이 받는 모양으로 바꾼다. 그 모드가 동작할 조건도 채운다.
+
+        when=False면 조건이 안 맞는 입력을, main=False면 하위 에이전트의 대화에서 온 입력을 만든다.
+        """
+        hooks = host["hooks"]
+        spec, data = hooks["events"][mode], {}
+        for name, value in (said or {}).items():
+            how = (INPUT | hooks.get("input", {}))[name]
+            if isinstance(how, dict):
+                # 대화 기록 파일에서 읽는 환경. 맞는 줄 가운데 글이 있는 마지막 줄만 읽는지 보려고 다른 줄을 섞는다.
+                rows = [how["where"] | {how["text"]: ENGLISH}, how["where"] | {how["text"]: value}, {how["text"]: ENGLISH}, how["where"] | {how["text"]: ""}]
+                handle, file = tempfile.mkstemp(dir=self.scratch, suffix=".jsonl")
+                with os.fdopen(handle, "w", encoding="utf-8") as transcript:
+                    transcript.write("".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows) + '{"쓰다 만 줄')
+                how, value = how["transcript"], file
+            data |= nest(how, value)
+        for field, value in spec.get("when", {}).items():
+            data[field] = value if when else value + 1 if isinstance(value, int) else [value]
+        if "main-only" in spec:
+            here, root = spec["main-only"]
+            data[here] = data[root] = data.get(here) or data.get(root) or "main"
+            if not main:
+                data[root] = "parent-of-" + data[here]
+        return data
 
     def open_page(self, plugin, flags="", port=0, browser=False, **env):
         """스킬에 적힌 명령으로 설정 화면을 띄운다. 명령은 서버를 기다리지 않고 돌아와야 한다.
@@ -211,8 +306,8 @@ class Checks(unittest.TestCase):
         for host in HOSTS:
             for value in host["tools"].values():
                 tools.update([value] if isinstance(value, str) else value)
-            names.update(host["models"].values())
-            names.add(host["host"])
+            names.update(host["models"].values(), host.get("session-models", {}).values())
+            names.update({host["host"], host.get("detect", {}).get("command", host["host"])})
         word = r"(?<![A-Za-z0-9_-])(?:{})(?![A-Za-z0-9_-])"
         patterns = [
             re.compile(word.format("|".join(map(re.escape, sorted(tools))))),
@@ -236,59 +331,172 @@ class Checks(unittest.TestCase):
             self.assertEqual(differ + errors, [], "dist/의 내용이 새로 만든 것과 다르다")
 
     def test_always_on_fits_the_limit(self):
-        length = len((COMMON / "always-on.md").read_text(encoding="utf-8"))
-        self.assertLessEqual(length, ALWAYS_ON_LIMIT, f"상시 글이 {length}자다")
+        text = (COMMON / "always-on.md").read_text(encoding="utf-8")
+        self.assertLessEqual(len(text), ALWAYS_ON_LIMIT, f"상시 글이 {len(text)}자다")
+        size = len(text.encode("utf-8"))
+        self.assertLessEqual(size, ALWAYS_ON_BYTES, f"상시 글이 {size}바이트다")
 
-    def test_hook_returns_the_host_shape(self):
+    def test_manifest_sits_where_the_host_reads_it(self):
+        for host in HOSTS:
+            manifest = host["manifest"]
+            for source in (COMMON, CODING):
+                plugin = package(host, source)
+                meta = json.loads((source / "plugin.json").read_text(encoding="utf-8"))
+                with self.subTest(host=host["host"], plugin=plugin.name):
+                    # 매니페스트는 그 환경이 읽는 자리 한 곳에만 있다. 다른 자리에 하나 더 있으면 그쪽을 읽고 훅을 놓치는 환경이 있다.
+                    self.assertEqual([name for name in files(plugin) if Path(name).name == "plugin.json"], [manifest["path"]])
+                    written = json.loads((plugin / manifest["path"]).read_text(encoding="utf-8"))
+                    self.assertEqual(written, {key: meta[key] for key in manifest["fields"]})
+
+    def test_marketplace_points_at_the_packages(self):
+        # 마켓플레이스로 설치하는 환경은 저장소 루트의 그 파일에서 꾸러미를 찾는다. 경로가 어긋나면 설치가 깨진다.
+        names = [json.loads((source / "plugin.json").read_text(encoding="utf-8"))["name"] for source in (COMMON, CODING)]
+        for host in HOSTS:
+            if "marketplace" not in host:
+                continue
+            with self.subTest(host=host["host"]):
+                entries = json.loads((ROOT / host["marketplace"]).read_text(encoding="utf-8"))["plugins"]
+                paths = {e["name"]: e["source"] if isinstance(e["source"], str) else e["source"]["path"] for e in entries}
+                self.assertEqual(paths, {name: f"./dist/{host['host']}/{name}" for name in names})
+
+    def test_hook_config_holds_only_what_the_host_hooks(self):
+        for host in HOSTS:
+            hooks = host["hooks"]
+            for source in (COMMON, CODING):
+                plugin = package(host, source)
+                asked = json.loads((source / "plugin.json").read_text(encoding="utf-8"))["hooks"]
+                with self.subTest(host=host["host"], plugin=plugin.name):
+                    want = {}
+                    for mode in asked:
+                        spec = hooks["events"].get(mode)
+                        if spec is None:  # 이 환경은 이 모드를 걸지 않는다
+                            continue
+                        entry = handler = {"type": "command", "command": hooks["command"].replace("{mode}", mode)}
+                        if "tool" in spec:
+                            entry = {"matcher": host["tools"][spec["tool"]], "hooks": [handler]}
+                        elif hooks.get("wrap") != "matcher-only":
+                            entry = {"hooks": [handler]}
+                        want.setdefault(spec["event"], []).append(entry)
+                    config = plugin / hooks["config"]
+                    if not want:
+                        self.assertFalse(config.exists(), "거는 모드가 없으면 훅 설정도 없다")
+                        continue
+                    root = hooks.get("root", "hooks").replace("{plugin}", plugin.name)
+                    self.assertEqual(json.loads(config.read_text(encoding="utf-8")), {root: want})
+
+    def test_always_on_reaches_the_host_one_way(self):
+        # 상시 글은 세션 시작 훅이 넣거나 그 환경이 읽는 규칙 파일로 들어간다. 두 길로 함께 가지 않는다.
+        text = (COMMON / "always-on.md").read_text(encoding="utf-8")
+        self.assertFalse(text.startswith("---"), "규칙 파일로도 나가므로 머리말 없는 평문이다")
         for host in HOSTS:
             plugin = package(host)
-            always_on = (plugin / "always-on.md").read_text(encoding="utf-8")
-            self.assertEqual(injected(host, "session-start", hook(plugin, "session-start", {}, host)), always_on)
-            turn_line = injected(host, "prompt-submit", hook(plugin, "prompt-submit", {}, host))
-            self.assertRegex(turn_line, r"\A[^\n]*한국어[^\n]*\Z", "매 턴 글은 한 줄이다")
+            with self.subTest(host=host["host"]):
+                if "always-on" not in host:
+                    self.assertEqual((plugin / "always-on.md").read_text(encoding="utf-8"), text)
+                    continue
+                self.assertNotIn("session-start", host["hooks"]["events"], "규칙 파일로 넣는 환경은 세션 시작 훅을 걸지 않는다")
+                self.assertEqual((plugin / host["always-on"]["path"]).read_text(encoding="utf-8"), text)
+                self.assertFalse((plugin / "always-on.md").exists(), "상시 글이 두 벌이다")
+                self.assertFalse((package(host, CODING) / host["always-on"]["path"]).exists(), "상시 글이 없는 꾸러미다")
+
+    def test_host_validators_accept_the_packages(self):
+        ran = 0
+        for host in HOSTS:
+            tool = VALIDATORS.get(host["host"])
+            if not tool:
+                continue
+            for source in (COMMON, CODING):
+                with self.subTest(host=host["host"], plugin=package(host, source).name):
+                    command = [tool, *host["validate"][1:], str(package(host, source))]
+                    result = subprocess.run(command, cwd=self.scratch, env={**os.environ, "PATH": PATH}, stdin=subprocess.DEVNULL, capture_output=True, timeout=60)
+                    self.assertEqual(result.returncode, 0, result.stdout.decode() + result.stderr.decode())
+                    ran += 1
+        if not ran:
+            self.skipTest("꾸러미를 검증하는 명령이 이 컴퓨터에 없다")
+
+    def test_hook_returns_the_host_shape(self):
+        always_on = (COMMON / "always-on.md").read_text(encoding="utf-8")
+        for host in HOSTS:
+            plugin, events = package(host), host["hooks"]["events"]
+            with self.subTest(host=host["host"]):
+                if "session-start" in events:
+                    result = hook(plugin, "session-start", self.payload(host, "session-start"), host)
+                    self.assertEqual(injected(host, "session-start", result), always_on)
+                if "prompt-submit" in events:
+                    result = hook(plugin, "prompt-submit", self.payload(host, "prompt-submit"), host)
+                    self.assertRegex(injected(host, "prompt-submit", result), r"\A[^\n]*한국어[^\n]*\Z", "매 턴 글은 한 줄이다")
 
     def test_hook_blocks_only_when_korean_is_missing(self):
         cases = [
             ("stop", stop(KOREAN), False),
             ("stop", stop(ENGLISH), True),
-            ("stop", stop(ENGLISH, active=True), False),
+            ("stop", stop(ENGLISH, already=True), False),
+            # 이미 막았다는 표시를 횟수로 주는 환경도 있다. 0이 아니면 이미 막은 것이다.
+            ("stop", stop(ENGLISH, already=1), False),
+            ("stop", stop(ENGLISH, already=0), True),
             ("stop", stop("OK, done."), False),
             ("stop", stop(FENCED), False),
             ("stop", stop(FENCED + "\n" + ENGLISH), True),
-            ("question-card", card("어느 쪽으로 할까?", "복사", "원래 폴더를 둔다"), False),
-            ("question-card", card("Which one?", "복사", "원래 폴더를 둔다"), True),
-            ("question-card", card("어느 쪽으로 할까?", "Copy", "원래 폴더를 둔다"), True),
-            ("question-card", card("어느 쪽으로 할까?", "복사", "Keep the folder"), True),
-            ("question-card", card("어느 쪽으로 할까?", "복사", ""), False),
+            ("question-card", card("어느 쪽으로 할까?", ("복사", "원래 폴더를 둔다")), False),
+            ("question-card", card("Which one?", ("복사", "원래 폴더를 둔다")), True),
+            ("question-card", card("어느 쪽으로 할까?", ("Copy", "원래 폴더를 둔다")), True),
+            ("question-card", card("어느 쪽으로 할까?", ("복사", "Keep the folder")), True),
+            ("question-card", card("어느 쪽으로 할까?", ("복사", "")), False),
+            # 선택지가 글 하나인 환경도 있다.
+            ("question-card", card("어느 쪽으로 할까?", "복사", "옮기기"), False),
+            ("question-card", card("어느 쪽으로 할까?", "복사", "Move"), True),
         ]
         for host in HOSTS:
-            self.assertEqual(host["hooks"]["block"], "exit-2-stderr")
-            for mode, payload, blocked in cases:
-                with self.subTest(host=host["host"], mode=mode, payload=payload):
-                    result = hook(package(host), mode, payload, host)
-                    self.assertEqual(result.returncode, 2 if blocked else 0)
-                    self.assertEqual(bool(HANGUL.search(result.stderr.decode())), blocked)
+            for mode, said, expected in cases:
+                if mode not in host["hooks"]["events"]:
+                    continue
+                with self.subTest(host=host["host"], mode=mode, said=said):
+                    reason = blocked(host, mode, hook(package(host), mode, self.payload(host, mode, said), host))
+                    self.assertEqual(reason is not None, expected)
+                    if expected:
+                        self.assertRegex(reason, HANGUL)
+
+    def test_hook_does_nothing_when_it_is_not_its_turn(self):
+        # 막을 것이 있는 입력이어도, 조건이 안 맞거나 하위 에이전트의 대화면 아무것도 하지 않는다.
+        said = {"stop": stop(ENGLISH), "question-card": card("Which one?", "Copy", "Move")}
+        for host in HOSTS:
+            for mode, spec in host["hooks"]["events"].items():
+                for off in offs(spec):
+                    with self.subTest(host=host["host"], mode=mode, off=off):
+                        result = hook(package(host), mode, self.payload(host, mode, said.get(mode), **{off: False}), host)
+                        self.assertEqual((result.returncode, result.stdout, result.stderr), (0, idle(host, mode), b""))
 
     def test_hook_passes_when_it_breaks(self):
         # source/의 훅 옆에는 host.json이 없다. 꾸러미가 깨진 경우와 같다.
         on = {"session_id": "s", "prompt": "/clonamic-mode on"}
-        cases = [(COMMON, "session-start", {}), (COMMON, "prompt-submit", {}), (CODING, "prompt-submit", on)]
+        cases = [(COMMON, "session-start", {}, b""), (COMMON, "prompt-submit", {}, b""), (CODING, "prompt-submit", on, b"")]
         for host in HOSTS:
-            cases += [(package(host), mode, payload) for mode, payload in (("stop", b"not json"), ("question-card", {}), ("unknown", {}))]
-            cases += [(package(host, CODING), mode, payload) for mode, payload in (("prompt-submit", b"not json"), ("prompt-submit", {}), ("unknown", on))]
-        for plugin, mode, payload in cases:
-            with self.subTest(plugin=plugin.name, mode=mode):
+            common, coding = package(host), package(host, CODING)
+            cases += [(common, "stop", b"not json", b""), (common, "question-card", {}, b""), (common, "unknown", {}, b"")]
+            # 빈 입력은 고장이 아니라 조건이 안 맞는 입력인 환경도 있다. 그때는 아무것도 하지 않을 때의 출력을 낸다.
+            empty = idle(host, "prompt-submit") if "prompt-submit" in host["hooks"]["events"] else b""
+            cases += [(coding, "prompt-submit", b"not json", b""), (coding, "prompt-submit", {}, empty), (coding, "unknown", on, b"")]
+            answer = host["hooks"].get("input", {}).get("last-answer")
+            if isinstance(answer, dict):  # 마지막 답을 대화 기록 파일에서 읽는 환경인데 그 파일이 없다
+                cases.append((common, "stop", {answer["transcript"]: str(self.scratch / "없는 파일")}, b""))
+        for plugin, mode, payload, out in cases:
+            with self.subTest(plugin=plugin, mode=mode, payload=payload):
                 result = hook(plugin, mode, payload)
-                self.assertEqual((result.returncode, result.stdout), (0, b""))
+                self.assertEqual((result.returncode, result.stdout), (0, out))
 
     def test_mode_turns_on_only_by_the_users_command_and_only_for_that_session(self):
         for host in HOSTS:
-            plugin = package(host, CODING)
+            plugin, spec = package(host, CODING), host["hooks"]["events"].get("prompt-submit")
+            if spec is None:
+                continue  # 사용자의 글을 훅으로 받지 못하는 환경이다. 켤 길이 없고, 이 꾸러미에는 훅 설정도 없다
             sessions = self.home / "harness" / "sessions"
 
+            def turn(session, prompt, **how):
+                payload = self.payload(host, "prompt-submit", {"session": session, "prompt": prompt}, **how)
+                return hook(plugin, "prompt-submit", payload, host)
+
             def say(session, prompt):
-                payload = {"session_id": session, "prompt": prompt}
-                return injected(host, "prompt-submit", hook(plugin, "prompt-submit", payload, host))
+                return injected(host, "prompt-submit", turn(session, prompt))
 
             on = rf"\Aclonamic-mode: 켜짐 · 등급 {{}} · 색인 {re.escape(str(plugin / 'INDEX.md'))}"
             self.assertTrue((plugin / "INDEX.md").is_file())
@@ -296,7 +504,7 @@ class Checks(unittest.TestCase):
             self.assertIsNone(say("a", "버그 하나 고쳐 줘"))
             self.assertEqual(say("a", "/clonamic-mode"), "clonamic-mode: 꺼짐")
             # AI에게 켜 달라고 해도 켜지지 않고, 사용자가 쳐야 한다는 줄이 들어간다.
-            self.assertRegex(say("a", "clonamic-mode를 켜 줘"), r"\Aclonamic-mode: 꺼짐\. .*직접 쳐야")
+            self.assertRegex(say("a", "clonamic-mode를 켜 줘"), r'\Aclonamic-mode: 꺼짐\. .*"clonamic-mode on"이나 .*직접 쳐야')
             self.assertRegex(say("a", "clonamic-mode on 하면 뭐가 달라져?"), r"\Aclonamic-mode: 꺼짐 · 낱말을 읽지 못해")
             self.assertEqual(files(self.home), [])
             # 켜면 그 턴과 다음 턴에 상태 줄이 들어간다. 다른 세션은 그대로다.
@@ -305,8 +513,10 @@ class Checks(unittest.TestCase):
             self.assertRegex(say("a", "버그 하나 고쳐 줘"), on.format("기본값") + read_first)
             self.assertIsNone(say("b", "버그 하나 고쳐 줘"))
             self.assertEqual(say("b", "clonamic-mode"), "clonamic-mode: 꺼짐")
-            # 등급 낱말은 세션 등급이 된다. 플러그인 이름을 붙여도, 슬래시가 없어도, 대문자여도 읽는다.
+            # 등급 낱말은 세션 등급이 된다. 플러그인 이름을 붙여도, 앞의 기호가 /든 $든 없든, 대문자여도 읽는다.
             self.assertRegex(say("a", f"/{plugin.name}:clonamic-mode on high"), on.format("harness-high"))
+            self.assertRegex(say("a", f"${plugin.name}:clonamic-mode on max"), on.format("harness-max"))
+            self.assertRegex(say("a", "$clonamic-mode on high"), on.format("harness-high"))
             self.assertRegex(say("a", "clonamic-mode HARNESS-LITE\n"), on.format("harness-lite"))
             self.assertRegex(say("a", "/clonamic-mode off max"), on.format("harness-lite") + " · 낱말을 읽지 못해")
             self.assertRegex(say("a", "/clonamic-mode on"), on.format("기본값"))
@@ -317,8 +527,13 @@ class Checks(unittest.TestCase):
             self.assertIsNone(say("a", "버그 하나 고쳐 줘"))
             self.assertEqual(files(self.home), [])
             # 세션 id가 파일 이름으로 못 쓸 글자면 아무것도 하지 않는다.
-            self.assertIsNone(say("../a", "/clonamic-mode on"))
+            self.assertEqual(turn("../a", "/clonamic-mode on").stdout, b"")
             self.assertEqual(files(self.home), [])
+            # 조건이 안 맞는 입력과 하위 에이전트의 대화에서는 명령이 와도 켜지 않는다.
+            for off in offs(spec):
+                result = turn("c", "/clonamic-mode on", **{off: False})
+                self.assertEqual((result.returncode, result.stdout), (0, idle(host, "prompt-submit")), off)
+                self.assertEqual(files(self.home), [], off)
             # 오래 쓰이지 않은 세션의 상태는 다른 세션이 켤 때 지운다. 쓰이는 세션은 읽을 때마다 새로 찍힌다.
             for name in ("old", "used"):
                 say(name, "/clonamic-mode on")
@@ -327,6 +542,8 @@ class Checks(unittest.TestCase):
             say("used", "버그 하나 고쳐 줘")
             say("new", "/clonamic-mode on")
             self.assertEqual(files(sessions), ["new.json", "used.json"])
+            shutil.rmtree(self.home)
+            self.home.mkdir()
 
     def test_mode_words_are_grades(self):
         table = json.loads((COMMON / "grades.json").read_text(encoding="utf-8"))
@@ -346,6 +563,9 @@ class Checks(unittest.TestCase):
             self.assertEqual(list(host["models"]), table["models"], host["host"])
             self.assertEqual(list(host["effort"]), table["efforts"], host["host"])
             self.assertLessEqual(set(host["effort"].values()), set(host["effort-values"]))
+            # 없어도 되는 것: 하위 에이전트를 띄울 때 호출마다 넘길 수 있는 것, 주 세션에 권하는 모델.
+            self.assertLessEqual(set(host.get("subagent-accepts", [])), {"model", "effort"}, host["host"])
+            self.assertEqual(list(host.get("session-models", table["models"])), table["models"], host["host"])
 
     def test_mapping_follows_the_grade(self):
         table = json.loads((COMMON / "grades.json").read_text(encoding="utf-8"))
@@ -367,6 +587,7 @@ class Checks(unittest.TestCase):
 
             asked = re.search(r"--grade (\S+)", with_grade)[1]
             self.assertNotEqual(asked, table["default"])
+            (self.home / "harness.json").unlink(missing_ok=True)  # 앞 환경에서 쓴 것
             self.assertEqual(mapping(plain), (f"등급: {table['default']} (기본값. 설정 파일이 없다)", rows(table["default"])))
             self.assertEqual(mapping(with_grade), (f"등급: {asked} (세션 등급)", rows(asked)))
             # 설정 파일의 등급은 기본값보다 앞서고, 세션 등급은 설정 파일보다 앞선다. 접두어가 없어도 읽는다.
@@ -380,6 +601,14 @@ class Checks(unittest.TestCase):
             wrong = run(plain + " --grade ultra", skill)
             self.assertNotEqual(wrong.returncode, 0)
             self.assertIn("모르는 등급", wrong.stderr.decode())
+            # 표 아래의 줄. 하위 에이전트를 띄울 때 넘길 수 없는 것이 있는 환경만 그 사실을 한 줄로 적는다.
+            # 주 세션에 권하는 모델을 따로 적은 환경만 그 줄이 있다.
+            lines = run(plain, skill).stdout.decode().splitlines()
+            refused = [label for key, label in (("model", "모델"), ("effort", "강도")) if key not in host.get("subagent-accepts", ("model", "effort"))]
+            limit = f"하위 에이전트를 띄울 때 이 환경에서 넘길 수 없는 것: {', '.join(refused)}. 넘길 수 있는 것만 넘긴다."
+            self.assertEqual([line for line in lines if line.startswith("하위 에이전트")], [limit] if refused else [])
+            session = "주 세션에 권하는 모델: " + ", ".join(f"{model} → {name}" for model, name in host.get("session-models", {}).items())
+            self.assertEqual([line for line in lines if line.startswith("주 세션")], [session] if "session-models" in host else [])
 
     def test_names_and_user_only_marks(self):
         for source in (COMMON, CODING):
@@ -389,13 +618,20 @@ class Checks(unittest.TestCase):
                 self.assertIn(f"\nname: {name}\n", text, path)
                 self.assertTrue(name.startswith("clonamic-harness-") or name in USER_COMMANDS, f"{name}: 접두어가 없다")
                 for host in HOSTS:
-                    built = (package(host, source) / path.relative_to(source)).read_text(encoding="utf-8")
-                    marks = host["skill"]["user-only"].get("frontmatter", {})
+                    built = package(host, source) / path.relative_to(source)
+                    only = host["skill"]["user-only"]
+                    marks = only.get("frontmatter", {})
                     mark = "".join(f"{key}: {json.dumps(value)}\n" for key, value in marks.items())
                     # 사용자가 치는 명령은 원본에 중립 표시가 있고, 꾸러미에서는 그 환경의 표시로 바뀐다.
                     self.assertEqual(BUILD.USER_ONLY in text, name in USER_COMMANDS, name)
-                    self.assertEqual(built, text.replace(BUILD.USER_ONLY, mark))
+                    self.assertEqual(built.read_text(encoding="utf-8"), text.replace(BUILD.USER_ONLY, mark))
                     self.assertFalse(any(f"{key}:" in text for key in marks), f"{path}: 환경의 표시는 원본에 쓰지 않는다")
+                    # 표시는 머리말 줄이거나 스킬 폴더의 파일이다. 파일은 사용자가 치는 스킬의 폴더에만 있다.
+                    self.assertTrue(marks or "file" in only, f"{host['host']}: 사용자만 켜는 스킬을 표시할 길이 없다")
+                    if "file" in only and path.name == "SKILL.md":
+                        sidecar = built.parent / only["file"]["path"]
+                        written = sidecar.read_text(encoding="utf-8") if sidecar.exists() else None
+                        self.assertEqual(written, only["file"]["text"] if name in USER_COMMANDS else None, f"{host['host']}: {name}")
 
     def test_index_lists_every_text_and_every_pointer_resolves(self):
         for host in HOSTS:
@@ -484,7 +720,7 @@ class Checks(unittest.TestCase):
                     # 읽는 명령은 아무것도 쓰지 않는다. 파일이 없으면 만들지 않고, 못 쓰는 값이 있어도 고치지 않는다.
                     everywhere = run("python3 -I scripts/settings.py show", skill)
                     self.assertEqual(everywhere.returncode, 0, everywhere.stderr.decode())
-                    self.assertEqual(shown(everywhere), (first, table_rows, notes))
+                    self.assertEqual(shown(everywhere, name), (first, table_rows, notes))
                     self.assertEqual((files(self.home), saved and file.read_bytes()), before)
             # 손으로 읽는 줄 하나를 글자 그대로 본다.
             file.write_text(json.dumps({"grade": custom, "cells": {custom: {work: {"model": "model-max"}}}}), encoding="utf-8")
@@ -724,7 +960,7 @@ class Checks(unittest.TestCase):
             facts["silent-env"] = base
             (plugin / "hosts.json").write_text(json.dumps(facts, ensure_ascii=False), encoding="utf-8")
             (self.home / "harness.json").write_text(json.dumps({"models": {name: {"model-std": "저장해 둔 이름"}}}), encoding="utf-8")
-            own = list(host["models"].values())
+            own = list(dict.fromkeys(host["models"].values()))  # 공통 이름 둘에 같은 이름을 준 환경도 있다
 
             def found(flags=""):
                 page = self.open_page(plugin, flags, PATH=path)

@@ -5,6 +5,7 @@
     "path": ".claude-plugin/plugin.json",
     "fields": ["name", "version", "description", "author"]
   },
+  "marketplace": ".claude-plugin/marketplace.json",
   "tools": {
     "subagent": "Agent",
     "question-card": "AskUserQuestion",

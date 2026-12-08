@@ -24,6 +24,7 @@ python3 -I scripts/mapping.py --grade harness-high
 
 - Run it once per session, and again when the grade in the status line changes.
 - When the user asks for the mapping, show the output as it is. Do not reword the table.
+- A line under the table that starts with `하위 에이전트를 띄울 때` names what this environment's tool does not take when a subagent starts. A line that starts with `주 세션에 권하는 모델` names the model to suggest for the main session. Neither line appears when there is nothing to say.
 - Lines under `무시한 설정` name values in the settings file that could not be used. The default stands in for each. Show them to the user too.
 
 ```text
@@ -42,7 +43,7 @@ python3 -I scripts/mapping.py --grade harness-high
 ## 2. 하위 에이전트를 띄울 때
 
 1. Pick the slot by the job, using the `맡는 일` column.
-2. Pass that slot's model and effort on the call that starts the subagent. Pass both every time. A subagent with nothing passed runs on whatever the environment defaults to.
+2. Pass that slot's model and effort on the call that starts the subagent, every time. A subagent with nothing passed runs on whatever the environment defaults to. When the mapping names something this environment does not take, pass the rest and leave that out.
 3. The table holds defaults only. Whatever the user set, use it as written. Do not upgrade or downgrade on your own view of the job. One exception: a method may move one seat of a panel to a neighboring slot to mix viewpoints.
 4. The call name is yours to pick. Look at the model list this environment shows you and choose the entry that matches the value after `→`.
 5. When a call is rejected for a wrong name, never pass that name again. Fall back one step down the model order (`model-max`, `model-high`, `model-std`, `model-lite`), or to the session model, and tell the user which one you used.

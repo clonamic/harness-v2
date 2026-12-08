@@ -21,6 +21,8 @@
     models  환경 → 모델의 공통 이름 → 그 환경에서 부르는 이름. 적힌 그대로 쓴다.
 
 - 없는 열쇠는 기본값이다. 기본값은 꾸러미의 grades.json(등급 표와 자리)과 hosts.json(환경별 대응)에 있다.
+- hosts.json에는 그 환경이 하위 에이전트를 띄울 때 호출마다 받는 것(subagent-accepts, 없으면 모델과 강도 둘 다)과
+  주 세션에 권하는 모델(session-models)도 있다. 받지 않는 것이 있거나 권하는 모델이 있으면 매핑의 표 아래에 한 줄씩 적는다.
 - 못 쓰는 값은 무시하고 기본값을 쓴다. 무엇을 무시했는지는 매핑 아래에 적는다.
 - 쓸 때는 위의 세 열쇠만 바꾸고 다른 열쇠는 그대로 둔다. 기본값과 같은 값은 적지 않는다.
 - show는 읽기만 한다.
@@ -52,6 +54,7 @@ CUSTOM = TABLE["custom"]
 GRADES = [*TABLE["grades"], CUSTOM]
 SLOTS = [slot["name"] for slot in TABLE["slots"]]
 CELL = {"model": TABLE["models"], "effort": TABLE["efforts"]}  # 한 칸에 적는 것과 그 값
+CELL_NAMES = {"model": "모델", "effort": "강도"}
 
 
 def grade_name(word):
@@ -139,6 +142,16 @@ def rows(settings, grade, host=None):
         }
 
 
+def limits(host):
+    """표 아래에 붙이는 줄. 그 환경이 하위 에이전트를 띄울 때 받지 않는 것과, 주 세션에 권하는 모델이다."""
+    facts = HOSTS.get(host, {})
+    refused = [name for key, name in CELL_NAMES.items() if key not in facts.get("subagent-accepts", CELL)]
+    if refused:
+        yield f"하위 에이전트를 띄울 때 이 환경에서 넘길 수 없는 것: {', '.join(refused)}. 넘길 수 있는 것만 넘긴다."
+    if "session-models" in facts:
+        yield "주 세션에 권하는 모델: " + ", ".join(f"{model} → {name}" for model, name in facts["session-models"].items())
+
+
 def mapping(asked=None, hosts=(THIS,), loaded=None):
     """지금 매핑을 글로 돌려준다. 등급은 asked(세션 등급), 설정 파일, 기본값 순으로 정한다."""
     settings, notes, trouble = loaded or load()
@@ -157,6 +170,8 @@ def mapping(asked=None, hosts=(THIS,), loaded=None):
             model, effort = (f"{row[key]} → {row[key + '_value']}" if row[key + "_value"] else row[key] for key in CELL)
             lines.append(f"| {row['slot']} | {row['role']} | {model} | {effort} |")
         blocks.append("\n".join(lines))
+        if under := "\n".join(limits(host)):
+            blocks.append(under)
     if notes:
         blocks.append("\n".join(["무시한 설정 (기본값을 썼다):", *(f"- {note}" for note in notes)]))
     return f"등급: {grade} ({source})\n" + "\n\n".join(blocks) + "\n"

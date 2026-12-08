@@ -1,0 +1,11 @@
+{
+  "host": "codex",
+  "context": {
+    "prompt-submit": {
+      "hookSpecificOutput": {
+        "hookEventName": "UserPromptSubmit",
+        "additionalContext": "{text}"
+      }
+    }
+  }
+}

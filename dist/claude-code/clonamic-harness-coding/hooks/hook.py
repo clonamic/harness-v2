@@ -7,6 +7,7 @@ prompt-submit  사용자의 글이 clonamic-mode 명령이면 낱말(on, off, �
 상태는 <하네스 집>/harness/sessions/<세션 id>.json이다. 파일이 있으면 켜진 것이다.
 하네스 집은 CLONAMIC_HARNESS_HOME, 없으면 ~/.clonamic이다.
 상태를 쓰는 것은 이 훅뿐이고, 훅은 사용자의 글만 읽는다. 그래서 AI는 스스로 켜지 못한다.
+입력의 필드 이름과 글을 넣는 모양은 환경마다 다르다. 그 약속은 옆의 host.py가 꾸러미의 host.json에서 읽는다.
 훅이 고장 나도 사용자의 작업은 막지 않는다. 오류는 모두 통과(0)다.
 """
 import json
@@ -16,15 +17,18 @@ import sys
 import time
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
+sys.dont_write_bytecode = True  # 꾸러미 폴더에 __pycache__를 남기지 않는다
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parent
 HOME = Path(os.environ.get("CLONAMIC_HARNESS_HOME") or Path.home() / ".clonamic")
 SESSIONS = HOME / "harness" / "sessions"
 STALE = 30 * 24 * 3600  # 이만큼 쓰이지 않은 세션의 상태는 지운다
 GRADES = ("max", "high", "std", "lite")
 MENTION = re.compile(r"clonamic-mode(?![A-Za-z0-9_-])", re.I)
-COMMAND = re.compile(r"\s*/?(?:[\w-]+:)?clonamic-mode(?:\s+(.*))?", re.S | re.I)  # 글 전체가 명령일 때만 맞는다
+# 글 전체가 명령일 때만 맞는다. 스킬을 부르는 기호는 환경마다 달라서 /와 $를 다 받고, 없어도 받는다.
+COMMAND = re.compile(r"\s*[/$]?(?:[\w-]+:)?clonamic-mode(?:\s+(.*))?", re.S | re.I)
 USAGE = "쓸 수 있는 낱말은 on, off, max, high, std, lite다."
-USER_ONLY = 'clonamic-mode는 사용자가 "/clonamic-mode on"이나 "/clonamic-mode off"를 직접 쳐야 바뀐다. AI는 켜거나 끌 수 없다.'
+USER_ONLY = 'clonamic-mode는 사용자가 "clonamic-mode on"이나 "clonamic-mode off"를 직접 쳐야 바뀐다. AI는 켜거나 끌 수 없다.'
 READ_FIRST = "색인의 내용이 지금 대화에 보이지 않으면 먼저 읽는다."
 
 
@@ -79,9 +83,9 @@ def status(state):
     return f"clonamic-mode: 켜짐 · 등급 {grade} · 색인 {ROOT / 'INDEX.md'}"
 
 
-def line(data):
+def line(host):
     """이번 턴에 넣을 한 줄. 넣을 것이 없으면 None이다."""
-    prompt, path = data.get("prompt") or "", state_file(data["session_id"])
+    prompt, path = host.read("prompt") or "", state_file(host.read("session"))
     command = parse(prompt)
     if command is None:
         state = read(path)
@@ -100,22 +104,22 @@ def line(data):
     return f"{text} · {READ_FIRST}" if state is not None else text
 
 
-def context(mode, text):
-    # host.json의 context[mode]는 그 환경이 받는 모양이고, 글이 들어갈 자리에 "{text}"가 있다.
-    shape = json.loads((ROOT / "host.json").read_bytes())["context"][mode]
-    sys.stdout.write(json.dumps(shape).replace('"{text}"', json.dumps(text)))
-
-
-def run(mode):
-    if mode == "prompt-submit":
-        text = line(json.loads(sys.stdin.buffer.read()))
-        if text:
-            context(mode, text)
+def run(host):
+    if host.mode != "prompt-submit":
+        return
+    text = line(host) if host.active() else None
+    if text:
+        host.inject(text)
+    else:
+        host.idle()
 
 
 if __name__ == "__main__":
     try:
-        run(sys.argv[1] if len(sys.argv) > 1 else "")
+        sys.path.insert(0, str(HERE))  # 훅 명령의 -I는 이 폴더를 모듈 찾는 길에 넣지 않는다
+        from host import Host
+
+        run(Host(sys.argv[1] if len(sys.argv) > 1 else ""))
     except Exception:
         pass
     sys.exit(0)

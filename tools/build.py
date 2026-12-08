@@ -6,10 +6,19 @@
 같은 입력이면 같은 결과가 나온다. 만들 폴더를 지우고 다시 쓰므로 몇 번을 돌려도 같다.
 
 원본을 그대로 복사한 뒤, 환경에 따라 달라지는 것만 만들어 넣는다.
-- 매니페스트, 훅 설정, host.json. 훅은 plugin.json의 hooks에 적은 것만 건다.
+환경마다 다른 것은 모두 hosts/<환경>.json에 적혀 있다. 아래에서 "없으면"이라고 적은 열쇠는 없어도 된다.
+- source/shared/. 플러그인들이 함께 쓰는 파일이다. 모든 꾸러미의 같은 자리에 들어간다.
+- 매니페스트. manifest.path에 manifest.fields만 적는다.
+- 훅 설정. plugin.json의 hooks에 적은 모드 가운데 그 환경의 hooks.events에 있는 것만 건다. 하나도 없으면 파일을 만들지 않는다.
+  맨 위 열쇠는 hooks.root다("{plugin}"은 플러그인 이름, 없으면 "hooks").
+  항목은 {"matcher", "hooks": [처리기]}다. hooks.wrap이 "matcher-only"면 매처가 없는 항목은 처리기를 바로 적는다.
+- host.json. 그 꾸러미의 훅이 알아야 하는 것이다. 글을 넣는 모양(hooks.context_shape), 막는 모양(hooks.block이 묶음일 때),
+  입력의 필드 이름(hooks.input), 그리고 모드마다 hooks.events에 적은 when, main-only, idle. 뜻은 source/shared/hooks/host.py에 있다.
 - hosts.json. 등급 표(grades.json)가 있는 꾸러미에만 넣는다. 설정이 환경마다 알아야 하는 것을 모든 환경에 대해 담는다.
   hosts/에 파일을 더하면 설정 화면에 그 환경이 나온다.
-- 사용자만 켜는 스킬. 원본의 `user-only: true` 줄을 그 환경의 표시로 바꾼다.
+- 상시 글. 환경에 always-on.path가 있으면 always-on.md를 그 자리로 옮긴다. 그 환경은 상시 글을 훅이 아니라 그 파일로 읽는다.
+- 사용자만 켜는 스킬. 원본의 `user-only: true` 줄을 그 환경의 머리말 표시(skill.user-only.frontmatter)로 바꾼다.
+  환경이 표시를 파일로 받으면(skill.user-only.file) 그 스킬 폴더에 파일을 쓴다.
 - 색인. INDEX.md의 {{principles}}, {{playbooks}}, {{methods}} 자리에 그 폴더에 든 글의 머리말로 목록을 만들어 넣는다.
 """
 import argparse
@@ -18,28 +27,35 @@ import shutil
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+SHARED = ROOT / "source" / "shared"
 SKIP = shutil.ignore_patterns("plugin.json", "__pycache__", ".DS_Store")
 USER_ONLY = "user-only: true\n"
 SECTIONS = ("principles", "playbooks", "methods")  # 색인에 올리는 폴더
 GROUPS = ("핵심", "구조", "검증", "위임", "메타")  # 원칙을 묶는 순서
-# 설정이 환경마다 알아야 하는 것. models와 effort는 기본 대응이다.
-# detect는 그 환경이 이 컴퓨터에 있는지 아는 법, list-models는 모델 이름을 찾는 법이고 둘 다 없어도 된다.
-HOST_FACTS = ("models", "effort", "detect", "list-models")
+# 설정이 환경마다 알아야 하는 것. models와 effort는 기본 대응이다. 나머지는 없어도 된다.
+# detect는 그 환경이 이 컴퓨터에 있는지 아는 법, list-models는 모델 이름을 찾는 법이다.
+# subagent-accepts는 하위 에이전트를 띄울 때 호출마다 넘길 수 있는 것(없으면 model과 effort 둘 다),
+# session-models는 주 세션에 권하는 모델이다.
+HOST_FACTS = ("models", "effort", "detect", "list-models", "subagent-accepts", "session-models")
+MODE_FACTS = ("when", "main-only", "idle")  # 훅이 모드마다 알아야 하는 것. hooks.events의 그 모드에 적는다
 
 
 def dump(data):
     return json.dumps(data, ensure_ascii=False, indent=2) + "\n"
 
 
-def hooks_config(host, events):
+def hooks_config(host, events, plugin):
     hooks = host["hooks"]
     config = {}
     for mode, spec in events.items():
-        entry = {"hooks": [{"type": "command", "command": hooks["command"].replace("{mode}", mode)}]}
+        handler = {"type": "command", "command": hooks["command"].replace("{mode}", mode)}
+        entry = {"hooks": [handler]}
         if "tool" in spec:
             entry = {"matcher": host["tools"][spec["tool"]], **entry}
+        elif hooks.get("wrap") == "matcher-only":
+            entry = handler
         config.setdefault(spec["event"], []).append(entry)
-    return {"hooks": config}
+    return {hooks.get("root", "hooks").replace("{plugin}", plugin): config}
 
 
 def front(path):
@@ -79,15 +95,22 @@ def build_plugin(source, host, hosts, out_root):
     out = out_root / host["host"] / meta["name"]
     shutil.rmtree(out, ignore_errors=True)
     shutil.copytree(source, out, ignore=SKIP, copy_function=shutil.copyfile)
+    shutil.copytree(SHARED, out, ignore=SKIP, copy_function=shutil.copyfile, dirs_exist_ok=True)
 
     hooks = host["hooks"]
-    events = {mode: hooks["events"][mode] for mode in meta.get("hooks", [])}
+    events = {mode: hooks["events"][mode] for mode in meta.get("hooks", []) if mode in hooks["events"]}
     info = {"host": host["host"]}
     files = {host["manifest"]["path"]: {key: meta[key] for key in host["manifest"]["fields"]}}
     if events:
-        files[hooks["config"]] = hooks_config(host, events)
+        files[hooks["config"]] = hooks_config(host, events, meta["name"])
         shape = json.dumps(hooks["context_shape"])
         info["context"] = {mode: json.loads(shape.replace("{event}", spec["event"])) for mode, spec in events.items()}
+        facts = {key: {mode: spec[key] for mode, spec in events.items() if key in spec} for key in MODE_FACTS}
+        if isinstance(hooks["block"], dict):  # 막을 때 표준 출력에 내는 모양. 글자면 훅의 기본 방법(표준 오류와 종료 코드)이다
+            facts["block"] = {mode: hooks["block"][mode] for mode in events if mode in hooks["block"]}
+        info |= {key: value for key, value in facts.items() if value}
+        if "input" in hooks:
+            info["input"] = hooks["input"]
     files["host.json"] = info
     if (source / "grades.json").exists():
         files["hosts.json"] = {each["host"]: {key: each[key] for key in HOST_FACTS if key in each} for each in hosts}
@@ -96,12 +119,23 @@ def build_plugin(source, host, hosts, out_root):
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(dump(data), encoding="utf-8")
 
-    marks = host["skill"]["user-only"].get("frontmatter", {})
-    mark = "".join(f"{key}: {json.dumps(value)}\n" for key, value in marks.items())
+    always_on = out / "always-on.md"
+    if "always-on" in host and always_on.exists():
+        rule = out / host["always-on"]["path"]
+        rule.parent.mkdir(parents=True, exist_ok=True)
+        always_on.replace(rule)
+
+    only = host["skill"]["user-only"]
+    mark = "".join(f"{key}: {json.dumps(value)}\n" for key, value in only.get("frontmatter", {}).items())
     for skill in out.glob("skills/*/SKILL.md"):
         text = skill.read_text(encoding="utf-8")
-        if USER_ONLY in text:
-            skill.write_text(text.replace(USER_ONLY, mark, 1), encoding="utf-8")
+        if USER_ONLY not in text:
+            continue
+        skill.write_text(text.replace(USER_ONLY, mark, 1), encoding="utf-8")
+        if "file" in only:
+            sidecar = skill.parent / only["file"]["path"]
+            sidecar.parent.mkdir(parents=True, exist_ok=True)
+            sidecar.write_text(only["file"]["text"], encoding="utf-8")
 
     index = out / "INDEX.md"
     if index.exists():

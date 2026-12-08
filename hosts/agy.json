@@ -1,0 +1,76 @@
+{
+  "host": "agy",
+  "checked": "agy 1.5.26, 2026-12-09. 훅과 스킬은 실제 세션으로 확인했다",
+  "manifest": {
+    "path": ".antigravity-plugin/plugin.json",
+    "fields": ["name", "version", "description", "author"]
+  },
+  "tools": {
+    "subagent": "invoke_subagent",
+    "question-card": "ask_question",
+    "todo-list": ["update_steps"]
+  },
+  "models": {
+    "model-max": "pro",
+    "model-high": "pro",
+    "model-std": "flash",
+    "model-lite": "flash_lite"
+  },
+  "session-models": {
+    "model-max": "gemini-4-carbon",
+    "model-high": "gemini-4-neon",
+    "model-std": "gemini-4-neon",
+    "model-lite": "gemini-4-hydrogen"
+  },
+  "effort": {
+    "최고": "xhigh",
+    "높음": "high",
+    "보통": "medium",
+    "낮음": "low"
+  },
+  "effort-values": ["low", "medium", "high", "xhigh", "max"],
+  "subagent-accepts": ["model"],
+  "detect": {"command": "agy"},
+  "validate": ["agy", "plugin", "validate", "--strict"],
+  "skill": {
+    "user-only": {
+      "frontmatter": {"disable-model-invocation": true}
+    }
+  },
+  "always-on": {"path": "rules/AGENTS.md"},
+  "hooks": {
+    "config": "hooks.json",
+    "root": "{plugin}",
+    "wrap": "matcher-only",
+    "command": "python3 -I ./hooks/hook.py {mode}",
+    "cwd": "plugin",
+    "context_shape": {
+      "injectSteps": [{"systemMessage": {"systemMessage": "{text}"}}]
+    },
+    "block": {
+      "stop": {"decision": "continue", "reason": "{text}"},
+      "question-card": {"decision": "deny", "reason": "{text}"}
+    },
+    "input": {
+      "prompt": "lastUserInput",
+      "session": "conversationId",
+      "already-blocked": "executionNum",
+      "last-answer": {"transcript": "transcriptPath", "where": {"type": "PLANNER_RESPONSE"}, "text": "content"},
+      "tool-input": "toolCall.args"
+    },
+    "events": {
+      "prompt-submit": {
+        "event": "PreInvocation",
+        "when": {"invocationNum": 0},
+        "main-only": ["conversationId", "rootConversationId"],
+        "idle": {}
+      },
+      "stop": {
+        "event": "Stop",
+        "main-only": ["conversationId", "rootConversationId"],
+        "idle": {}
+      },
+      "question-card": {"event": "PreToolUse", "tool": "question-card"}
+    }
+  }
+}

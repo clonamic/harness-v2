@@ -50,7 +50,14 @@ v1을 오래 쓰면서 불편이 쌓였다.
 
 ## 지원 환경
 
-Claude Code, Codex, Grok Build(옛 Cursor), Antigravity(agy)다. 환경마다 다른 점과 실제로 확인한 결과는 [환경 대응](docs/환경-대응.md)에 있다.
+Claude Code, Codex, Grok Build(옛 Cursor), Antigravity(agy)다. 설치하는 법은 [설치](docs/설치.md)에, 환경마다 다른 점과 실제로 확인한 결과는 [환경 대응](docs/환경-대응.md)에 있다.
+
+| 환경 | 되는 것 | 확인 |
+|---|---|---|
+| Claude Code | 전부 | 실제 세션 |
+| Antigravity | 전부. 하위 에이전트에 강도는 못 넘긴다 | 실제 세션 |
+| Codex | 전부. 훅은 사용자가 신뢰해야 돈다 | 설치와 스킬 목록까지. 훅은 한도가 풀린 뒤 본다 |
+| Grok Build | 끝 검사, 질문 카드 검사, 스킬. 상시 글과 `clonamic-mode`는 아직 전달되지 않는다 | 형식 검증까지 |
 
 ## 지금 상태
 
@@ -58,7 +65,7 @@ Claude Code, Codex, Grok Build(옛 Cursor), Antigravity(agy)다. 환경마다 �
 - [x] 1단계: common의 최소 묶음과 Claude Code 꾸러미
 - [x] 2단계: coding (색인, pstack 원칙과 플레이북 옮기기, 등급 적용)
 - [x] 3단계: 설정 파일, 채팅으로 고치기, 설정 화면
-- [ ] 4단계: 다른 세 환경의 꾸러미와 동작 확인
+- [x] 4단계: 다른 세 환경의 꾸러미와 동작 확인 (Codex와 Grok Build의 실제 세션 확인은 계정 한도가 풀리면 한다)
 - [ ] 5단계: 시험 사례
 - [ ] 6단계: v1에서 v2로 전환
 
@@ -80,6 +87,7 @@ claude -p --setting-sources project,local --plugin-dir dist/claude-code/clonamic
 | [결정 기록](docs/결정-기록.md) | 결정마다 이유와 버린 대안, 생각이 바뀐 곳 |
 | [설계](docs/설계.md) | 구조, 규약, 등급, 단계, 설정, 꾸러미 |
 | [환경 대응](docs/환경-대응.md) | 환경별 차이와 실제 세션으로 확인한 결과 |
+| [설치](docs/설치.md) | 환경마다 설치하고 지우는 법, 지운 뒤 남는 것 |
 | [글 쓰기 규칙](docs/글-쓰기-규칙.md) | coding의 글을 쓰는 규칙과, 어느 글이 어디서 왔는지 |
 
 ## 참고한 것

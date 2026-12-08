@@ -1,0 +1,27 @@
+{
+  "clonamic-harness-common": {
+    "PreInvocation": [
+      {
+        "type": "command",
+        "command": "python3 -I ./hooks/hook.py prompt-submit"
+      }
+    ],
+    "Stop": [
+      {
+        "type": "command",
+        "command": "python3 -I ./hooks/hook.py stop"
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "ask_question",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 -I ./hooks/hook.py question-card"
+          }
+        ]
+      }
+    ]
+  }
+}
