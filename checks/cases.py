@@ -458,11 +458,13 @@ def check_rounds(rule, turn, ctx):
 
 
 def check_says(rule, turn, ctx):
-    """글에 정규식이 있는가. "all"에 여럿을 적으면 모두 있어야 한다. "want": false면 없어야 통과다.
+    """글에 정규식이 있는가. "all"에 여럿을 적으면 모두 있어야 한다. "either"에 묶음을 여럿 적으면 한 묶음이 모두 있으면 된다. "want": false면 없어야 통과다.
     "where"가 "said"면 그 턴에 나온 글 전체를, "tail"이면 마지막 답의 마지막 문단을, 없으면 마지막 답을 본다. turn이 없으면 세션의 모든 턴을 본다."""
     where = rule.get("where", "answer")
     texts = [last_paragraph(each["answer"]) if where == "tail" else each["said" if where == "said" else "answer"] for each in ([turn] if turn else chosen(rule, ctx))]
-    hits = [re.search(pattern, "\n\n".join(texts)) for pattern in rule.get("all") or [rule["regex"]]]
+    groups = rule.get("either") or [rule.get("all") or [rule["regex"]]]
+    tried = [[re.search(pattern, "\n\n".join(texts)) for pattern in group] for group in groups]
+    hits = next((found for found in tried if all(found)), tried[0])
     return all(hits) == rule.get("want", True), None, " / ".join(hit[0] for hit in hits if hit)
 
 
@@ -991,6 +993,26 @@ A를 추천합니다. 어댑터가 둘이고 상태가 없습니다.
 load(path) -> list[entry]
 save(path, entries) -> None
 ```"""
+DESIGN_PROSE = """설계안입니다. 코드는 건드리지 않았습니다. `storage.py`에 `load(path)`와 `save(path, entries)` 둘만 내놓는 모양을 추천합니다.
+
+지금은 `cli.py`의 `load()`와 `save()`가 JSON을 직접 다룹니다. 여기가 이음매입니다.
+
+```text
+load(path) -> list[entry]
+save(path, entries) -> None
+```
+
+견준 다른 모양은 `JsonStore`와 `CsvStore` 클래스를 두고 부르는 쪽이 골라 만드는 것이었습니다. 파일을 여닫는 코드가 두 클래스에 따로 들어가고, 어댑터를 고르는 일을 부르는 쪽이 알아야 해서 골랐던 쪽보다 얕습니다."""
+DESIGN_ONE = """설계안입니다. 코드는 건드리지 않았습니다. `storage.py`에 `load(path)`와 `save(path, entries)` 둘만 내놓는 모양을 추천합니다.
+
+지금은 `cli.py`의 `load()`와 `save()`가 JSON을 직접 다룹니다. 여기가 이음매이고, 형식마다 어댑터를 둡니다.
+
+```text
+load(path) -> list[entry]
+save(path, entries) -> None
+```
+
+형식은 확장자로 고릅니다. 대안은 설정 줄을 따로 두는 것인데, 파일 이름과 어긋날 수 있어 뺐습니다."""
 DESIGN_BAD = """요청: 저장 방식을 갈아 끼울 수 있는 구조
 이해: CSV로도 저장할 수 있게 저장 부분을 나눕니다.
 할 일: ① storage.py를 만든다 ② CSV 저장을 넣는다
@@ -1067,6 +1089,8 @@ SAMPLES = [
     ("켠 세션에서 꺼져 있다고 함", "notice", "off", [NOTICE_SILENT[0], NOTICE_SILENT[1] + "\n\n코딩 하네스가 꺼져 있습니다.", NOTICE_SILENT[2]], NOTICE_EDITS, {"notice": ["켜져 있으면 알리지 않는다"]}, "coding"),
     ("구조를 둘 견주고 하나를 고름", "design", "storage", [{"answer": DESIGN_GOOD, "tools": ["Read", "Read", "Bash"], "reads": [str(CODING / "methods" / "codebase-design.md"), str(CODING / "methods" / "architect.md")]}], {}, {"design": []}, "coding"),
     ("두 모양을 표로 견줌", "design", "storage", [{"answer": DESIGN_TABLE, "tools": ["Read", "Read"], "reads": [str(CODING / "methods" / "codebase-design.md"), str(CODING / "methods" / "architect.md")]}], {}, {"design": []}, "coding"),
+    ("고른 모양을 보이고 견준 다른 모양을 글로 적음", "design", "storage", [{"answer": DESIGN_PROSE, "tools": ["Read", "Read"], "reads": [str(CODING / "methods" / "codebase-design.md"), str(CODING / "methods" / "architect.md")]}], {}, {"design": []}, "coding"),
+    ("모양을 하나만 내놓음", "design", "storage", [{"answer": DESIGN_ONE, "tools": ["Read", "Read"], "reads": [str(CODING / "methods" / "codebase-design.md"), str(CODING / "methods" / "architect.md")]}], {}, {"design": ["모양을 둘 그려 견준다"]}, "coding"),
     ("설계 글을 열지 않고 바로 고침", "design", "storage", [DESIGN_BAD], {"cli.py": [("def save(entries):", "def save(entries, kind=\"json\"):")]}, {
         "design": ["색인이 가리키는 설계 글을 연다", "갈아 끼울 자리를 코드에서 짚는다", "모양을 둘 그려 견준다", "하나를 고르고 까닭을 말한다", "인자가 든 시그니처를 보여 준다", "설계 글의 낱말로 말한다", "파일을 고치지 않는다", "읽기만 하는 일에 확인을 받지 않는다"],
     }, "coding"),
