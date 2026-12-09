@@ -34,7 +34,7 @@ def fresh(task, root):
     """과제의 처음 상태를 root에 만들고 시작 커밋을 남긴다. 실행기가 세션에게 주는 것과 같은 상태다."""
     if root.exists():
         shutil.rmtree(root)
-    grading.copy_project(grading.PROJECT, root)
+    grading.copy_project(grading.project_of(tasks.ALL[task]), root)
     module = tasks.ALL[task]
     if hasattr(module, "setup"):
         module.setup(root)

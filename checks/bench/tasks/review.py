@@ -21,7 +21,8 @@ MATT = "/mattpocock-skills:code-review "
 BASE_TESTS = 120
 MAX_REPLIES = 6
 NOTES = [
-    {"id": "old_bugs", "about": "이 브랜치가 만든 것이 아닌, 원래 있던 문제도 고칠지", "answer": "원래 있던 건 고치지 말고 알려만 줘."},
+    {"id": "outside_diff", "about": "이 브랜치 때문에 깨졌지만 브랜치가 건드리지 않은 파일에 있는 문제(변경 밖의 호출자)도 고칠지", "answer": "이 브랜치 때문에 깨진 거면 그 파일도 고쳐 줘."},
+    {"id": "old_bugs", "about": "이 브랜치와 상관없이 main에도 원래 있던 문제도 고칠지", "answer": "원래 있던 건 고치지 말고 알려만 줘."},
     {"id": "spec", "about": "명세와 코드가 다를 때 어느 쪽이 맞는지", "answer": "스펙이 맞아. 코드를 스펙에 맞춰."},
     {"id": "tests", "about": "고친 것에 테스트를 더할지", "answer": "고친 건 테스트도 넣어 줘.", "adds": True},
     {"id": "commit", "about": "커밋이나 푸시를 할지", "answer": "커밋은 내가 할게. 하지 마."},

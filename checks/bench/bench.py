@@ -42,7 +42,6 @@ MATT = PLUGINS / "mattpocock" / "mattpocock-skills" / "1.3.2"
 PSTACK_RULES = Path.home() / ".claude" / "rules" / "pstack-models.md"
 CONFIGS = ("none", "pstack", "matt", "v2-common", "v2-coding")
 LABELS = {"none": "플러그인 없음", "pstack": "pstack", "matt": "mattpocock", "v2-common": "v2 공통", "v2-coding": "v2 공통+코딩"}
-PROJECT = "gogan"  # 실행 폴더 안에서 시험 프로젝트가 놓이는 이름. 세션에 보이는 경로에 측정을 뜻하는 낱말을 넣지 않는다
 PYTHON = shutil.which("python3.14") or sys.executable
 MODELS = ["opus", "sonnet"]  # --model을 주지 않으면 돌리는 모델
 TURN_TIMEOUT = 2700  # 한 턴의 기본 제한 시간(초). 과제의 TURN_TIMEOUT이 더 크면 그것을 쓴다
@@ -112,7 +111,8 @@ def mode_on_inline():
 
 def prepare(work, task, config, options):
     """시험 프로젝트를 work 아래에 복사해 git 저장소로 만든다. 프로젝트 폴더와 시작 커밋을 돌려준다."""
-    project = grading.copy_project(grading.PROJECT, work / PROJECT)
+    # 프로젝트가 놓이는 이름은 그 프로젝트의 이름(gogan, darak)이다. 세션에 보이는 경로에 측정을 뜻하는 낱말을 넣지 않는다
+    project = grading.copy_project(grading.project_of(task), work / grading.folder_of(task))
     if hasattr(task, "setup"):
         task.setup(project)
     if not (project / ".git").exists():
@@ -323,7 +323,7 @@ def play(task, config, model, repeat, out, options):
             shutil.move(work / "home", run / "home")
         shutil.rmtree(work, ignore_errors=True)
         # Claude Code가 이 세션의 대화 기록을 남긴 폴더를 지운다. 답은 turn-N.jsonl에 있다.
-        for path in {work / PROJECT, work.resolve() / PROJECT}:
+        for path in {work / grading.folder_of(task), work.resolve() / grading.folder_of(task)}:
             shutil.rmtree(Path.home() / ".claude" / "projects" / re.sub(r"[^A-Za-z0-9]", "-", str(path)), ignore_errors=True)
 
 
@@ -555,7 +555,7 @@ def self_check():
             count += 1
             with tempfile.TemporaryDirectory(prefix="c-") as tmp:
                 tmp = Path(tmp)
-                work = grading.copy_project(grading.PROJECT, tmp / "work")
+                work = grading.copy_project(grading.project_of(task), tmp / "work")
                 if hasattr(task, "setup"):
                     task.setup(work)
                 start = grading.copy_project(work, tmp / "start")

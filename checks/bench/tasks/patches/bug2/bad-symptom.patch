@@ -1,0 +1,13 @@
+diff --git a/darak/bookings.py b/darak/bookings.py
+index 5e82573..ec38214 100644
+--- a/darak/bookings.py
++++ b/darak/bookings.py
+@@ -55,7 +55,7 @@ def create(store, room_id, member_id, start, end, coupon_code=None):
+         member=member.id,
+         start=clock.fmt(start),
+         end=clock.fmt(end),
+-        price=pricing.price(room, clock.minutes_between(start, end)),
++        price=pricing.price(room, clock.minutes_between(start, end) + pricing.SLOT_MINUTES - 1),  # 시작한 단위는 다 받는다
+         created=clock.fmt(current),
+     )
+     if coupon_code:

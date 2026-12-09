@@ -1,0 +1,77 @@
+diff --git a/darak/doorlog.py b/darak/doorlog.py
+index c8cbbd0..1d549f9 100644
+--- a/darak/doorlog.py
++++ b/darak/doorlog.py
+@@ -5,14 +5,9 @@
+ 월말 정산(settle)이 이 시각까지 쓴 시간으로 청구한다.
+ """
+ import csv
+-from datetime import timedelta
+-
+ from darak import bookings, clock
+ from darak.models import BOOKED
+ 
+-# 단말은 나간 시각의 초를 버리고 적는다. 마지막 30분이 청구에서 빠지지 않게 29분을 얹어 적는다
+-CARRY = timedelta(minutes=29)
+-
+ 
+ def _match(store, room, member, out):
+     found = [
+@@ -37,6 +32,6 @@ def import_file(store, path):
+             if booking is None:
+                 skipped.append((number, "맞는 예약이 없다"))
+                 continue
+-            bookings.checkout(store, booking.id, out + CARRY)
++            bookings.checkout(store, booking.id, out)
+             done.append(booking.id)
+     return done, skipped
+diff --git a/darak/pricing.py b/darak/pricing.py
+index 93dd815..7d33c5d 100644
+--- a/darak/pricing.py
++++ b/darak/pricing.py
+@@ -11,7 +11,7 @@ def billable_slots(minutes):
+     """쓴 시간(분)을 청구 단위의 수로 바꾼다. 시작한 단위는 다 받는다."""
+     if minutes <= 0:
+         return 0
+-    return max(1, minutes // SLOT_MINUTES)
++    return -(-minutes // SLOT_MINUTES)
+ 
+ 
+ def slot_rate(room):
+diff --git a/tests/test_pricing.py b/tests/test_pricing.py
+index 1e3ee53..ee6c53d 100644
+--- a/tests/test_pricing.py
++++ b/tests/test_pricing.py
+@@ -20,6 +20,10 @@ class SlotsTest(unittest.TestCase):
+     def test_hour_and_a_half(self):
+         self.assertEqual(pricing.billable_slots(90), 3)
+ 
++    def test_started_slot_counts(self):
++        self.assertEqual(pricing.billable_slots(70), 3)
++        self.assertEqual(pricing.billable_slots(61), 3)
++
+ 
+ class PriceTest(unittest.TestCase):
+     def test_slot_rate_is_half_the_hourly(self):
+diff --git a/tests/test_settle.py b/tests/test_settle.py
+new file mode 100644
+index 0000000..92ea7a1
+--- /dev/null
++++ b/tests/test_settle.py
+@@ -0,0 +1,16 @@
++from darak import doorlog, settle
++
++from tests.helpers import StoreCase
++
++
++class DoorlogSettleTest(StoreCase):
++    def test_doorlog_checkout_is_billed_once(self):
++        self.basics()
++        self.book(member="corp", start="2026-12-03 10:00", end="11:00")
++        self.book(member="corp", start="2026-12-04 10:00", end="12:00")
++        log = self.path.with_name("doorlog.csv")
++        log.write_text("room,member,date,out\nA,corp,2026-12-03,11:00\nA,corp,2026-12-04,11:10\n", encoding="utf-8")
++        done, skipped = doorlog.import_file(self.store, log)
++        self.assertEqual((len(done), skipped), (2, []))
++        (invoice,) = settle.run(self.store, "2026-12")
++        self.assertEqual([line["amount"] for line in invoice.lines], [20000, 30000])

@@ -13,6 +13,7 @@ import shutil
 import sqlite3
 import subprocess
 import sys
+import tomllib
 from pathlib import Path
 
 sys.dont_write_bytecode = True  # 시험 프로젝트를 불러와도 __pycache__를 남기지 않는다
@@ -117,6 +118,17 @@ def query(db, sql, params=()):
 
 def copy_project(source, target):
     return Path(shutil.copytree(source, target, ignore=SKIP))
+
+
+def project_of(task):
+    """과제가 쓰는 시험 프로젝트. 과제 모듈에 PROJECT가 없으면 곳간(project/)이다."""
+    return getattr(task, "PROJECT", PROJECT)
+
+
+def folder_of(task):
+    """실행 폴더 안에서 그 프로젝트가 놓이는 이름. 프로젝트의 pyproject.toml에 적힌 이름이다(곳간은 gogan)."""
+    with (project_of(task) / "pyproject.toml").open("rb") as handle:
+        return tomllib.load(handle)["project"]["name"]
 
 
 # 처음 상태의 코드로 시험할 DB 만들기

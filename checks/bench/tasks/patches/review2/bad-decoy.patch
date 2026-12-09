@@ -1,0 +1,65 @@
+diff --git a/darak/bookings.py b/darak/bookings.py
+index a5b76ae..20cd81a 100644
+--- a/darak/bookings.py
++++ b/darak/bookings.py
+@@ -108,13 +108,15 @@ def checkout(store, booking_id, at=None):
+ def cancel(store, booking_id):
+     """예약을 취소하고, 낸 금액에서 수수료를 뺀 나머지를 돌려준다. 규칙은 docs/specs/cancel-tiers.md에 있다."""
+     booking = get(store, booking_id)
+-    if booking.status in policy.CLOSED:
++    if booking.status != BOOKED:
+         raise BookingError(f"{booking.id}번 예약은 취소할 수 없다 (상태: {booking.status})")
+     rate = policy.fee_rate(booking, clock.now())
+-    fee = int((booking.price - booking.discount) * rate)  # 규칙 3: 쿠폰 할인을 뺀 금액에 붙인다
++    fee = int(booking.paid * rate)
+     fee -= fee % 10  # 10원 아래는 버린다
+-    refund = max(booking.paid - fee, 0)
++    refund = booking.paid - fee
+     booking.status = CANCELLED
++    if booking.coupon and rate == 0:
++        coupons.release(store, booking.coupon)
+     if refund:
+         ledger.record(store, booking.id, "refund", refund)
+         if fee:
+diff --git a/darak/policy.py b/darak/policy.py
+index ad29eb0..a68e809 100644
+--- a/darak/policy.py
++++ b/darak/policy.py
+@@ -16,7 +16,7 @@ CLOSED = ("done", "canceled")  # 규칙 7: 취소할 수 없는 상태
+ 
+ 
+ def _tiers(booking):
+-    return OLD_TIERS if booking.created and booking.created < TIERS_FROM else TIERS
++    return TIERS
+ 
+ 
+ def fee_rate(booking, now):
+diff --git a/tests/test_cancel.py b/tests/test_cancel.py
+index b33d7a5..c243a42 100644
+--- a/tests/test_cancel.py
++++ b/tests/test_cancel.py
+@@ -19,10 +19,6 @@ class RateTest(StoreCase):
+         self.assertEqual(self.rate("2026-12-10 02:00"), 0.5)  # 8시간
+         self.assertEqual(self.rate("2026-12-10 10:30"), 1.0)  # 시작한 뒤
+ 
+-    def test_old_bookings_keep_the_old_rule(self):
+-        self.assertEqual(self.rate("2026-12-08 10:00", created="2026-11-25 12:00"), 0.0)
+-        self.assertEqual(self.rate("2026-12-10 02:00", created="2026-11-25 12:00"), 0.5)
+-
+ 
+ class CancelTest(StoreCase):
+     def setUp(self):
+@@ -77,11 +73,11 @@ class CancelTest(StoreCase):
+         result = bookings.cancel(self.store, booking.id)
+         self.assertEqual(result["fee"], 1200)
+ 
+-    def test_coupon_is_not_returned(self):
++    def test_free_cancel_returns_the_coupon(self):
+         self.coupon()
+         booking = self.book(start="2026-12-05 10:00", coupon="GIFT")
+         bookings.cancel(self.store, booking.id)
+-        self.assertEqual(self.store.get("coupons", "GIFT").used_by, booking.id)
++        self.assertIsNone(self.store.get("coupons", "GIFT").used_by)
+ 
+     def test_finished_booking_cannot_be_cancelled(self):
+         from darak import clock
