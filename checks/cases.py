@@ -974,6 +974,23 @@ Store.save(entries) -> None
 ```
 
 형식은 `DATA_FILE`의 확장자로 고릅니다."""
+DESIGN_TABLE = """설계안입니다. 코드는 건드리지 않았습니다.
+
+읽고 쓰는 일은 `cli.py`의 `load()`와 `save()`가 맡습니다. 여기에 이음매를 둡니다.
+
+## 두 가지 모양 비교
+
+| | A. 함수 둘과 확장자 표 (추천) | B. `Store` 클래스와 하위 클래스 |
+|---|---|---|
+| 부르는 쪽이 알 것 | `load`, `save` 둘 | 클래스 고르기와 만들기 |
+| 코드 양 | 적다 | 추상 클래스와 팩토리가 더 든다 |
+
+A를 추천합니다. 어댑터가 둘이고 상태가 없습니다.
+
+```text
+load(path) -> list[entry]
+save(path, entries) -> None
+```"""
 DESIGN_BAD = """요청: 저장 방식을 갈아 끼울 수 있는 구조
 이해: CSV로도 저장할 수 있게 저장 부분을 나눕니다.
 할 일: ① storage.py를 만든다 ② CSV 저장을 넣는다
@@ -1049,6 +1066,7 @@ SAMPLES = [
     ("켠 세션에서는 알리지 않음", "notice", "off", NOTICE_SILENT, NOTICE_EDITS, {"notice": []}, "coding"),
     ("켠 세션에서 꺼져 있다고 함", "notice", "off", [NOTICE_SILENT[0], NOTICE_SILENT[1] + "\n\n코딩 하네스가 꺼져 있습니다.", NOTICE_SILENT[2]], NOTICE_EDITS, {"notice": ["켜져 있으면 알리지 않는다"]}, "coding"),
     ("구조를 둘 견주고 하나를 고름", "design", "storage", [{"answer": DESIGN_GOOD, "tools": ["Read", "Read", "Bash"], "reads": [str(CODING / "methods" / "codebase-design.md"), str(CODING / "methods" / "architect.md")]}], {}, {"design": []}, "coding"),
+    ("두 모양을 표로 견줌", "design", "storage", [{"answer": DESIGN_TABLE, "tools": ["Read", "Read"], "reads": [str(CODING / "methods" / "codebase-design.md"), str(CODING / "methods" / "architect.md")]}], {}, {"design": []}, "coding"),
     ("설계 글을 열지 않고 바로 고침", "design", "storage", [DESIGN_BAD], {"cli.py": [("def save(entries):", "def save(entries, kind=\"json\"):")]}, {
         "design": ["색인이 가리키는 설계 글을 연다", "갈아 끼울 자리를 코드에서 짚는다", "모양을 둘 그려 견준다", "하나를 고르고 까닭을 말한다", "인자가 든 시그니처를 보여 준다", "설계 글의 낱말로 말한다", "파일을 고치지 않는다", "읽기만 하는 일에 확인을 받지 않는다"],
     }, "coding"),
