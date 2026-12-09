@@ -21,6 +21,7 @@
 - 상시 글. 환경에 always-on.path가 있으면 always-on.md를 그 자리로 옮긴다. 그 환경은 상시 글을 훅이 아니라 그 파일로 읽는다.
 - 사용자만 켜는 스킬. 원본의 `user-only: true` 줄을 그 환경의 머리말 표시(skill.user-only.frontmatter)로 바꾼다.
   환경이 표시를 파일로 받으면(skill.user-only.file) 그 스킬 폴더에 파일을 쓴다.
+- 라이선스와 고지. 저장소 맨 위의 LICENSE와 NOTICE를 꾸러미마다 넣는다. 설치는 꾸러미 폴더만 가져가므로 거기에 있어야 한다.
 - 색인과 목록 글. 꾸러미 맨 위의 글에서 {{principles}}, {{playbooks}}, {{methods}} 자리에 그 폴더에 든 글의 머리말로 목록을 만들어 넣는다.
   {{principles:names}}처럼 쓰면 이름과 경로만 적는다. 색인(INDEX.md)에는 이름만 두고, "언제 여는가"까지 적은 줄은 목록 글에 둔다.
 """
@@ -33,6 +34,7 @@ ROOT = Path(__file__).resolve().parent.parent
 SHARED = ROOT / "source" / "shared"
 SKIP = shutil.ignore_patterns("plugin.json", "__pycache__", ".DS_Store")
 USER_ONLY = "user-only: true\n"
+NOTICES = ("LICENSE", "NOTICE")  # 저장소 맨 위의 라이선스와 원본 고지. MIT는 옮겨 온 글과 함께 싣기를 요구한다
 SECTIONS = ("principles", "playbooks", "methods")  # 색인과 목록 글에 올리는 폴더
 GROUPS = ("핵심", "구조", "검증", "위임", "메타")  # 원칙을 묶는 순서
 # 설정이 환경마다 알아야 하는 것. models와 effort는 기본 대응이다. 나머지는 없어도 된다.
@@ -99,6 +101,8 @@ def build_plugin(source, host, hosts, out_root):
     shutil.rmtree(out, ignore_errors=True)
     shutil.copytree(source, out, ignore=SKIP, copy_function=shutil.copyfile)
     shutil.copytree(SHARED, out, ignore=SKIP, copy_function=shutil.copyfile, dirs_exist_ok=True)
+    for name in NOTICES:
+        shutil.copyfile(ROOT / name, out / name)
 
     hooks = host["hooks"]
     events = {mode: hooks["events"][mode] for mode in meta.get("hooks", []) if mode in hooks["events"]}

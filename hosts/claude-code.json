@@ -3,7 +3,7 @@
   "checked": "Claude Code 2.1.336, 2026-12-08",
   "manifest": {
     "path": ".claude-plugin/plugin.json",
-    "fields": ["name", "version", "description", "author"]
+    "fields": ["name", "version", "description", "author", "license"]
   },
   "marketplace": ".claude-plugin/marketplace.json",
   "tools": {

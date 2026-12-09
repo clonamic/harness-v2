@@ -97,9 +97,15 @@ claude -p --setting-sources project,local --plugin-dir dist/claude-code/clonamic
 | [시험 사례](docs/시험-사례.md) | 겪은 문제마다 실제 세션으로 재는 사례, 기준선, 재고 나서 고친 것 |
 | [글 쓰기 규칙](docs/글-쓰기-규칙.md) | coding의 글을 쓰는 규칙과, 어느 글이 어디서 왔는지 |
 
-## 참고한 것
+## 라이선스와 참고한 것
 
-- pstack (Lauren Tan, MIT)
-- mattpocock/skills (Matt Pocock, MIT)
+MIT 라이선스다. 전문은 [LICENSE](LICENSE)에 있다.
 
-두 플러그인의 글을 옮겨 다시 쓴 부분이 있다. 저장소를 공개할 때는 두 라이선스 고지를 함께 넣는다.
+이 하네스는 아래 두 저작물을 바탕으로 한다. 둘 다 MIT 라이선스다.
+
+- [pstack](https://github.com/cursor/plugins/tree/main/pstack) (Lauren Tan, MIT). 코딩 플러그인의 바탕이다.
+- [mattpocock/skills](https://github.com/mattpocock/skills) (Matt Pocock, MIT)
+
+코딩 플러그인의 글은 pstack(Lauren Tan, MIT)의 글을 옮겨 고쳐 쓰고 이 하네스의 규칙을 넣어 재구성했다. 방법 열한 편과 캐묻기 스킬은 mattpocock/skills(Matt Pocock, MIT)의 글을 같은 방식으로 옮겼다. 전체 구조와 공통 플러그인의 나머지는 새로 만들었다.
+
+두 원본의 저작권 고지와 허가문은 [NOTICE](NOTICE)에 있고, 빌드가 `LICENSE`와 함께 꾸러미마다 넣는다. 글마다의 출처와 원본과 같은 문장의 수는 [글 쓰기 규칙](docs/글-쓰기-규칙.md) 7장에 있다.

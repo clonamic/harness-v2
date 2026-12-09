@@ -5,5 +5,11 @@
   "author": {
     "name": "Clonamic"
   },
-  "hooks": ["session-start", "prompt-submit", "stop", "question-card"]
+  "license": "MIT",
+  "hooks": [
+    "session-start",
+    "prompt-submit",
+    "stop",
+    "question-card"
+  ]
 }

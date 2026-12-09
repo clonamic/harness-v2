@@ -4,5 +4,6 @@
   "description": "어디서나 쓰는 공통 작업 규칙. 의도 줄, 멈추는 문 셋, 항목 대조, 평문 보고, 한국어 유지, 등급과 모델 매핑.",
   "author": {
     "name": "Clonamic"
-  }
+  },
+  "license": "MIT"
 }

@@ -361,6 +361,19 @@ class Checks(unittest.TestCase):
             self.skipTest("git 저장소가 아니다")
         self.assertEqual([line for line in listed.stdout.splitlines() if "__pycache__" not in line], [], "dist/에 git이 무시하는 파일이 있다")
 
+    def test_packages_carry_the_license_and_both_notices(self):
+        """옮겨 온 글을 싣는 꾸러미는 두 원본의 저작권 고지와 허가문을 함께 싣는다. MIT의 조건이고, 설치는 꾸러미 폴더만 가져간다."""
+        holders = ("Copyright (c) 2026 Lauren Tan", "Copyright (c) 2026 Matt Pocock")
+        for host in HOSTS:
+            for source in (COMMON, CODING):
+                plugin = package(host, source)
+                with self.subTest(host=host["host"], plugin=plugin.name):
+                    self.assertIn("Copyright (c) 2026 clonamic", (plugin / "LICENSE").read_text(encoding="utf-8"))
+                    notice = (plugin / "NOTICE").read_text(encoding="utf-8")
+                    for holder in holders:
+                        self.assertIn(holder, notice)
+                    self.assertEqual(notice.count("Permission is hereby granted, free of charge"), len(holders), "원본마다 허가문이 통째로 있어야 한다")
+
     def test_always_on_fits_the_limit(self):
         text = (COMMON / "always-on.md").read_text(encoding="utf-8")
         self.assertLessEqual(len(text), ALWAYS_ON_LIMIT, f"상시 글이 {len(text)}자다")

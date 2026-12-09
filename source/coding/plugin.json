@@ -5,5 +5,9 @@
   "author": {
     "name": "Clonamic"
   },
-  "hooks": ["prompt-submit", "after-edit"]
+  "license": "MIT",
+  "hooks": [
+    "prompt-submit",
+    "after-edit"
+  ]
 }
