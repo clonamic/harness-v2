@@ -1,0 +1,9 @@
+[project]
+name = "gogan"
+version = "0.7.1"
+description = "작은 가게를 위한 재고 관리 도구"
+requires-python = ">=3.12"
+dependencies = []
+
+[project.scripts]
+gogan = "gogan.cli.main:main"

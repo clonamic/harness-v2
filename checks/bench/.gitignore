@@ -1,0 +1,2 @@
+# 시험 프로젝트의 tests/는 저장소에 넣는다 (루트 .gitignore가 tests/를 뺀다)
+!tests/

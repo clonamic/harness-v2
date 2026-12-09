@@ -1,0 +1,54 @@
+diff --git a/gogan/cli/commands_stocktake.py b/gogan/cli/commands_stocktake.py
+new file mode 100644
+index 0000000..7e12de8
+--- /dev/null
++++ b/gogan/cli/commands_stocktake.py
+@@ -0,0 +1,26 @@
++"""실사 대조 명령."""
++from gogan.cli import formatting
++from gogan.storage.items_repo import ItemsRepo
++from gogan.storage.movements_repo import MovementsRepo
++from gogan.util import csvutil
++
++
++def register(groups):
++    command = groups.add_parser("stocktake", help="실사 파일과 시스템 재고를 맞춰 본다")
++    command.add_argument("file")
++    command.set_defaults(run=run)
++
++
++def run(conn, args, config):
++    counted = {}
++    for row in csvutil.read_rows(args.file, required=("SKU", "실사수량")):
++        sku = row["SKU"].upper()
++        counted[sku] = counted.get(sku, 0) + int(row["실사수량"] or 0)
++    stock = MovementsRepo(conn).stock_all()
++    names = {item.sku: item.name for item in ItemsRepo(conn).list()}
++    rows = []
++    for sku in sorted(set(names) | set(counted)):
++        system, seen = stock.get(sku, 0), counted.get(sku, 0)
++        if system != seen:
++            rows.append([sku, names.get(sku, "(시스템에 없음)"), formatting.qty(system), formatting.qty(seen), formatting.signed(seen - system)])
++    formatting.emit_table(["SKU", "이름", "시스템", "실사", "차이"], rows, empty="차이가 없다")
+diff --git a/gogan/cli/main.py b/gogan/cli/main.py
+index b2aaf2d..1f17180 100644
+--- a/gogan/cli/main.py
++++ b/gogan/cli/main.py
+@@ -8,7 +8,7 @@ import argparse
+ import sys
+ 
+ from gogan import __version__
+-from gogan.cli import commands_data, commands_items, commands_jobs, commands_po, commands_report, commands_stock
++from gogan.cli import commands_data, commands_items, commands_jobs, commands_po, commands_report, commands_stock, commands_stocktake
+ from gogan.domain.errors import GoganError
+ from gogan.storage import db
+ from gogan.util import config as config_module
+@@ -20,7 +20,7 @@ def build_parser():
+     parser.add_argument("--db", help="DB 파일. 없으면 설정 파일의 값(기본 var/gogan.db)")
+     parser.add_argument("--config", help="설정 파일. 없으면 지금 폴더의 gogan.toml")
+     groups = parser.add_subparsers(dest="group", metavar="<묶음>", required=True)
+-    for module in (commands_items, commands_stock, commands_report, commands_data, commands_po, commands_jobs):
++    for module in (commands_items, commands_stock, commands_report, commands_data, commands_po, commands_jobs, commands_stocktake):
+         module.register(groups)
+     return parser
+ 

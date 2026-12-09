@@ -1,0 +1,13 @@
+diff --git a/gogan/util/timeutil.py b/gogan/util/timeutil.py
+index a6ec16f..6364418 100644
+--- a/gogan/util/timeutil.py
++++ b/gogan/util/timeutil.py
+@@ -71,7 +71,7 @@ def today(moment=None):
+ 
+ def _local_midnight(day):
+     """그날 KST 자정을 UTC 시각으로 돌려준다."""
+-    return datetime.combine(day, time.min, tzinfo=UTC)
++    return datetime.combine(day, time.min, tzinfo=KST).astimezone(UTC)
+ 
+ 
+ def day_bounds(day):

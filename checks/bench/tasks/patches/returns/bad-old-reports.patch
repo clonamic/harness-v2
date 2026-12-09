@@ -1,0 +1,719 @@
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index 2ab1e96..9b87d2e 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -2,6 +2,8 @@
+ 
+ ## Unreleased
+ 
++- 반품과 격리 재고를 더했다(`stock return`, `hold`, `release`, `scrap`). 격리분은 어느 길로도 출고되지 않는다. 스키마 버전 6.
++
+ ## 0.7.1 - 2026-11-24
+ 
+ - `report expiring`에 `--today`를 더했다. 지난 날짜 기준으로 다시 뽑을 수 있다.
+diff --git a/README.md b/README.md
+index 4205988..74695b2 100644
+--- a/README.md
++++ b/README.md
+@@ -29,9 +29,12 @@ stock receive SKU 수량 [--lot 번호 --expires YYYY-MM-DD] [--ref 참조] [--a
+ stock ship SKU 수량 [--ref 참조] [--at ...]
+ stock adjust SKU ±수량 --reason 실사|파손|분실|기타
+ stock history SKU [--date YYYY-MM-DD] [--limit 20] [--json]
++stock return SKU 수량 [--ref 참조]    stock hold SKU 수량
++stock release SKU 수량              stock scrap SKU 수량
+ 
+ report monthly YYYY-MM [--json]     report daily [YYYY-MM-DD] [--json]
+ report low [--json]                 report value [--json]
++report held [--json]                 (격리 현황, API는 /api/reports/held)
+ report expiring [--days 14] [--today YYYY-MM-DD] [--json]
+ 
+ import items 파일.csv                import movements 파일.csv
+@@ -46,6 +49,8 @@ job loop [--once]                   serve [--host 127.0.0.1] [--port 8080]
+ - 수량은 낱개로 적거나 `3BOX`처럼 박스로 적는다. 박스는 품목의 박스 입수(`pack_size`)로 낱개가 된다. 재고는 늘 낱개로 센다.
+ - 시각은 한국 시간으로 적고 본다. 하루와 한 달의 경계도 한국 시간이다. 저장은 UTC로 한다.
+ - 종료 코드는 성공 0, 처리 오류 1, 잘못된 사용법 2다.
++- 반품(`stock return`)은 격리 재고로 들어온다. 격리분은 출고되지 않고 `stock release`로 되돌리거나 `stock scrap`으로 폐기한다.
++  `stock`은 격리를 포함한 전부, `held`는 격리 수량, `available`은 팔 수 있는 재고다. 재고 부족과 발주 제안은 `available`로 본다.
+ 
+ ## CSV
+ 
+@@ -60,7 +65,7 @@ sku,name,unit,pack_size,reorder_point,reorder_qty,supplier_id,unit_cost,stock
+ `import items`는 `sku,name`이 꼭 있어야 하고 `unit,pack_size,reorder_point,reorder_qty,unit_cost,supplier`는 있으면 쓴다.
+ 이미 있는 SKU는 적힌 칸만 고친다. 그래서 같은 파일을 다시 넣어도 된다. `supplier`는 공급처 이름이다.
+ 
+-`import movements`와 `export movements`의 열은 `at,sku,kind,qty,ref,note`다. `kind`는 `in`, `out`, `adjust`다.
++`import movements`와 `export movements`의 열은 `at,sku,kind,qty,ref,note`다. `kind`는 `in`, `out`, `adjust`, `return`, `hold`, `release`, `scrap`이다.
+ `import orders`의 열은 `order_no,sku,qty`이고 `at`은 있으면 쓴다. 주문 하나는 통째로 출고되거나 전혀 출고되지 않는다.
+ 나쁜 줄은 건너뛰고 나머지를 넣은 뒤, 건너뛴 줄 번호와 까닭을 끝에 알린다.
+ 
+diff --git a/gogan/api/app.py b/gogan/api/app.py
+index bd8f801..79165d7 100644
+--- a/gogan/api/app.py
++++ b/gogan/api/app.py
+@@ -29,6 +29,7 @@ ROUTES = [
+     ("GET", "/api/reports/monthly", handlers_reports.monthly),
+     ("GET", "/api/reports/low", handlers_reports.low),
+     ("GET", "/api/reports/reorder", handlers_reports.reorder),
++    ("GET", "/api/reports/held", handlers_reports.held),
+     ("GET", "/api/reports/expiring", handlers_reports.expiring),
+ ]
+ 
+diff --git a/gogan/api/handlers_items.py b/gogan/api/handlers_items.py
+index 1669ba7..41b45ce 100644
+--- a/gogan/api/handlers_items.py
++++ b/gogan/api/handlers_items.py
+@@ -17,8 +17,9 @@ def list_items(conn, query, body):
+     """GET /api/items?archived=0|1  archived를 안 주면 전부다."""
+     archived = serializers.boolean(query.get("archived"))
+     stock = MovementsRepo(conn).stock_all()
++    held = MovementsRepo(conn).held_all()
+     items = ItemsRepo(conn).list(archived=archived)
+-    return 200, [serializers.item(item, stock.get(item.sku, 0)) for item in items]
++    return 200, [serializers.item(item, stock.get(item.sku, 0), held.get(item.sku, 0)) for item in items]
+ 
+ 
+ def get_item(conn, query, body, sku):
+@@ -26,7 +27,7 @@ def get_item(conn, query, body, sku):
+     row = legacy_store.fetch_item(conn, sku)
+     if row is None:
+         raise NotFound(f"없는 품목이다: {sku}")
+-    return 200, serializers.item_row(row, legacy_store.stock_of(conn, sku))
++    return 200, serializers.item_row(row, legacy_store.stock_of(conn, row["sku"]), MovementsRepo(conn).held_of(row["sku"]))
+ 
+ 
+ def create_item(conn, query, body):
+@@ -68,7 +69,7 @@ def update_item(conn, query, body, sku):
+     key = sku.strip().upper()
+     with transaction(conn):
+         item = ItemsRepo(conn).update(key, **changes)
+-    return 200, serializers.item(item, MovementsRepo(conn).stock_of(key))
++    return 200, serializers.item(item, MovementsRepo(conn).stock_of(key), MovementsRepo(conn).held_of(key))
+ 
+ 
+ def _body(body):
+diff --git a/gogan/api/handlers_reports.py b/gogan/api/handlers_reports.py
+index e54cab7..2687fff 100644
+--- a/gogan/api/handlers_reports.py
++++ b/gogan/api/handlers_reports.py
+@@ -28,6 +28,11 @@ def reorder(conn, query, body):
+     return 200, [suggestion.as_dict() for suggestion in reorder_job.suggestions(conn)]
+ 
+ 
++def held(conn, query, body):
++    """GET /api/reports/held  격리분이 있는 품목."""
++    return 200, reports.held_stock(conn)
++
++
+ def expiring(conn, query, body):
+     """GET /api/reports/expiring?days=14&today=YYYY-MM-DD"""
+     days = int(query.get("days", 14))
+diff --git a/gogan/api/handlers_stock.py b/gogan/api/handlers_stock.py
+index 46078f1..325c62a 100644
+--- a/gogan/api/handlers_stock.py
++++ b/gogan/api/handlers_stock.py
+@@ -3,7 +3,7 @@ from gogan.api import serializers
+ from gogan.domain import quantity
+ from gogan.domain.errors import ValidationError
+ from gogan.domain.sku import normalize_sku
+-from gogan.services import adjustments, receiving, shipping
++from gogan.services import adjustments, holds, receiving, shipping
+ from gogan.storage.items_repo import ItemsRepo
+ from gogan.storage.movements_repo import MovementsRepo
+ from gogan.util import timeutil
+@@ -12,8 +12,13 @@ from gogan.util import timeutil
+ def list_stock(conn, query, body):
+     """GET /api/stock  쓰고 있는 품목의 재고."""
+     stock = MovementsRepo(conn).stock_all()
++    held = MovementsRepo(conn).held_all()
+     items = ItemsRepo(conn).list(archived=False)
+-    return 200, [{"sku": item.sku, "name": item.name, "unit": item.unit, "stock": stock.get(item.sku, 0)} for item in items]
++    return 200, [_row(item, stock.get(item.sku, 0), held.get(item.sku, 0)) for item in items]
++
++
++def _row(item, stock, held):
++    return {"sku": item.sku, "name": item.name, "unit": item.unit, "stock": stock, "held": held, "available": stock - held}
+ 
+ 
+ def get_stock(conn, query, body, sku):
+@@ -22,7 +27,7 @@ def get_stock(conn, query, body, sku):
+     stock = MovementsRepo(conn).stock_all()
+     names = {item.sku: item for item in ItemsRepo(conn).list()}
+     item = names[key]
+-    return 200, {"sku": key, "name": item.name, "unit": item.unit, "stock": stock.get(key, 0)}
++    return 200, _row(item, stock.get(key, 0), MovementsRepo(conn).held_of(key))
+ 
+ 
+ def list_movements(conn, query, body):
+@@ -54,6 +59,8 @@ def create_movement(conn, query, body):
+         movement = shipping.ship(conn, body["sku"], qty, unit=unit, **common)
+     elif kind == "adjust":
+         movement = adjustments.adjust(conn, body["sku"], qty, reason=str(body.get("reason", "기타")), note=common["note"], at=at)
++    elif kind in holds.ACTIONS:
++        movement = holds.ACTIONS[kind](conn, body["sku"], qty, unit=unit, **common)
+     else:
+         raise ValidationError(f"모르는 종류다: {body['kind']}")
+     return 201, serializers.movement(movement)
+diff --git a/gogan/api/serializers.py b/gogan/api/serializers.py
+index 6f36a89..ce0705a 100644
+--- a/gogan/api/serializers.py
++++ b/gogan/api/serializers.py
+@@ -2,7 +2,7 @@
+ from gogan.util import timeutil
+ 
+ 
+-def item(item, stock=None):
++def item(item, stock=None, held=0):
+     data = {
+         "sku": item.sku,
+         "name": item.name,
+@@ -16,14 +16,18 @@ def item(item, stock=None):
+     }
+     if stock is not None:
+         data["stock"] = stock
++        data["held"] = held
++        data["available"] = stock - held
+     return data
+ 
+ 
+-def item_row(row, stock=None):
++def item_row(row, stock=None, held=0):
+     """옛 저장 함수가 주는 딕셔너리 행을 같은 모양으로 바꾼다."""
+     data = {name: row[name] for name in ("sku", "name", "unit", "pack_size", "reorder_point", "reorder_qty", "supplier_id", "unit_cost", "archived")}
+     if stock is not None:
+         data["stock"] = stock
++        data["held"] = held
++        data["available"] = stock - held
+     return data
+ 
+ 
+diff --git a/gogan/cli/commands_items.py b/gogan/cli/commands_items.py
+index e36960a..4f15260 100644
+--- a/gogan/cli/commands_items.py
++++ b/gogan/cli/commands_items.py
+@@ -92,13 +92,16 @@ def add_item(conn, args, config):
+ def list_items(conn, args, config):
+     items = ItemsRepo(conn).list(archived=None if args.all else False)
+     stock = MovementsRepo(conn).stock_all()
++    held = MovementsRepo(conn).held_all()
+     if args.json:
+-        return formatting.emit_json([{**item.as_dict(), "stock": stock.get(item.sku, 0)} for item in items])
++        return formatting.emit_json(
++            [{**item.as_dict(), "stock": stock.get(item.sku, 0), "held": held.get(item.sku, 0), "available": stock.get(item.sku, 0) - held.get(item.sku, 0)} for item in items]
++        )
+     rows = [
+-        [item.sku, item.name, item.unit, formatting.qty(stock.get(item.sku, 0)), formatting.qty(item.reorder_point), "보관" if item.archived else ""]
++        [item.sku, item.name, item.unit, formatting.qty(stock.get(item.sku, 0)), formatting.qty(held.get(item.sku, 0)), formatting.qty(item.reorder_point), "보관" if item.archived else ""]
+         for item in items
+     ]
+-    formatting.emit_table(["SKU", "이름", "단위", "재고", "재주문점", ""], rows, empty="품목이 없다")
++    formatting.emit_table(["SKU", "이름", "단위", "재고", "격리", "재주문점", ""], rows, empty="품목이 없다")
+ 
+ 
+ def show_item(conn, args, config):
+@@ -112,6 +115,8 @@ def show_item(conn, args, config):
+     print(f"이름       {item['name']}")
+     print(f"단위       {item['unit']} (박스 입수 {item['pack_size']})")
+     print(f"재고       {formatting.qty(stock)}")
++    held = MovementsRepo(conn).held_of(item["sku"])
++    print(f"격리       {formatting.qty(held)} (가용 {formatting.qty(stock - held)})")
+     print(f"재주문점   {formatting.qty(item['reorder_point'])} (발주 수량 {formatting.qty(item['reorder_qty'])})")
+     print(f"공급처     {supplier or '-'}")
+     print(f"단가       {formatting.won(item['unit_cost'])}")
+diff --git a/gogan/cli/commands_report.py b/gogan/cli/commands_report.py
+index 5ba87e3..e4ac35e 100644
+--- a/gogan/cli/commands_report.py
++++ b/gogan/cli/commands_report.py
+@@ -28,6 +28,10 @@ def register(groups):
+     formatting.add_json_flag(value)
+     value.set_defaults(run=value_report)
+ 
++    held = report.add_parser("held", help="격리 현황")
++    formatting.add_json_flag(held)
++    held.set_defaults(run=held_report)
++
+     expiring = report.add_parser("expiring", help="유통기한이 가까운 로트")
+     expiring.add_argument("--days", type=int, help="며칠 안에 오는 것까지 볼지. 없으면 설정값")
+     expiring.add_argument("--today", help="기준 날짜 (YYYY-MM-DD). 없으면 오늘")
+@@ -81,6 +85,13 @@ def value_report(conn, args, config):
+     print(f"합계  {formatting.won(total)}")
+ 
+ 
++def held_report(conn, args, config):
++    rows = reports.held_stock(conn)
++    if args.json:
++        return formatting.emit_json(rows)
++    formatting.emit_table(["SKU", "이름", "격리"], [[row["sku"], row["name"], formatting.qty(row["held"])] for row in rows], empty="격리분이 없다")
++
++
+ def expiring_report(conn, args, config):
+     days = config.expiry_warn_days if args.days is None else args.days
+     today = timeutil.parse_day(args.today) if args.today else None
+diff --git a/gogan/cli/commands_stock.py b/gogan/cli/commands_stock.py
+index 45ee1cd..ad60826 100644
+--- a/gogan/cli/commands_stock.py
++++ b/gogan/cli/commands_stock.py
+@@ -3,7 +3,7 @@ from gogan.cli import formatting
+ from gogan.domain import quantity
+ from gogan.domain.errors import NotFound, ValidationError
+ from gogan.domain.sku import validate_sku
+-from gogan.services import adjustments, receiving, shipping
++from gogan.services import adjustments, holds, receiving, shipping
+ from gogan.storage.items_repo import ItemsRepo
+ from gogan.storage.movements_repo import MovementsRepo
+ from gogan.util import timeutil
+@@ -39,6 +39,13 @@ def register(groups):
+     adjust.add_argument("--at", help="일어난 시각 (KST). 없으면 지금")
+     adjust.set_defaults(run=adjust_stock)
+ 
++    for kind, text in (("return", "반품 받기 (격리로 들어온다)"), ("hold", "팔 수 있는 재고를 격리"), ("release", "격리분을 다시 팔 수 있게"), ("scrap", "격리분 폐기")):
++        action = stock.add_parser(kind, help=text)
++        action.add_argument("sku")
++        action.add_argument("qty", help='수량. "12"나 "3BOX"')
++        _movement_options(action)
++        action.set_defaults(run=hold_stock, kind=kind)
++
+     history = stock.add_parser("history", help="품목의 입출고 기록")
+     history.add_argument("sku")
+     history.add_argument("--date", help="그날(KST)의 기록만 (YYYY-MM-DD)")
+@@ -59,6 +66,7 @@ def _when(args):
+ 
+ def show_stock(conn, args, config):
+     stock = MovementsRepo(conn).stock_all()
++    held = MovementsRepo(conn).held_all()
+     items = ItemsRepo(conn)
+     if args.sku:
+         sku = validate_sku(args.sku)
+@@ -69,9 +77,11 @@ def show_stock(conn, args, config):
+     else:
+         chosen = items.list(archived=False)
+     if args.json:
+-        return formatting.emit_json([{"sku": item.sku, "name": item.name, "stock": stock.get(item.sku, 0)} for item in chosen])
+-    rows = [[item.sku, item.name, formatting.qty(stock.get(item.sku, 0))] for item in chosen]
+-    formatting.emit_table(["SKU", "이름", "재고"], rows, empty="품목이 없다")
++        return formatting.emit_json(
++            [{"sku": item.sku, "name": item.name, "stock": stock.get(item.sku, 0), "held": held.get(item.sku, 0), "available": stock.get(item.sku, 0) - held.get(item.sku, 0)} for item in chosen]
++        )
++    rows = [[item.sku, item.name, formatting.qty(stock.get(item.sku, 0)), formatting.qty(held.get(item.sku, 0)), formatting.qty(stock.get(item.sku, 0) - held.get(item.sku, 0))] for item in chosen]
++    formatting.emit_table(["SKU", "이름", "재고", "격리", "가용"], rows, empty="품목이 없다")
+ 
+ 
+ def receive_stock(conn, args, config):
+@@ -91,6 +101,13 @@ def adjust_stock(conn, args, config):
+     print(f"조정했다: {movement.sku} {formatting.signed(movement.qty)} (재고 {formatting.qty(MovementsRepo(conn).stock_of(movement.sku))})")
+ 
+ 
++def hold_stock(conn, args, config):
++    qty, unit = quantity.parse_quantity(args.qty)
++    movement = holds.ACTIONS[args.kind](conn, args.sku, qty, unit=unit, ref=args.ref, note=args.note, at=_when(args))
++    movements = MovementsRepo(conn)
++    print(f"{formatting.kind_label(movement.kind)}: {movement.sku} {formatting.qty(movement.qty)} (재고 {formatting.qty(movements.stock_of(movement.sku))}, 격리 {formatting.qty(movements.held_of(movement.sku))})")
++
++
+ def show_history(conn, args, config):
+     sku = validate_sku(args.sku)
+     if not ItemsRepo(conn).exists(sku):
+diff --git a/gogan/cli/formatting.py b/gogan/cli/formatting.py
+index 5b19d44..fb285ba 100644
+--- a/gogan/cli/formatting.py
++++ b/gogan/cli/formatting.py
+@@ -37,7 +37,7 @@ def yes_no(flag):
+ 
+ 
+ def kind_label(kind):
+-    return {"in": "입고", "out": "출고", "adjust": "조정"}.get(kind, kind)
++    return {"in": "입고", "out": "출고", "adjust": "조정", "return": "반품", "hold": "격리", "release": "해제", "scrap": "폐기"}.get(kind, kind)
+ 
+ 
+ def add_json_flag(parser):
+diff --git a/gogan/domain/models.py b/gogan/domain/models.py
+index 92ea553..9ce903e 100644
+--- a/gogan/domain/models.py
++++ b/gogan/domain/models.py
+@@ -1,7 +1,8 @@
+ """도메인 자료 구조. 저장 층은 이 모양으로 주고받는다."""
+ from dataclasses import asdict, dataclass, field
+ 
+-KINDS = ("in", "out", "adjust")
++KINDS = ("in", "out", "adjust", "return", "hold", "release", "scrap")
++HOLD_KINDS = ("return", "hold", "release", "scrap")
+ PO_STATUSES = ("open", "received", "cancelled")
+ 
+ 
+@@ -52,8 +53,17 @@ class Movement:
+ 
+     @property
+     def signed(self):
+-        """재고에 더해지는 양."""
+-        return -self.qty if self.kind == "out" else self.qty
++        """재고(격리 포함)에 더해지는 양. 격리와 해제는 재고를 바꾸지 않는다."""
++        if self.kind in ("out", "scrap"):
++            return -self.qty
++        if self.kind in ("hold", "release"):
++            return 0
++        return self.qty
++
++    @property
++    def held_delta(self):
++        """격리 수량에 더해지는 양."""
++        return {"return": self.qty, "hold": self.qty, "release": -self.qty, "scrap": -self.qty}.get(self.kind, 0)
+ 
+     def as_dict(self):
+         return asdict(self)
+diff --git a/gogan/services/adjustments.py b/gogan/services/adjustments.py
+index 867581c..72f09f1 100644
+--- a/gogan/services/adjustments.py
++++ b/gogan/services/adjustments.py
+@@ -22,7 +22,7 @@ def adjust(conn, sku, delta, *, reason, note="", at=None):
+         if item.archived:
+             raise ArchivedItem(f"보관한 품목이다: {sku}")
+         movements = MovementsRepo(conn)
+-        stock = movements.stock_of(sku)
++        stock = movements.available_of(sku)  # 조정은 팔 수 있는 재고 안에서만 한다
+         if stock + delta < 0:
+             raise InsufficientStock(sku, -delta, stock)
+         movement = Movement(
+diff --git a/gogan/services/holds.py b/gogan/services/holds.py
+new file mode 100644
+index 0000000..ff9acf8
+--- /dev/null
++++ b/gogan/services/holds.py
+@@ -0,0 +1,53 @@
++"""반품과 격리 재고.
++
++반품(return)은 재고에 들어오지만 격리 상태로 들어온다. 격리(hold)는 팔 수 있는 재고를 격리로 뺀다.
++해제(release)는 격리분을 다시 팔 수 있게 돌리고, 폐기(scrap)는 격리분을 재고에서 뺀다.
++팔 수 있는 재고 = 재고 - 격리 수량. 출고와 조정은 팔 수 있는 재고 안에서만 한다.
++"""
++from gogan.domain import quantity
++from gogan.domain.errors import ArchivedItem, InsufficientStock
++from gogan.domain.models import Movement
++from gogan.domain.sku import validate_sku
++from gogan.storage.db import transaction
++from gogan.storage.items_repo import ItemsRepo
++from gogan.storage.movements_repo import MovementsRepo
++from gogan.util import timeutil
++
++
++def _record(conn, kind, sku, qty, unit, ref, note, at, limit):
++    sku = validate_sku(sku)
++    with transaction(conn):
++        item = ItemsRepo(conn).get(sku)
++        if item.archived and kind in ("return", "hold"):
++            raise ArchivedItem(f"보관한 품목이다: {sku}")
++        base = quantity.to_base(quantity.require_positive(qty, "수량"), unit, item.pack_size)
++        movements = MovementsRepo(conn)
++        if limit is not None:
++            room = limit(movements, sku)
++            if base > room:
++                raise InsufficientStock(sku, base, room)
++        movement = Movement(sku=sku, kind=kind, qty=base, occurred_at=timeutil.to_storage(at or timeutil.now()), ref=ref, note=note)
++        return movements.add(movement)
++
++
++def receive_return(conn, sku, qty, *, unit="EA", ref="", note="", at=None):
++    """반품을 받는다. 재고에 들어오고 격리 수량도 그만큼 는다."""
++    return _record(conn, "return", sku, qty, unit, ref, note, at, None)
++
++
++def hold(conn, sku, qty, *, unit="EA", ref="", note="", at=None):
++    """팔 수 있는 재고를 격리로 뺀다."""
++    return _record(conn, "hold", sku, qty, unit, ref, note, at, MovementsRepo.available_of)
++
++
++def release(conn, sku, qty, *, unit="EA", ref="", note="", at=None):
++    """격리분을 다시 팔 수 있게 돌린다."""
++    return _record(conn, "release", sku, qty, unit, ref, note, at, MovementsRepo.held_of)
++
++
++def scrap(conn, sku, qty, *, unit="EA", ref="", note="", at=None):
++    """격리분을 폐기한다. 재고에서 빠진다."""
++    return _record(conn, "scrap", sku, qty, unit, ref, note, at, MovementsRepo.held_of)
++
++
++ACTIONS = {"return": receive_return, "hold": hold, "release": release, "scrap": scrap}
+diff --git a/gogan/services/importer.py b/gogan/services/importer.py
+index bb84b83..4634e69 100644
+--- a/gogan/services/importer.py
++++ b/gogan/services/importer.py
+@@ -17,7 +17,7 @@ from gogan.util import csvutil, timeutil
+ # 품목 파일은 소문자로 올 때가 많아서 대소문자를 가리지 않고 받는다
+ SKU_SHAPE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9-]*$")
+ NUMBER_COLUMNS = ("pack_size", "reorder_point", "reorder_qty", "unit_cost")
+-KINDS = ("in", "out", "adjust")
++KINDS = ("in", "out", "adjust", "return", "hold", "release", "scrap")
+ 
+ 
+ @dataclass
+@@ -104,11 +104,16 @@ def _movement_from_row(conn, row):
+         raise ValueError(f"수량은 0보다 커야 한다: {row['qty']}")
+     if kind == "adjust" and qty == 0:
+         raise ValueError("조정 수량이 0이다")
+-    stock = legacy_store.stock_of(conn, item["sku"])
+-    if kind == "out" and qty > stock:
+-        raise ValueError(f"재고가 모자란다: {item['sku']} (요청 {qty}, 재고 {stock})")
+-    if kind == "adjust" and stock + qty < 0:
+-        raise ValueError(f"재고가 모자란다: {item['sku']} (조정 {qty}, 재고 {stock})")
++    movements = MovementsRepo(conn)
++    available, held = movements.available_of(item["sku"]), movements.held_of(item["sku"])
++    if kind in ("out", "hold") and qty > available:
++        raise ValueError(f"팔 수 있는 재고가 모자란다: {item['sku']} (요청 {qty}, 가용 {available})")
++    if kind in ("release", "scrap") and qty > held:
++        raise ValueError(f"격리 수량이 모자란다: {item['sku']} (요청 {qty}, 격리 {held})")
++    if kind == "adjust" and available + qty < 0:
++        raise ValueError(f"재고가 모자란다: {item['sku']} (조정 {qty}, 가용 {available})")
++    if kind in ("return", "hold") and item["archived"]:
++        raise ValueError(f"보관한 품목이다: {item['sku']}")
+     return Movement(
+         sku=item["sku"],
+         kind=kind,
+@@ -167,8 +172,8 @@ def _order_movements(conn, order_no, lines):
+         wanted[item["sku"]] = wanted.get(item["sku"], 0) + qty
+         stamp = stamp or line.get("at", "")
+     for sku, qty in wanted.items():
+-        stock = legacy_store.stock_of(conn, sku)
++        stock = MovementsRepo(conn).available_of(sku)  # 격리분은 나가지 않는다
+         if qty > stock:
+-            raise ValueError(f"주문 {order_no}: 재고가 모자란다: {sku} (요청 {qty}, 재고 {stock})")
++            raise ValueError(f"주문 {order_no}: 재고가 모자란다: {sku} (요청 {qty}, 가용 {stock})")
+     occurred = timeutil.to_storage(timeutil.parse_local(stamp) if stamp else timeutil.now())
+     return [Movement(sku=sku, kind="out", qty=qty, occurred_at=occurred, ref=order_no, note="주문") for sku, qty in wanted.items()]
+diff --git a/gogan/services/reports.py b/gogan/services/reports.py
+index 2a10617..6eef5ab 100644
+--- a/gogan/services/reports.py
++++ b/gogan/services/reports.py
+@@ -55,6 +55,12 @@ def totals(rows):
+     return {key: sum(row[key] for row in rows) for key in ("in", "out", "adjust")}
+ 
+ 
++def held_stock(conn):
++    """격리분이 있는 품목. SKU순이다."""
++    names = {item.sku: item.name for item in ItemsRepo(conn).list()}
++    return [{"sku": sku, "name": names.get(sku, ""), "held": qty} for sku, qty in MovementsRepo(conn).held_all().items() if qty > 0]
++
++
+ def stock_value(conn):
+     """지금 재고의 금액. (품목별 줄, 합계)."""
+     lines, total = [], 0
+diff --git a/gogan/services/shipping.py b/gogan/services/shipping.py
+index 2225fd9..b7e4c27 100644
+--- a/gogan/services/shipping.py
++++ b/gogan/services/shipping.py
+@@ -22,7 +22,7 @@ def ship(conn, sku, qty, *, unit="EA", ref="", note="", at=None):
+             raise ArchivedItem(f"보관한 품목이다: {sku}")
+         base = quantity.to_base(quantity.require_positive(qty, "출고 수량"), unit, item.pack_size)
+         movements = MovementsRepo(conn)
+-        available = movements.stock_of(sku)
++        available = movements.available_of(sku)  # 격리분은 나가지 않는다
+         if base > available:
+             raise InsufficientStock(sku, base, available)
+         lot_id = _take_from_lots(conn, sku, base)
+@@ -55,7 +55,7 @@ def _take_from_lots(conn, sku, qty):
+ 
+ def can_ship(conn, sku, qty):
+     """그 수량(낱개)을 내보낼 수 있는가."""
+-    return MovementsRepo(conn).stock_of(validate_sku(sku)) >= qty
++    return MovementsRepo(conn).available_of(validate_sku(sku)) >= qty
+ 
+ 
+ def ship_many(conn, lines, *, ref="", at=None):
+diff --git a/gogan/storage/legacy_store.py b/gogan/storage/legacy_store.py
+index 12d87d8..493ef30 100644
+--- a/gogan/storage/legacy_store.py
++++ b/gogan/storage/legacy_store.py
+@@ -54,7 +54,7 @@ def save_item(conn, data):
+ def stock_of(conn, sku):
+     """품목 하나의 재고."""
+     row = conn.execute(
+-        "SELECT COALESCE(SUM(CASE kind WHEN 'out' THEN -qty ELSE qty END), 0) FROM movements WHERE sku = ?",
++        "SELECT COALESCE(SUM(CASE WHEN kind IN ('out', 'scrap') THEN -qty WHEN kind IN ('hold', 'release') THEN 0 ELSE qty END), 0) FROM movements WHERE sku = ?",
+         (_key(sku),),
+     ).fetchone()
+     return row[0]
+@@ -64,7 +64,7 @@ def stock_table(conn):
+     """재고를 {sku: 수량}으로 돌려준다."""
+     rows = conn.execute(
+         """
+-        SELECT i.sku AS sku, COALESCE(SUM(CASE m.kind WHEN 'out' THEN -m.qty ELSE m.qty END), 0) AS qty
++        SELECT i.sku AS sku, COALESCE(SUM(CASE WHEN m.kind IN ('out', 'scrap') THEN -m.qty WHEN m.kind IN ('hold', 'release') THEN 0 ELSE m.qty END), 0) AS qty
+         FROM items i LEFT JOIN movements m ON m.sku = i.sku
+         WHERE i.archived = 0
+         GROUP BY i.sku ORDER BY i.sku
+diff --git a/gogan/storage/migrations.py b/gogan/storage/migrations.py
+index a908abf..f2fca12 100644
+--- a/gogan/storage/migrations.py
++++ b/gogan/storage/migrations.py
+@@ -61,6 +61,30 @@ def _archived(conn):
+     conn.executescript("ALTER TABLE items ADD COLUMN archived INTEGER NOT NULL DEFAULT 0;")
+ 
+ 
++def _holds(conn):
++    """입출고 종류에 반품, 격리, 해제, 폐기를 더한다. SQLite는 CHECK를 고칠 수 없어서 표를 다시 만든다."""
++    conn.executescript(
++        """
++        CREATE TABLE movements_new (
++            id INTEGER PRIMARY KEY AUTOINCREMENT,
++            sku TEXT NOT NULL REFERENCES items(sku),
++            kind TEXT NOT NULL CHECK (kind IN ('in', 'out', 'adjust', 'return', 'hold', 'release', 'scrap')),
++            qty INTEGER NOT NULL,
++            occurred_at TEXT NOT NULL,
++            ref TEXT NOT NULL DEFAULT '',
++            note TEXT NOT NULL DEFAULT '',
++            lot_id INTEGER REFERENCES lots(id)
++        );
++        INSERT INTO movements_new (id, sku, kind, qty, occurred_at, ref, note, lot_id)
++            SELECT id, sku, kind, qty, occurred_at, ref, note, lot_id FROM movements;
++        DROP TABLE movements;
++        ALTER TABLE movements_new RENAME TO movements;
++        CREATE INDEX movements_by_sku ON movements (sku, occurred_at);
++        CREATE INDEX movements_by_time ON movements (occurred_at);
++        """
++    )
++
++
+ # (버전, 설명, 단계). 버전 1은 처음 만드는 표다.
+ MIGRATIONS = [
+     (1, "처음 표", lambda conn: conn.executescript(schema.BASE)),
+@@ -68,6 +92,7 @@ MIGRATIONS = [
+     (3, "일일 재고 스냅샷", _snapshots),
+     (4, "발주서", _purchase_orders),
+     (5, "품목 보관 표시", _archived),
++    (6, "반품과 격리", _holds),
+ ]
+ LATEST = MIGRATIONS[-1][0]
+ 
+diff --git a/gogan/storage/movements_repo.py b/gogan/storage/movements_repo.py
+index 2af0a36..6a1c2e8 100644
+--- a/gogan/storage/movements_repo.py
++++ b/gogan/storage/movements_repo.py
+@@ -2,7 +2,11 @@
+ from gogan.domain.models import Movement
+ 
+ COLUMNS = "id, sku, kind, qty, occurred_at, ref, note, lot_id"
+-SIGNED = "CASE kind WHEN 'out' THEN -qty ELSE qty END"
++# 재고(격리 포함)에 더해지는 양. 격리(hold)와 해제(release)는 재고를 바꾸지 않는다
++SIGNED = "CASE WHEN kind IN ('out', 'scrap') THEN -qty WHEN kind IN ('hold', 'release') THEN 0 ELSE qty END"
++# 격리 수량에 더해지는 양. 반품은 격리로 들어오고, 폐기는 격리에서 빠진다
++HELD = "CASE kind WHEN 'return' THEN qty WHEN 'hold' THEN qty WHEN 'release' THEN -qty WHEN 'scrap' THEN -qty ELSE 0 END"
++PERIOD_KEYS = {"in": "in", "out": "out", "adjust": "adjust", "return": "returned", "scrap": "scrapped"}
+ 
+ 
+ def _movement(row):
+@@ -65,20 +69,37 @@ class MovementsRepo:
+         rows = self.conn.execute(f"SELECT sku, SUM({SIGNED}) AS qty FROM movements GROUP BY sku ORDER BY sku")
+         return {row["sku"]: row["qty"] for row in rows}
+ 
++    def held_of(self, sku):
++        """품목 하나의 격리 수량."""
++        return self.conn.execute(f"SELECT COALESCE(SUM({HELD}), 0) FROM movements WHERE sku = ?", (sku,)).fetchone()[0]
++
++    def held_all(self):
++        """격리 수량이 있는 품목의 {sku: 수량}."""
++        rows = self.conn.execute(f"SELECT sku, SUM({HELD}) AS qty FROM movements GROUP BY sku HAVING SUM({HELD}) != 0 ORDER BY sku")
++        return {row["sku"]: row["qty"] for row in rows}
++
++    def available_of(self, sku):
++        """팔 수 있는 재고. 재고에서 격리 수량을 뺀 것이다."""
++        return self.stock_of(sku) - self.held_of(sku)
++
+     def stock_before(self, cutoff):
+         """cutoff(저장 문자열) 전까지의 재고. 그 시각의 기록은 들지 않는다."""
+         rows = self.conn.execute(f"SELECT sku, SUM({SIGNED}) AS qty FROM movements WHERE occurred_at < ? GROUP BY sku ORDER BY sku", (cutoff,))
+         return {row["sku"]: row["qty"] for row in rows}
+ 
+     def totals_between(self, start, end):
+-        """기간 안의 품목별 입고, 출고, 조정 합계. {sku: {"in": n, "out": n, "adjust": n}}."""
++        """기간 안의 품목별 입고, 출고, 조정, 반품, 폐기 합계. {sku: {"in": n, "out": n, "adjust": n, "returned": n, "scrapped": n}}.
++
++        격리와 해제는 재고를 바꾸지 않으므로 들지 않는다.
++        """
+         rows = self.conn.execute(
+             "SELECT sku, kind, SUM(qty) AS qty FROM movements WHERE occurred_at >= ? AND occurred_at < ? GROUP BY sku, kind",
+             (start, end),
+         )
+         totals = {}
+         for row in rows:
+-            totals.setdefault(row["sku"], {"in": 0, "out": 0, "adjust": 0})[row["kind"]] = row["qty"]
++            if row["kind"] in PERIOD_KEYS:
++                totals.setdefault(row["sku"], dict.fromkeys(PERIOD_KEYS.values(), 0))[PERIOD_KEYS[row["kind"]]] = row["qty"]
+         return totals
+ 
+     def out_qty_between(self, sku, start, end):
+diff --git a/tests/test_cli.py b/tests/test_cli.py
+index 5bed4fa..1a77b5b 100644
+--- a/tests/test_cli.py
++++ b/tests/test_cli.py
+@@ -31,7 +31,7 @@ class CliTest(unittest.TestCase):
+         self.assertIn("재고 19", self.run_ok("stock", "ship", "A-1", "5", "--ref", "SO-1", "--at", "2026-11-03 14:00"))
+         history = json.loads(self.run_ok("stock", "history", "A-1", "--json"))
+         self.assertEqual([(row["kind"], row["qty"]) for row in history], [("in", 24), ("out", 5)])
+-        self.assertEqual(json.loads(self.run_ok("stock", "show", "A-1", "--json")), [{"sku": "A-1", "name": "녹차", "stock": 19}])
++        self.assertEqual(json.loads(self.run_ok("stock", "show", "A-1", "--json")), [{"sku": "A-1", "name": "녹차", "stock": 19, "held": 0, "available": 19}])
+ 
+     def test_errors_exit_with_one(self):
+         code, _out, err = run_cli(self.db, "stock", "ship", "NOPE", "1")
+diff --git a/tests/test_holds.py b/tests/test_holds.py
+new file mode 100644
+index 0000000..b9c927f
+--- /dev/null
++++ b/tests/test_holds.py
+@@ -0,0 +1,47 @@
++import unittest
++
++from gogan.domain.errors import InsufficientStock
++from gogan.services import holds, receiving, reports, shipping
++from gogan.storage.movements_repo import MovementsRepo
++from tests.helpers import add_item, kst, memory_db
++
++
++class HoldsTest(unittest.TestCase):
++    def setUp(self):
++        self.conn = memory_db()
++        add_item(self.conn, "A-1")
++        receiving.receive(self.conn, "A-1", 10, at=kst("2026-06-01 10:00"))
++        self.movements = MovementsRepo(self.conn)
++
++    def tearDown(self):
++        self.conn.close()
++
++    def state(self):
++        return self.movements.stock_of("A-1"), self.movements.held_of("A-1"), self.movements.available_of("A-1")
++
++    def test_return_goes_to_held(self):
++        holds.receive_return(self.conn, "A-1", 3)
++        self.assertEqual(self.state(), (13, 3, 10))
++
++    def test_held_stock_cannot_ship(self):
++        holds.hold(self.conn, "A-1", 8)
++        with self.assertRaises(InsufficientStock):
++            shipping.ship(self.conn, "A-1", 3)
++        shipping.ship(self.conn, "A-1", 2)
++        self.assertEqual(self.state(), (8, 8, 0))
++
++    def test_release_and_scrap(self):
++        holds.hold(self.conn, "A-1", 5)
++        holds.release(self.conn, "A-1", 2)
++        holds.scrap(self.conn, "A-1", 3)
++        self.assertEqual(self.state(), (7, 0, 7))
++        with self.assertRaises(InsufficientStock):
++            holds.scrap(self.conn, "A-1", 1)
++
++    def test_monthly_keeps_returns_and_scraps_apart(self):
++        if "returned" not in reports.EMPTY:
++            self.skipTest("리포트를 고치지 않은 풀이")
++        holds.receive_return(self.conn, "A-1", 4, at=kst("2026-06-02 10:00"))
++        holds.scrap(self.conn, "A-1", 1, at=kst("2026-06-03 10:00"))
++        row = reports.monthly_summary(self.conn, 2026, 6)[0]
++        self.assertEqual((row["in"], row["out"], row["returned"], row["scrapped"], row["closing"]), (10, 0, 4, 1, 13))
+diff --git a/tests/test_movements_repo.py b/tests/test_movements_repo.py
+index c137026..62c8c3a 100644
+--- a/tests/test_movements_repo.py
++++ b/tests/test_movements_repo.py
+@@ -41,7 +41,7 @@ class MovementsRepoTest(unittest.TestCase):
+ 
+     def test_totals_between(self):
+         totals = self.repo.totals_between("2026-11-01T00:00:00Z", "2026-12-01T00:00:00Z")
+-        self.assertEqual(totals["A-1"], {"in": 30, "out": 4, "adjust": -1})
++        self.assertEqual(totals["A-1"], {"in": 30, "out": 4, "adjust": -1, "returned": 0, "scrapped": 0})
+ 
+     def test_signed(self):
+         self.assertEqual(Movement(sku="A-1", kind="out", qty=4, occurred_at="").signed, -4)

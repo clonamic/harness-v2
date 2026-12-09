@@ -1,0 +1,120 @@
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index 2ab1e96..afa0192 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -2,6 +2,8 @@
+ 
+ ## Unreleased
+ 
++- 하루와 한 달의 경계를 UTC 자정으로 잡던 문제를 고쳤다. 월간·일간 리포트, `/api/movements?date=`, 마감 재고 스냅샷이 새벽 기록을 옆 날로 세고 있었다.
++
+ ## 0.7.1 - 2026-11-24
+ 
+ - `report expiring`에 `--today`를 더했다. 지난 날짜 기준으로 다시 뽑을 수 있다.
+diff --git a/gogan/cli/commands_stock.py b/gogan/cli/commands_stock.py
+index 45ee1cd..fd17f8e 100644
+--- a/gogan/cli/commands_stock.py
++++ b/gogan/cli/commands_stock.py
+@@ -98,8 +98,6 @@ def show_history(conn, args, config):
+     movements = MovementsRepo(conn)
+     if args.date:
+         start, end = timeutil.day_bounds(timeutil.parse_day(args.date))
+-        # 저장 시각은 UTC라서 KST 하루에 맞추려면 9시간 당겨야 한다
+-        start, end = timeutil.shift_storage(start, hours=-9), timeutil.shift_storage(end, hours=-9)
+         rows = movements.list_between(start, end, sku=sku)
+     else:
+         if args.limit < 1:
+diff --git a/gogan/jobs/daily_snapshot.py b/gogan/jobs/daily_snapshot.py
+index 3f2c369..a83bebb 100644
+--- a/gogan/jobs/daily_snapshot.py
++++ b/gogan/jobs/daily_snapshot.py
+@@ -1,5 +1,5 @@
+ """일일 재고 스냅샷. 하루의 마감 재고를 품목별로 적어 둔다. 새벽에 어제 것을 적는다."""
+-from datetime import datetime, timedelta, timezone
++from datetime import timedelta
+ 
+ from gogan.storage.db import transaction
+ from gogan.storage.movements_repo import MovementsRepo
+@@ -9,8 +9,7 @@ from gogan.util import timeutil
+ 
+ def closing_cutoff(day):
+     """그날 영업이 끝나는 시각(다음 날 0시)의 저장 문자열."""
+-    following = day + timedelta(days=1)
+-    return datetime(following.year, following.month, following.day, tzinfo=timezone.utc).strftime(timeutil.STORAGE_FORMAT)
++    return timeutil.day_bounds(day)[1]
+ 
+ 
+ def run(conn, day=None, now=None):
+diff --git a/gogan/util/timeutil.py b/gogan/util/timeutil.py
+index a6ec16f..6364418 100644
+--- a/gogan/util/timeutil.py
++++ b/gogan/util/timeutil.py
+@@ -71,7 +71,7 @@ def today(moment=None):
+ 
+ def _local_midnight(day):
+     """그날 KST 자정을 UTC 시각으로 돌려준다."""
+-    return datetime.combine(day, time.min, tzinfo=UTC)
++    return datetime.combine(day, time.min, tzinfo=KST).astimezone(UTC)
+ 
+ 
+ def day_bounds(day):
+diff --git a/tests/test_day_boundaries.py b/tests/test_day_boundaries.py
+new file mode 100644
+index 0000000..d12ac87
+--- /dev/null
++++ b/tests/test_day_boundaries.py
+@@ -0,0 +1,35 @@
++import unittest
++from datetime import date
++
++from gogan.jobs import daily_snapshot
++from gogan.services import receiving, reports, shipping
++from gogan.storage.snapshots_repo import SnapshotsRepo
++from gogan.util import timeutil
++from tests.helpers import add_item, kst, memory_db
++
++
++class DayBoundaryTest(unittest.TestCase):
++    def setUp(self):
++        self.conn = memory_db()
++        add_item(self.conn, "A-1", "녹차")
++        receiving.receive(self.conn, "A-1", 50, at=kst("2026-03-10 12:00"))
++        shipping.ship(self.conn, "A-1", 7, at=kst("2026-04-01 03:00"))
++        shipping.ship(self.conn, "A-1", 13, at=kst("2026-05-01 05:00"))
++
++    def test_day_starts_at_local_midnight(self):
++        self.assertEqual(timeutil.day_bounds(date(2026, 4, 1)), ("2026-03-31T15:00:00Z", "2026-04-01T15:00:00Z"))
++
++    def test_dawn_shipment_belongs_to_its_own_month(self):
++        row = reports.monthly_summary(self.conn, 2026, 4)[0]
++        self.assertEqual((row["opening"], row["out"], row["closing"]), (50, 7, 43))
++
++    def test_dawn_shipment_belongs_to_its_own_day(self):
++        self.assertEqual(reports.daily_summary(self.conn, date(2026, 4, 1))[0]["out"], 7)
++
++    def test_snapshot_closes_at_local_midnight(self):
++        daily_snapshot.run(self.conn, date(2026, 4, 30))
++        self.assertEqual(SnapshotsRepo(self.conn).for_day("2026-04-30"), {"A-1": 43})
++
++
++if __name__ == "__main__":
++    unittest.main()
+diff --git a/tests/test_timeutil.py b/tests/test_timeutil.py
+index 3347b17..d03b495 100644
+--- a/tests/test_timeutil.py
++++ b/tests/test_timeutil.py
+@@ -38,12 +38,11 @@ class TimeutilTest(unittest.TestCase):
+         start, end = timeutil.month_bounds(2026, 12)
+         middle = timeutil.to_storage(timeutil.parse_local("2026-12-15 12:00"))
+         self.assertTrue(start <= middle < end)
+-        self.assertTrue(end.startswith("2027-01-01"))
++        self.assertEqual(end, "2026-12-31T15:00:00Z")
+ 
+     def test_week_bounds_start_on_monday(self):
+         start, end = timeutil.week_bounds(date(2026, 11, 5))  # 목요일
+-        self.assertTrue(start.startswith("2026-11-02"))
+-        self.assertTrue(end.startswith("2026-11-09"))
++        self.assertEqual((start, end), ("2026-11-01T15:00:00Z", "2026-11-08T15:00:00Z"))
+ 
+     def test_format_local(self):
+         self.assertEqual(timeutil.format_local("2026-11-03T05:20:00Z"), "2026-11-03 14:20")

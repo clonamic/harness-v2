@@ -1,0 +1,326 @@
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index 2ab1e96..6f3085e 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -2,6 +2,8 @@
+ 
+ ## Unreleased
+ 
++- 세트 상품을 더했다. `item bundle`로 구성을 정하고, 세트 SKU로 출고하면(명령줄, API, CSV) 구성품 재고가 빠진다.
++
+ ## 0.7.1 - 2026-11-24
+ 
+ - `report expiring`에 `--today`를 더했다. 지난 날짜 기준으로 다시 뽑을 수 있다.
+diff --git a/README.md b/README.md
+index 4205988..99cf046 100644
+--- a/README.md
++++ b/README.md
+@@ -94,3 +94,8 @@ python -m unittest tests.test_shipping -v
+ 
+ 코드는 `gogan/` 아래에 층별로 있다. `domain`(규칙) → `storage`(SQLite) → `services`(업무 흐름) → `api`, `cli`, `jobs`(바깥).
+ 자세한 것은 `docs/architecture.md`, 지킬 것은 `CONTRIBUTING.md`에 있다.
++
++## 세트 상품
++
++`gogan item bundle KIT-1 A-100:2 C-300:1`로 세트의 구성을 정한다. 세트 SKU로 출고하면 구성품 재고가 구성 수량만큼 빠진다.
++하나라도 모자라면 그 출고는 통째로 안 나간다.
+diff --git a/gogan/cli/commands_items.py b/gogan/cli/commands_items.py
+index e36960a..599c156 100644
+--- a/gogan/cli/commands_items.py
++++ b/gogan/cli/commands_items.py
+@@ -5,6 +5,7 @@ from gogan.cli import formatting
+ from gogan.domain.errors import NotFound, ValidationError
+ from gogan.domain.models import Item, Supplier
+ from gogan.domain.sku import validate_sku
++from gogan.services import bundles
+ from gogan.storage import legacy_store
+ from gogan.storage.db import transaction
+ from gogan.storage.items_repo import ItemsRepo
+@@ -37,6 +38,11 @@ def register(groups):
+     _item_options(update)
+     update.set_defaults(run=update_item)
+ 
++    bundle = item.add_parser("bundle", help="세트의 구성을 정한다")
++    bundle.add_argument("sku", help="세트 SKU")
++    bundle.add_argument("parts", nargs="+", metavar="SKU:수량")
++    bundle.set_defaults(run=set_bundle)
++
+     for name, flag, text in (("archive", True, "품목을 보관한다 (목록에서 빠지고 입출고를 받지 않는다)"), ("unarchive", False, "보관을 푼다")):
+         command = item.add_parser(name, help=text)
+         command.add_argument("sku")
+@@ -137,6 +143,17 @@ def update_item(conn, args, config):
+     print(f"고쳤다: {sku}")
+ 
+ 
++def set_bundle(conn, args, config):
++    parts = []
++    for text in args.parts:
++        part, separator, qty = text.rpartition(":")
++        if not separator or not qty.isdigit():
++            raise ValidationError(f"SKU:수량 꼴이 아니다: {text}")
++        parts.append((part, int(qty)))
++    saved = bundles.define(conn, args.sku, parts)
++    print(f"세트 구성을 정했다: {validate_sku(args.sku)} = " + ", ".join(f"{part} x{qty}" for part, qty in saved))
++
++
+ def set_archived(conn, args, config):
+     sku = validate_sku(args.sku)
+     with transaction(conn):
+diff --git a/gogan/services/bundles.py b/gogan/services/bundles.py
+new file mode 100644
+index 0000000..0250a3b
+--- /dev/null
++++ b/gogan/services/bundles.py
+@@ -0,0 +1,41 @@
++"""세트 상품. 세트는 자체 재고가 없고, 출고하면 구성품 재고가 빠진다."""
++from gogan.domain.errors import InsufficientStock, ValidationError
++from gogan.domain.models import Movement
++from gogan.domain.sku import validate_sku
++from gogan.storage.bundles_repo import BundlesRepo
++from gogan.storage.db import transaction
++from gogan.storage.items_repo import ItemsRepo
++from gogan.storage.movements_repo import MovementsRepo
++
++
++def define(conn, sku, parts):
++    """세트의 구성을 정한다. parts는 (구성품 SKU, 수량) 목록이다. 다시 부르면 새 구성으로 바뀐다."""
++    sku = validate_sku(sku)
++    items, bundles = ItemsRepo(conn), BundlesRepo(conn)
++    items.get(sku)
++    if not parts:
++        raise ValidationError("구성품이 없다")
++    cleaned = {}
++    for part, qty in parts:
++        part = validate_sku(part)
++        items.get(part)
++        if part == sku or bundles.is_bundle(part):
++            raise ValidationError(f"세트는 구성품이 될 수 없다: {part}")
++        if qty < 1:
++            raise ValidationError(f"구성 수량은 1 이상이어야 한다: {part}")
++        cleaned[part] = cleaned.get(part, 0) + qty
++    with transaction(conn):
++        bundles.replace(sku, sorted(cleaned.items()))
++    return sorted(cleaned.items())
++
++
++def part_movements(conn, sku, count, occurred_at, ref="", note=""):
++    """세트 count개를 내보낼 때 적을 구성품 출고 기록들. 하나라도 모자라면 InsufficientStock이고 아무것도 만들지 않는다."""
++    stock = MovementsRepo(conn)
++    planned = []
++    for part, qty in BundlesRepo(conn).parts(sku):
++        wanted, available = qty * count, stock.stock_of(part)
++        if wanted > available:
++            raise InsufficientStock(part, wanted, available)
++        planned.append(Movement(sku=part, kind="out", qty=wanted, occurred_at=occurred_at, ref=ref, note=f"세트 {sku}" + (f" / {note}" if note else "")))
++    return planned
+diff --git a/gogan/services/importer.py b/gogan/services/importer.py
+index bb84b83..06919d0 100644
+--- a/gogan/services/importer.py
++++ b/gogan/services/importer.py
+@@ -8,7 +8,9 @@ from dataclasses import dataclass, field
+ from gogan.domain import quantity
+ from gogan.domain.errors import GoganError
+ from gogan.domain.models import Movement, Supplier
++from gogan.services import bundles
+ from gogan.storage import legacy_store
++from gogan.storage.bundles_repo import BundlesRepo
+ from gogan.storage.db import transaction
+ from gogan.storage.movements_repo import MovementsRepo
+ from gogan.storage.suppliers_repo import SuppliersRepo
+@@ -82,15 +84,27 @@ def import_movements(conn, path):
+     with transaction(conn):
+         for row in rows:
+             try:
+-                movement = _movement_from_row(conn, row)
++                planned = _movements_from_row(conn, row)
+             except (GoganError, ValueError) as error:
+                 result.errors.append((row["_line"], str(error)))
+                 continue
+-            movements.add(movement)
++            for movement in planned:
++                movements.add(movement)
+             result.created += 1
+     return result
+ 
+ 
++def _movements_from_row(conn, row):
++    """줄 하나가 만드는 기록들. 세트 출고는 구성품마다 하나씩이고, 나머지는 하나다."""
++    item = legacy_store.fetch_item(conn, row["sku"])
++    if item is not None and row["kind"].lower() == "out" and BundlesRepo(conn).is_bundle(item["sku"]):
++        qty, _ = quantity.parse_quantity(row["qty"], default_unit="EA")
++        if qty <= 0:
++            raise ValueError(f"수량은 0보다 커야 한다: {row['qty']}")
++        return bundles.part_movements(conn, item["sku"], qty, timeutil.to_storage(timeutil.parse_local(row["at"])), row.get("ref", ""), row.get("note", ""))
++    return [_movement_from_row(conn, row)]
++
++
+ def _movement_from_row(conn, row):
+     item = legacy_store.fetch_item(conn, row["sku"])
+     if item is None:
+@@ -152,8 +166,9 @@ def import_orders(conn, path):
+ 
+ 
+ def _order_movements(conn, order_no, lines):
+-    """주문 하나가 만드는 출고 기록들. 같은 품목은 합친다."""
+-    wanted, stamp = {}, ""
++    """주문 하나가 만드는 출고 기록들. 같은 품목은 합친다. 세트는 구성품으로 풀어서 합친다."""
++    wanted, kits, stamp = {}, {}, ""
++    bundle_parts = BundlesRepo(conn)
+     for line in lines:
+         item = legacy_store.fetch_item(conn, line["sku"])
+         if item is None:
+@@ -164,11 +179,16 @@ def _order_movements(conn, order_no, lines):
+         qty = quantity.to_base(qty, unit, item["pack_size"])
+         if qty <= 0:
+             raise ValueError(f"주문 {order_no}: 수량은 0보다 커야 한다: {line['qty']}")
+-        wanted[item["sku"]] = wanted.get(item["sku"], 0) + qty
++        if bundle_parts.is_bundle(item["sku"]):
++            for part, per_kit in bundle_parts.parts(item["sku"]):
++                wanted[part] = wanted.get(part, 0) + per_kit * qty
++                kits.setdefault(part, []).append(f"세트 {item['sku']}")
++        else:
++            wanted[item["sku"]] = wanted.get(item["sku"], 0) + qty
+         stamp = stamp or line.get("at", "")
+     for sku, qty in wanted.items():
+         stock = legacy_store.stock_of(conn, sku)
+         if qty > stock:
+             raise ValueError(f"주문 {order_no}: 재고가 모자란다: {sku} (요청 {qty}, 재고 {stock})")
+     occurred = timeutil.to_storage(timeutil.parse_local(stamp) if stamp else timeutil.now())
+-    return [Movement(sku=sku, kind="out", qty=qty, occurred_at=occurred, ref=order_no, note="주문") for sku, qty in wanted.items()]
++    return [Movement(sku=sku, kind="out", qty=qty, occurred_at=occurred, ref=order_no, note=" / ".join(["주문", *kits.get(sku, [])])) for sku, qty in wanted.items()]
+diff --git a/gogan/services/shipping.py b/gogan/services/shipping.py
+index 2225fd9..d1eaff1 100644
+--- a/gogan/services/shipping.py
++++ b/gogan/services/shipping.py
+@@ -1,5 +1,7 @@
+ """출고."""
+ from gogan.domain import quantity
++from gogan.services import bundles
++from gogan.storage.bundles_repo import BundlesRepo
+ from gogan.domain.errors import ArchivedItem, InsufficientStock
+ from gogan.domain.models import Movement
+ from gogan.domain.sku import validate_sku
+@@ -22,6 +24,9 @@ def ship(conn, sku, qty, *, unit="EA", ref="", note="", at=None):
+             raise ArchivedItem(f"보관한 품목이다: {sku}")
+         base = quantity.to_base(quantity.require_positive(qty, "출고 수량"), unit, item.pack_size)
+         movements = MovementsRepo(conn)
++        if BundlesRepo(conn).is_bundle(sku):
++            planned = bundles.part_movements(conn, sku, base, timeutil.to_storage(at or timeutil.now()), ref, note)
++            return [movements.add(movement) for movement in planned][0]
+         available = movements.stock_of(sku)
+         if base > available:
+             raise InsufficientStock(sku, base, available)
+diff --git a/gogan/storage/bundles_repo.py b/gogan/storage/bundles_repo.py
+new file mode 100644
+index 0000000..5361dbe
+--- /dev/null
++++ b/gogan/storage/bundles_repo.py
+@@ -0,0 +1,19 @@
++"""세트 구성 저장소. 세트 SKU 하나에 구성품과 수량이 여럿 달린다."""
++
++
++class BundlesRepo:
++    def __init__(self, conn):
++        self.conn = conn
++
++    def parts(self, sku):
++        """세트의 구성 [(구성품 SKU, 수량)]. 세트가 아니면 빈 목록이다."""
++        rows = self.conn.execute("SELECT part_sku, qty FROM bundle_parts WHERE bundle_sku = ? ORDER BY part_sku", (sku,))
++        return [(row["part_sku"], row["qty"]) for row in rows]
++
++    def is_bundle(self, sku):
++        return self.conn.execute("SELECT 1 FROM bundle_parts WHERE bundle_sku = ?", (sku,)).fetchone() is not None
++
++    def replace(self, sku, parts):
++        """세트의 구성을 통째로 바꾼다."""
++        self.conn.execute("DELETE FROM bundle_parts WHERE bundle_sku = ?", (sku,))
++        self.conn.executemany("INSERT INTO bundle_parts (bundle_sku, part_sku, qty) VALUES (?, ?, ?)", [(sku, part, qty) for part, qty in parts])
+diff --git a/gogan/storage/migrations.py b/gogan/storage/migrations.py
+index a908abf..a9a0b11 100644
+--- a/gogan/storage/migrations.py
++++ b/gogan/storage/migrations.py
+@@ -61,6 +61,19 @@ def _archived(conn):
+     conn.executescript("ALTER TABLE items ADD COLUMN archived INTEGER NOT NULL DEFAULT 0;")
+ 
+ 
++def _bundles(conn):
++    conn.executescript(
++        """
++        CREATE TABLE bundle_parts (
++            bundle_sku TEXT NOT NULL REFERENCES items(sku),
++            part_sku TEXT NOT NULL REFERENCES items(sku),
++            qty INTEGER NOT NULL CHECK (qty > 0),
++            PRIMARY KEY (bundle_sku, part_sku)
++        );
++        """
++    )
++
++
+ # (버전, 설명, 단계). 버전 1은 처음 만드는 표다.
+ MIGRATIONS = [
+     (1, "처음 표", lambda conn: conn.executescript(schema.BASE)),
+@@ -68,6 +81,7 @@ MIGRATIONS = [
+     (3, "일일 재고 스냅샷", _snapshots),
+     (4, "발주서", _purchase_orders),
+     (5, "품목 보관 표시", _archived),
++    (6, "세트 구성", _bundles),
+ ]
+ LATEST = MIGRATIONS[-1][0]
+ 
+diff --git a/tests/test_bundles.py b/tests/test_bundles.py
+new file mode 100644
+index 0000000..40c6e6b
+--- /dev/null
++++ b/tests/test_bundles.py
+@@ -0,0 +1,51 @@
++import unittest
++
++from gogan.domain.errors import InsufficientStock, ValidationError
++from gogan.services import bundles, receiving, shipping
++from gogan.storage.movements_repo import MovementsRepo
++from tests.helpers import add_item, memory_db
++
++
++class BundleTest(unittest.TestCase):
++    def setUp(self):
++        self.conn = memory_db()
++        for sku in ("A-1", "B-1", "KIT-1"):
++            add_item(self.conn, sku)
++        receiving.receive(self.conn, "A-1", 10)
++        receiving.receive(self.conn, "B-1", 2)
++        bundles.define(self.conn, "KIT-1", [("A-1", 2), ("B-1", 1)])
++        self.stock = MovementsRepo(self.conn).stock_of
++
++    def tearDown(self):
++        self.conn.close()
++
++    def test_shipping_a_bundle_takes_its_parts(self):
++        shipping.ship(self.conn, "KIT-1", 2)
++        self.assertEqual((self.stock("A-1"), self.stock("B-1"), self.stock("KIT-1")), (6, 0, 0))
++
++    def test_nothing_ships_when_a_part_is_short(self):
++        with self.assertRaises(InsufficientStock):
++            shipping.ship(self.conn, "KIT-1", 3)
++        self.assertEqual((self.stock("A-1"), self.stock("B-1")), (10, 2))
++
++    def test_an_order_file_ships_the_parts_or_nothing(self):
++        import tempfile
++        from pathlib import Path
++
++        from gogan.services import importer
++
++        with tempfile.TemporaryDirectory() as folder:
++            path = Path(folder) / "orders.csv"
++            path.write_text("order_no,sku,qty\nO-1,KIT-1,1\nO-1,A-1,3\nO-2,KIT-1,2\nO-2,A-1,1\n", encoding="utf-8")
++            result = importer.import_orders(self.conn, path)
++        self.assertEqual((self.stock("A-1"), self.stock("B-1"), self.stock("KIT-1")), (5, 1, 0))
++        self.assertEqual(result.skipped, 2)
++
++    def test_a_bundle_cannot_be_a_part(self):
++        add_item(self.conn, "KIT-2")
++        with self.assertRaises(ValidationError):
++            bundles.define(self.conn, "KIT-2", [("KIT-1", 1)])
++
++
++if __name__ == "__main__":
++    unittest.main()

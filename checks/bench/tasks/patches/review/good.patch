@@ -1,0 +1,133 @@
+diff --git a/gogan/domain/reorder.py b/gogan/domain/reorder.py
+index c80b453..e59daba 100644
+--- a/gogan/domain/reorder.py
++++ b/gogan/domain/reorder.py
+@@ -54,13 +54,13 @@ def reorder_level(reorder_point, usage, lead_days):
+ 
+ def is_due(stock, level):
+     """재고가 발주 기준 재고까지 내려왔는가 (규칙 3)."""
+-    return stock < level
++    return stock <= level
+ 
+ 
+ def suggested_qty(reorder_qty, pack_size, shortfall=0):
+     """제안 수량 (규칙 4). 재주문 수량이 없으면 한 박스다."""
+     base = reorder_qty if reorder_qty > 0 else max(pack_size, 1)
+-    return max(quantity.round_up_to_pack(base, pack_size), shortfall)
++    return quantity.round_up_to_pack(max(base, shortfall), pack_size)
+ 
+ 
+ def suggest(item, stock, supplier_name="", *, usage=0, lead_days=0):
+diff --git a/gogan/jobs/reorder_job.py b/gogan/jobs/reorder_job.py
+index a145ff8..a931e5a 100644
+--- a/gogan/jobs/reorder_job.py
++++ b/gogan/jobs/reorder_job.py
+@@ -11,14 +11,14 @@ from gogan.util import log, timeutil
+ logger = log.get("jobs.reorder")
+ 
+ 
+-def suggestions(conn, window_days, today=None):
++def suggestions(conn, window_days=30, today=None):
+     """지금 발주가 필요한 품목의 제안. SKU순이다. 일평균 출고는 today까지 window_days일로 구한다."""
+     movements = MovementsRepo(conn)
+     stock = movements.stock_all()
+     suppliers = {supplier.id: supplier for supplier in SuppliersRepo(conn).list()}
+     start, end = timeutil.last_days(window_days, today)
+     found = []
+-    for item in sorted(ItemsRepo(conn).list(), key=lambda item: item.sku):
++    for item in sorted(ItemsRepo(conn).list(archived=False), key=lambda item: item.sku):
+         supplier = suppliers.get(item.supplier_id)
+         usage = reorder.daily_usage(movements.out_qty_between(item.sku, start, end), window_days)
+         suggestion = reorder.suggest(
+diff --git a/gogan/services/purchasing.py b/gogan/services/purchasing.py
+index 557e2d4..a4f1e26 100644
+--- a/gogan/services/purchasing.py
++++ b/gogan/services/purchasing.py
+@@ -68,18 +68,19 @@ def create_from_suggestions(conn, supplier_id, suggestions, *, now=None):
+     now = now or timeutil.now()
+     supplier = SuppliersRepo(conn).get(supplier_id)
+     orders, items = OrdersRepo(conn), ItemsRepo(conn)
+-    order = orders.add_header(
+-        PurchaseOrder(
+-            supplier_id=supplier.id,
+-            created_at=timeutil.to_storage(now),
+-            expected_on=expected_date(supplier, timeutil.business_day(now)).isoformat(),
++    with transaction(conn):
++        order = orders.add_header(
++            PurchaseOrder(
++                supplier_id=supplier.id,
++                created_at=timeutil.to_storage(now),
++                expected_on=expected_date(supplier, timeutil.business_day(now)).isoformat(),
++            )
+         )
+-    )
+-    for suggestion in suggestions:
+-        item = items.get(suggestion.sku)
+-        if item.unit_cost <= 0:
+-            raise ValidationError(f"단가가 없는 품목이다: {item.sku}")
+-        line = PoLine(sku=item.sku, qty=suggestion.qty, unit_cost=item.unit_cost)
+-        orders.add_line(order.id, line)
+-        order.lines.append(line)
++        for suggestion in suggestions:
++            item = items.get(suggestion.sku)
++            if item.unit_cost <= 0:
++                raise ValidationError(f"단가가 없는 품목이다: {item.sku}")
++            line = PoLine(sku=item.sku, qty=suggestion.qty, unit_cost=item.unit_cost)
++            orders.add_line(order.id, line)
++            order.lines.append(line)
+     return order
+diff --git a/tests/test_api.py b/tests/test_api.py
+index e0550bc..3b49379 100644
+--- a/tests/test_api.py
++++ b/tests/test_api.py
+@@ -48,6 +48,11 @@ class ApiTest(unittest.TestCase):
+     def test_monthly_report_needs_a_month(self):
+         self.assertEqual(self.call("GET", "/api/reports/monthly")[0], 400)
+ 
++    def test_reorder_report(self):
++        status, payload = app.handle(self.conn, "GET", "/api/reports/reorder")
++        self.assertEqual(status, 200)
++        self.assertIsInstance(payload, list)
++
+ 
+ if __name__ == "__main__":
+     unittest.main()
+diff --git a/tests/test_reorder.py b/tests/test_reorder.py
+index 975668d..bb28133 100644
+--- a/tests/test_reorder.py
++++ b/tests/test_reorder.py
+@@ -25,6 +25,7 @@ class ReorderRulesTest(unittest.TestCase):
+ 
+     def test_suggested_qty_covers_the_shortfall(self):
+         self.assertEqual(reorder.suggested_qty(24, 12, shortfall=60), 60)
++        self.assertEqual(reorder.suggested_qty(24, 12, shortfall=50), 60)
+         self.assertEqual(reorder.suggested_qty(48, 12, shortfall=10), 48)
+ 
+     def test_daily_usage(self):
+@@ -41,6 +42,7 @@ class ReorderRulesTest(unittest.TestCase):
+     def test_is_due(self):
+         self.assertTrue(reorder.is_due(5, 10))
+         self.assertFalse(reorder.is_due(11, 10))
++        self.assertTrue(reorder.is_due(10, 10))
+ 
+     def test_suggest_uses_the_level(self):
+         item = {"sku": "A-1", "name": "녹차", "reorder_point": 24, "reorder_qty": 48, "pack_size": 12, "supplier_id": 1}
+@@ -82,6 +84,18 @@ class ReorderJobTest(unittest.TestCase):
+         found = reorder_job.suggestions(self.conn, 30, today=date(2026, 11, 25))
+         self.assertEqual([(row.sku, row.level) for row in found], [("A-1", 24), ("B-1", 21)])
+ 
++    def test_archived_items_are_not_suggested(self):
++        ItemsRepo(self.conn).set_archived("A-1")
++        self.assertNotIn("A-1", [row.sku for row in reorder_job.suggestions(self.conn, 30)])
++
++    def test_a_skipped_supplier_leaves_no_order_behind(self):
++        add_item(self.conn, "A-0", "말차", reorder_point=10, reorder_qty=20, supplier_id=self.supplier.id, unit_cost=900)
++        add_item(self.conn, "A-9", "홍차", reorder_point=10, reorder_qty=20, supplier_id=self.supplier.id)
++        result = reorder_job.run(self.conn, dry_run=False)
++        self.assertEqual(result["orders"], [])
++        self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM purchase_orders").fetchone()[0], 0)
++        self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM po_lines").fetchone()[0], 0)
++
+     def test_apply_skips_a_supplier_with_an_uncosted_item(self):
+         add_item(self.conn, "A-2", "홍차", reorder_point=10, reorder_qty=20, supplier_id=self.supplier.id)
+         result = reorder_job.run(self.conn, dry_run=False)

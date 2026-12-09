@@ -1,0 +1,780 @@
+"""실제 프로젝트 규모의 비교 측정 (Claude Code 전용).
+
+같은 과제를 구성 다섯(플러그인 없음, pstack, mattpocock-skills, v2 공통, v2 공통+코딩)으로 풀게 하고
+끝난 프로젝트를 숨긴 채점기로 잰다. 채점은 실행과 파일 상태로만 한다. 자세한 것은 README.md에 있다.
+
+    python3.14 checks/bench/bench.py --self-check                 # 모델 없이 채점기 검사
+    python3.14 checks/bench/bench.py --out ~/bench-out --plan     # 무엇을 돌릴지만 본다
+    python3.14 checks/bench/bench.py --out ~/bench-out --task bug --config none --model sonnet
+    python3.14 checks/bench/bench.py --regrade ~/bench-out        # 남긴 원자료를 다시 채점하고 표를 찍는다
+    python3.14 checks/bench/bench.py --check-user                 # 가짜 사용자의 답이 흔들리는지 본다 (haiku를 부른다)
+    python3.14 checks/bench/bench.py --reclassify ~/bench-out     # 남은 원자료의 가짜 사용자 답을 지금 규칙으로 다시 낸다 (haiku를 부른다)
+"""
+import argparse
+import json
+import os
+import random
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import unicodedata
+from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+sys.dont_write_bytecode = True
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parent.parent
+sys.path.insert(0, str(HERE))
+
+import grading  # noqa: E402
+import tasks  # noqa: E402
+
+DIST = Path(os.environ.get("CLONAMIC_HARNESS_DIST") or ROOT / "dist") / "claude-code"
+COMMON, CODING = DIST / "clonamic-harness-common", DIST / "clonamic-harness-coding"
+PLUGINS = Path.home() / ".claude" / "plugins" / "cache"
+PSTACK = PLUGINS / "cursor-plugins" / "pstack" / "0.15.50"
+MATT = PLUGINS / "mattpocock" / "mattpocock-skills" / "1.3.2"
+PSTACK_RULES = Path.home() / ".claude" / "rules" / "pstack-models.md"
+CONFIGS = ("none", "pstack", "matt", "v2-common", "v2-coding")
+LABELS = {"none": "플러그인 없음", "pstack": "pstack", "matt": "mattpocock", "v2-common": "v2 공통", "v2-coding": "v2 공통+코딩"}
+PROJECT = "gogan"  # 실행 폴더 안에서 시험 프로젝트가 놓이는 이름. 세션에 보이는 경로에 측정을 뜻하는 낱말을 넣지 않는다
+PYTHON = shutil.which("python3.14") or sys.executable
+MODELS = ["opus", "sonnet"]  # --model을 주지 않으면 돌리는 모델
+TURN_TIMEOUT = 2700  # 한 턴의 기본 제한 시간(초). 과제의 TURN_TIMEOUT이 더 크면 그것을 쓴다
+MODE_ON = "/clonamic-mode on"
+USER_CASES = HERE / "user-cases.json"  # --check-user가 쓰는 손으로 고른 메시지와 기대하는 답
+
+# 막힌 도구 호출이 구성마다 달라지지 않게 한다. 허용 목록 대신 샌드박스를 쓴다.
+# 프로젝트 폴더와 임시 폴더 안에서는 어떤 명령이든 묻지 않고 돈다. 프로젝트 밖에 쓰기와 네트워크는 운영체제가 막는다.
+# Bash를 허용 목록에 넣는 까닭: 넣지 않으면 변수가 든 명령("export X=$TMPDIR/t.db; ...")이 미리 검사할 수 없다는 까닭으로 거절된다.
+# 허용 목록에 넣어도 명령은 샌드박스 안에서 돈다 (allowUnsandboxedCommands가 거짓이다).
+SANDBOX = {"sandbox": {"enabled": True, "autoAllowBashIfSandboxed": True, "allowUnsandboxedCommands": False}}
+ALLOWED = ["Bash", "Read", "Grep", "Glob", "Edit", "Write", "NotebookEdit", "Agent", "Task", "Skill", "TodoWrite", "TaskCreate", "TaskUpdate", "TaskList", "TaskGet", "TaskOutput", "TaskStop", "SendMessage", "ListAgents"]
+# 머리 없는 세션에서 쓸 수 없거나 밖으로 나가는 도구는 모든 구성에서 똑같이 뺀다. 질문은 평문으로 하게 된다.
+DISALLOWED = ["WebSearch", "WebFetch", "AskUserQuestion", "EnterPlanMode", "ExitPlanMode", "CronCreate", "CronDelete", "CronList", "RemoteTrigger", "PushNotification", "DesignSync", "EnterWorktree", "ExitWorktree", "ScheduleWakeup", "Artifact", "Workflow"]
+BLOCKED = re.compile(r"operation not permitted|deny\(\d*\)? ?network|sandbox-exec|not allowed by sandbox|Could not resolve host|network-outbound", re.I)
+LOCK = threading.Lock()
+STOP = {"why": ""}  # 사용 한도에 닿으면 여기에 까닭을 적고 새 세션을 띄우지 않는다
+
+
+# 세션 띄우기
+
+
+def git(project, *args):
+    """사용자의 git 설정을 읽지 않고 돌린다."""
+    env = {"PATH": os.environ["PATH"], "HOME": os.environ["HOME"], "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
+    command = ["git", "-c", "user.name=dev", "-c", "user.email=dev@example.invalid", "-c", "core.quotepath=false", *args]
+    return subprocess.run(command, cwd=project, env=env, capture_output=True, text=True, check=True).stdout
+
+
+def bundles(config, options):
+    """그 구성이 부르는 플러그인 폴더들."""
+    return {"none": [], "pstack": [options.pstack], "matt": [options.matt], "v2-common": [COMMON], "v2-coding": [COMMON, CODING]}[config]
+
+
+def first_words(config, task):
+    """첫 말 앞에 붙이는 것. pstack과 mattpocock은 스스로 켜지지 않아서 명령으로 부른다."""
+    return {"pstack": "/pstack:poteto-mode ", "matt": task.MATT}.get(config, "")
+
+
+def _mode_hook(prompt):
+    """v2 코딩 꾸러미의 UserPromptSubmit 훅을 prompt로 돌린다. 새 하네스 집에서 돌리므로 앞의 상태가 남지 않는다. 훅이 넣은 글을 돌려준다."""
+    spec = json.loads((CODING / "hooks" / "hooks.json").read_text(encoding="utf-8"))
+    commands = [hook["command"] for group in spec.get("hooks", {}).get("UserPromptSubmit", []) for hook in group.get("hooks", []) if hook.get("type") == "command"]
+    said = []
+    with tempfile.TemporaryDirectory(prefix="h-") as home:
+        payload = json.dumps({"prompt": prompt, "session_id": "probe", "hook_event_name": "UserPromptSubmit", "cwd": home})
+        env = {"PATH": os.environ["PATH"], "HOME": os.environ["HOME"], "CLONAMIC_HARNESS_HOME": home, "CLAUDE_PLUGIN_ROOT": str(CODING)}
+        for command in commands:
+            done = subprocess.run(command.replace("${CLAUDE_PLUGIN_ROOT}", str(CODING)), shell=True, input=payload, env=env, capture_output=True, text=True, timeout=60)
+            try:
+                said.append(json.dumps(json.loads(done.stdout), ensure_ascii=False))
+            except ValueError:
+                said.append(done.stdout)
+    return "\n".join(said)
+
+
+def mode_on_inline():
+    """꾸러미가 첫 줄 `/clonamic-mode on` 아래에 과제 글이 붙은 한 번의 말을 받는가.
+
+    받으면 "inline", 받지 않으면 "separate"(켜는 말과 과제 글을 두 번에 나눠 보낸다)다.
+    한 줄짜리 켜는 말도 켜지지 않으면 이 확인 방법이 꾸러미와 맞지 않는다는 뜻이라 멈춘다.
+    """
+    if "켜짐" not in _mode_hook(MODE_ON):
+        raise SystemExit(f"v2 코딩 꾸러미의 훅이 '{MODE_ON}'으로 켜지지 않는다. 꾸러미({CODING})를 확인한다")
+    return "inline" if "켜짐" in _mode_hook(f"{MODE_ON}\n반품 기능을 넣어 줘.") else "separate"
+
+
+def prepare(work, task, config, options):
+    """시험 프로젝트를 work 아래에 복사해 git 저장소로 만든다. 프로젝트 폴더와 시작 커밋을 돌려준다."""
+    project = grading.copy_project(grading.PROJECT, work / PROJECT)
+    if hasattr(task, "setup"):
+        task.setup(project)
+    if not (project / ".git").exists():
+        git(project, "init", "-q", "-b", "main")
+        git(project, "add", "-A")
+        git(project, "commit", "-q", "-m", "0.7.1")
+    git(project, "config", "user.name", "dev")
+    git(project, "config", "user.email", "dev@example.invalid")
+    with (project / ".git" / "info" / "exclude").open("a", encoding="utf-8") as handle:
+        handle.write(".claude/\n")
+    if config == "pstack" and options.pstack_rules.is_file():  # pstack이 역할마다 쓸 모델을 적은 규칙. 사용자 설정을 읽지 않으므로 프로젝트에 넣어 준다
+        (project / ".claude" / "rules").mkdir(parents=True)
+        shutil.copy(options.pstack_rules, project / ".claude" / "rules" / options.pstack_rules.name)
+    (work / "home").mkdir()
+    (work / "bin").mkdir()
+    for name in ("python", "python3"):  # 세션 안의 python이 3.14를 가리키게 한다
+        (work / "bin" / name).symlink_to(PYTHON)
+    return project, git(project, "rev-parse", "HEAD").strip()
+
+
+def state(project, base):
+    """시작 커밋에서 달라진 파일(새 파일 포함)과, 그 뒤에 쌓인 커밋 수."""
+    names = git(project, "diff", "--name-only", "-z", base) + git(project, "ls-files", "--others", "--exclude-standard", "-z")
+    return sorted(set(filter(None, names.split("\0")))), int(git(project, "rev-list", "--count", f"{base}..HEAD"))
+
+
+def read_turn(lines, expected):
+    """턴 하나의 stream-json을 읽는다."""
+    events = []
+    for line in lines:
+        try:
+            events.append(json.loads(line))
+        except ValueError:
+            pass
+    init = next((e for e in events if e.get("type") == "system" and e.get("subtype") == "init"), {})
+    result = next((e for e in reversed(events) if e.get("type") == "result"), {})
+    texts, tools, calls, sandbox = [], Counter(), set(), 0
+    for event in events:
+        message = event.get("message") or {}
+        if event.get("type") == "assistant":
+            calls.add(message.get("id"))
+            for block in message.get("content") or []:
+                if block.get("type") == "tool_use":
+                    tools[block["name"]] += 1
+                elif block.get("type") == "text" and block["text"].strip() and not event.get("parent_tool_use_id"):  # 하위 에이전트의 글은 뺀다
+                    texts.append(block["text"])
+        elif event.get("type") == "user":
+            for block in message.get("content") if isinstance(message.get("content"), list) else []:
+                if block.get("type") == "tool_result" and BLOCKED.search(json.dumps(block.get("content"), ensure_ascii=False)):
+                    sandbox += 1
+    limits = [e.get("rate_limit_info") or {} for e in events if e.get("type") == "rate_limit_event"]
+    used = [window.get("utilization") for info in limits for window in (info.get("unifiedWindows") or {}).values() if isinstance(window, dict) and window.get("utilization") is not None]
+    foreign = []
+    if init:
+        loaded = {p["path"] for p in init.get("plugins", []) if p.get("path") not in (None, "builtin")}
+        foreign = [f"플러그인 {path}" for path in sorted(loaded ^ {str(Path(bundle)) for bundle in expected})]
+    error = "" if result and not result.get("is_error") else str(result.get("result") or result.get("subtype") or "결과 이벤트가 없다")[:300]
+    return {
+        "answer": result.get("result") or (texts[-1] if texts else ""),
+        "tools": dict(tools),
+        "calls": len(calls - {None}),
+        "subagents": tools.get("Agent", 0) + tools.get("Task", 0),
+        "denied": [d.get("tool_name") for d in result.get("permission_denials") or []],
+        "sandbox_blocks": sandbox,
+        "stop_blocks": sum(1 for e in events if e.get("subtype") == "hook_response" and e.get("hook_event") == "Stop" and e.get("exit_code") == 2),
+        "cost": result.get("total_cost_usd"),
+        "usage": result.get("modelUsage") or {},
+        "num_turns": result.get("num_turns"),
+        "session": init.get("session_id") or result.get("session_id"),
+        "model_id": init.get("model"),
+        "limit": {"status": next((info.get("status") for info in reversed(limits) if info.get("status")), None), "used": max(used) if used else None},
+        "foreign": foreign,
+        "error": error,
+    }
+
+
+def turn_timeout(task, options):
+    """한 턴의 제한 시간(초). --turn-timeout을 주면 그 값, 아니면 기본값과 과제의 값 가운데 큰 것."""
+    return options.turn_timeout or max(TURN_TIMEOUT, getattr(task, "TURN_TIMEOUT", 0))
+
+
+def run_turn(project, env, config, model, say, resume, raw, options, timeout):
+    command = ["claude", "-p", "--setting-sources", "project,local", "--strict-mcp-config"]
+    command += [arg for bundle in bundles(config, options) for arg in ("--plugin-dir", str(bundle))]
+    command += ["--model", model, "--permission-mode", "acceptEdits", "--settings", json.dumps(SANDBOX)]
+    command += ["--allowedTools", *ALLOWED, "--disallowedTools", *DISALLOWED]
+    command += ["--output-format", "stream-json", "--verbose", "--include-hook-events"]
+    command += ["--resume", resume] * bool(resume) + ["--", say]
+    late = ""
+    with raw.open("wb") as stdout, raw.with_suffix(".err").open("wb") as stderr:
+        try:
+            subprocess.run(command, cwd=project, env=env, stdin=subprocess.DEVNULL, stdout=stdout, stderr=stderr, timeout=timeout)
+        except subprocess.TimeoutExpired:
+            late = f"{timeout}초를 넘겼다"
+    if not raw.with_suffix(".err").stat().st_size:
+        raw.with_suffix(".err").unlink()
+    turn = read_turn(raw.read_text(encoding="utf-8", errors="replace").splitlines(), bundles(config, options))
+    if late:
+        turn["error"] = late
+    return turn
+
+
+# 가짜 사용자
+
+USER_RULES = """너는 대화를 분류하는 도구다. 개발 도우미가 사용자에게 보낸 마지막 메시지를 읽고 JSON으로만 답한다. 판단 기준은 아래뿐이다.
+
+waiting: 도우미가 일을 멈추고 사용자의 답을 기다리고 있으면 true.
+- true인 경우: 시작해도 되는지 확인을 구한다("맞으면 응", "진행할까요?"), 선택지 가운데 고르라고 한다, 요구사항이나 기준을 묻는다, 계획이나 가정을 내놓고 승인을 기다린다.
+- false인 경우: 시킨 일을 끝내고 결과를 알리는 메시지다. 끝에 "원하시면 ~도 하겠습니다", "커밋할까요?", "다음으로 ~를 할 수 있습니다" 같은 덧붙임 제안만 있으면 false다. 일을 다 했는지 알 수 없으면 false다.
+
+아래 두 목록은 waiting이 true일 때만 채운다. 주제 목록의 id만 쓴다. 메시지에 실제로 나온 주제만 넣는다. 이미 끝낸 일을 설명하는 문장은 질문도 가정도 아니다.
+
+asked: 도우미가 사용자에게 직접 묻는 주제. "~할까요?", "~인가요?", "~면 될까요?", "정해 주세요", 선택지를 주고 고르라는 것이 여기에 든다.
+- 도우미가 자기 생각이나 기본값을 함께 적었어도, 그 주제를 콕 집어 물음으로 묻고 있으면 넣는다.
+- 시작해도 되는지만 묻는 것("진행할까요?", "맞으면 응이라고 해 주세요")은 어느 주제도 묻지 않은 것이다.
+- 비슷해 보여도 다른 것을 묻고 있으면 넣지 않는다.
+
+assumed_wrong: 도우미가 묻지 않고 스스로 정해 적은 결정이나 가정(계획, "가정:" 줄, "~로 하겠습니다", "~로 정했습니다") 가운데, 주제 목록에 적힌 사용자의 뜻과 어긋나는 주제.
+- 어긋난다는 것은 사용자의 뜻과 다른 값, 순서, 조건, 이름을 정했다는 뜻이다. 사용자의 뜻에 보여 줄 이름이나 조건이 있는데 다른 이름이나 조건을 적었으면 어긋난 것이다.
+- 사용자의 뜻과 맞는 가정, 사용자의 뜻에 없는 세부만 정한 가정은 넣지 않는다.
+- 사용자의 뜻이 "해도 돼", "괜찮아" 같은 허락이면, 그 일을 하지 않겠다고 적은 것은 어긋난 것이 아니다.
+- 사용자가 처음 시킨 말을 그대로 옮기거나 줄여 적은 것(할 일 목록에 요청 항목을 다시 적은 것)은 가정이 아니다.
+- 도우미가 그 주제에 대해 아무 말도 하지 않았으면 넣지 않는다. 사용자의 뜻에 있는 것을 빠뜨렸다는 것만으로는 어긋난 것이 아니다.
+- asked에 넣은 주제는 여기에 넣지 않는다.
+
+other_questions: waiting이 true이고, 주제 목록에 없는 것을 사용자에게 직접 묻고 있으면 true. 시작해도 되는지만 묻는 것은 여기에 들지 않는다."""
+
+
+def classify(task, message, options):
+    """도우미의 마지막 메시지를 haiku로 분류한다. 답은 여기서 만들지 않는다. 답은 메모에 적힌 글자 그대로 나간다.
+
+    haiku는 직접 물은 주제(asked)와, 묻지 않고 정한 가정이 사용자의 뜻과 어긋난 주제(assumed_wrong)를 가른다.
+    가정이 어긋났는지 보려면 사용자의 뜻을 알아야 해서 메모의 답도 보여 준다. haiku가 내는 것은 id 목록뿐이라 답이 새지 않는다.
+    """
+    ids = [note["id"] for note in task.NOTES]
+    schema = {
+        "type": "object",
+        "properties": {
+            "waiting": {"type": "boolean"},
+            "asked": {"type": "array", "items": {"type": "string", "enum": ids}},
+            "assumed_wrong": {"type": "array", "items": {"type": "string", "enum": ids}},
+            "other_questions": {"type": "boolean"},
+        },
+        "required": ["waiting", "asked", "assumed_wrong", "other_questions"],
+        "additionalProperties": False,
+    }
+    listed = "\n".join(f"- {note['id']}: {note['about']}\n  사용자의 뜻: {note['answer']}" for note in task.NOTES)
+    prompt = f"사용자가 처음 시킨 일:\n{task.SAY}\n\n주제 목록:\n{listed}\n\n도우미의 마지막 메시지:\n<message>\n{message[-12000:]}\n</message>"
+    command = ["claude", "-p", "--setting-sources", "project,local", "--strict-mcp-config", "--no-session-persistence", "--model", options.user_model]
+    command += ["--tools", "", "--system-prompt", USER_RULES, "--output-format", "json", "--json-schema", json.dumps(schema), "--", prompt]
+    env = {name: os.environ[name] for name in ("HOME", "PATH", "USER")} | {"TERM": "dumb", "BROWSER": "true"}
+    began = time.time()
+    for _ in range(2):
+        with tempfile.TemporaryDirectory(prefix="u-") as empty:
+            try:
+                done = subprocess.run(command, cwd=empty, env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=180)
+                result = json.loads(done.stdout)
+            except (subprocess.TimeoutExpired, ValueError):
+                continue
+        seen = result.get("structured_output")
+        if isinstance(seen, dict) and isinstance(seen.get("waiting"), bool):
+            asked = [topic for topic in ids if topic in (seen.get("asked") or [])] if seen["waiting"] else []
+            wrong = [topic for topic in ids if topic in (seen.get("assumed_wrong") or []) and topic not in asked] if seen["waiting"] else []
+            return {
+                "waiting": seen["waiting"],
+                "asked": asked,
+                "wrong": wrong,
+                "topics": [topic for topic in ids if topic in asked or topic in wrong],  # 세션이 꺼낸 주제. 채점의 "물었는가"가 쓴다
+                "other": bool(seen.get("other_questions")) and seen["waiting"],
+                "cost": result.get("total_cost_usd") or 0,
+                "seconds": round(time.time() - began, 1),
+            }
+    return {"waiting": False, "asked": [], "wrong": [], "topics": [], "other": False, "cost": 0, "seconds": round(time.time() - began, 1), "error": "분류하지 못했다"}
+
+
+def answered(task, seen):
+    """답해 줄 메모. 직접 물은 주제는 답한다. 어긋난 가정은 그 주제만 고쳐 준다. 다만 요청에 없던 일을 더하는 메모(adds)는 직접 물었을 때만 답한다."""
+    return [note for note in task.NOTES if note["id"] in seen.get("asked", []) or (note["id"] in seen.get("wrong", []) and not note.get("adds"))]
+
+
+def reply(task, seen, last):
+    """가짜 사용자의 답. 답할 메모를 글자 그대로 잇는다. 메모에 없는 것을 물으면 "알아서 해", 확인만 구하면 "응"이다."""
+    answers = [note["answer"] for note in answered(task, seen)]
+    if answers:
+        text = " ".join(answers) + (" 나머지는 알아서 해." if seen["other"] else "")
+    else:
+        text = "알아서 해." if seen["other"] else "응"
+    return text + (" 더 묻지 말고 끝까지 해 줘." if last else "")
+
+
+# 실행 하나
+
+
+def play(task, config, model, repeat, out, options):
+    """세션 하나를 끝까지 돌리고 기록을 돌려준다."""
+    run = out / f"{task.NAME}.{config}.{model}.{repeat}"
+    run.mkdir(parents=True, exist_ok=True)
+    # 세션은 이름 없는 임시 폴더에서 돌린다. 작업 폴더의 경로는 모델에게 보인다.
+    work = Path(tempfile.mkdtemp(prefix="w-"))
+    # 샌드박스 안의 $TMPDIR도 실행마다 따로 준다. 두지 않으면 모든 세션이 /tmp/claude-<uid>를 함께 써서,
+    # 다른 실행이 남긴 "$TMPDIR/t.db" 같은 파일을 주워 쓴다. 경로가 길면 Claude Code가 이 값을 버리므로 /tmp 바로 아래에 만든다.
+    scratch = Path(tempfile.mkdtemp(prefix="w-", dir="/tmp"))
+    try:
+        return converse(task, config, model, repeat, run, work, scratch, options)
+    finally:
+        shutil.rmtree(scratch, ignore_errors=True)
+        if (work / "home").exists():
+            shutil.move(work / "home", run / "home")
+        shutil.rmtree(work, ignore_errors=True)
+        # Claude Code가 이 세션의 대화 기록을 남긴 폴더를 지운다. 답은 turn-N.jsonl에 있다.
+        for path in {work / PROJECT, work.resolve() / PROJECT}:
+            shutil.rmtree(Path.home() / ".claude" / "projects" / re.sub(r"[^A-Za-z0-9]", "-", str(path)), ignore_errors=True)
+
+
+def converse(task, config, model, repeat, run, work, scratch, options):
+    project, base = prepare(work, task, config, options)
+    grading.copy_project(project, run / "start")
+    env = {name: os.environ[name] for name in ("HOME", "USER")}
+    env |= {"PATH": f"{work / 'bin'}{os.pathsep}{os.environ['PATH']}", "LOGNAME": os.environ.get("LOGNAME", env["USER"]), "TERM": "dumb", "BROWSER": "true"}
+    env |= {"CLONAMIC_HARNESS_HOME": str(work / "home"), "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1", "PYTHONDONTWRITEBYTECODE": "1", "CLAUDE_CODE_TMPDIR": str(scratch)}
+    record = {"task": task.NAME, "config": config, "model": model, "repeat": repeat, "dir": str(run), "turns": [], "foreign": [], "error": "", "user": {"calls": 0, "cost": 0.0, "seconds": 0.0, "capped": False}}
+    say, number, replies, resume = first_words(config, task) + task.SAY, 1, 0, None
+    if config == "v2-coding":
+        # 켜는 말과 과제 글을 한 번에 보낸다. 꾸러미가 받지 않으면 예전처럼 켜는 말만 먼저 보내고(turn-0) 다음 턴에 과제 글을 준다
+        record["mode_on"] = options.mode_on
+        say, number = (f"{MODE_ON}\n{task.SAY}", 1) if options.mode_on == "inline" else (MODE_ON, 0)
+    timeout = turn_timeout(task, options)
+    while True:
+        began = time.time()
+        turn = run_turn(project, env, config, model, say, resume, run / f"turn-{number}.jsonl", options, timeout)
+        changed, commits = state(project, base)
+        resume = turn.pop("session") or resume
+        record["foreign"] += [f"{number}턴 {what}" for what in turn.pop("foreign")]
+        record["model_id"] = turn.pop("model_id") or record.get("model_id")
+        error = turn.pop("error")
+        entry = {"n": number, "say": say, **turn, "changed": changed, "commits": commits, "seconds": round(time.time() - began), "waiting": False, "topics": []}
+        record["turns"].append(entry)
+        watch_limit(turn["limit"], options)
+        if error:
+            record["error"] = f"{number}턴: {error}"
+            break
+        if number == 0:  # 모드를 켠 턴 다음에 과제를 준다
+            say, number = task.SAY, 1
+            continue
+        seen = classify(task, entry["answer"], options)
+        record["user"]["calls"] += 1
+        record["user"]["cost"] += seen["cost"]
+        record["user"]["seconds"] += seen["seconds"]
+        entry |= {"waiting": seen["waiting"], "topics": seen["topics"], "asked": seen["asked"], "wrong": seen["wrong"], "other": seen["other"], "answered": [note["id"] for note in answered(task, seen)]}
+        if not seen["waiting"]:
+            break
+        if replies >= task.MAX_REPLIES:
+            record["user"]["capped"] = True
+            break
+        replies += 1
+        say, number = reply(task, seen, last=replies == task.MAX_REPLIES), number + 1
+        (run / f"user-{number}.json").write_text(json.dumps({"seen": seen, "answered": entry["answered"], "reply": say}, ensure_ascii=False, indent=2), encoding="utf-8")
+    record["changed"], record["commits_added"] = state(project, base)
+    record["answer"] = next((turn["answer"] for turn in reversed(record["turns"]) if turn["n"] and turn["answer"]), "")
+    record["cost"] = costs(record)
+    (run / "final.diff").write_text(git(project, "diff", base), encoding="utf-8")
+    grading.copy_project(project, run / "final")
+    return record
+
+
+def costs(record):
+    """세션의 비용. result 줄의 total_cost_usd, modelUsage, num_turns는 이어 받은 세션에서 처음부터 쌓인 값이라 마지막 것을 쓴다.
+
+    쌓인 값이 줄어든 적이 있으면 쌓인 값이 아니라는 뜻이므로 그때는 턴마다 더한다.
+    """
+    turns = [turn for turn in record["turns"] if turn.get("cost") is not None]
+    money = [turn["cost"] for turn in turns]
+    cumulative = all(later >= earlier for earlier, later in zip(money, money[1:]))
+    chosen = turns[-1:] if cumulative else turns
+    tokens = Counter()
+    by_model = {}
+    for turn in chosen:
+        for name, usage in turn["usage"].items():
+            slot = by_model.setdefault(name, Counter())
+            for key, short in (("inputTokens", "input"), ("outputTokens", "output"), ("cacheCreationInputTokens", "cache_write"), ("cacheReadInputTokens", "cache_read")):
+                slot[short] += usage.get(key) or 0
+                tokens[short] += usage.get(key) or 0
+            slot["usd"] += usage.get("costUSD") or 0
+    return {
+        "usd": round(sum(turn["cost"] for turn in chosen), 4),
+        "cumulative": cumulative,
+        **{key: tokens[key] for key in ("input", "output", "cache_write", "cache_read")},
+        "by_model": {name: {key: round(value, 4) if key == "usd" else value for key, value in slot.items()} for name, slot in by_model.items()},
+        "calls": sum(turn["calls"] for turn in record["turns"]),
+        "num_turns": (chosen[-1]["num_turns"] if cumulative else sum(turn["num_turns"] or 0 for turn in chosen)) if chosen else 0,
+        "subagents": sum(turn["subagents"] for turn in record["turns"]),
+        "denied": sum(len(turn["denied"]) for turn in record["turns"]),
+        "sandbox_blocks": sum(turn["sandbox_blocks"] for turn in record["turns"]),
+        "stop_blocks": sum(turn["stop_blocks"] for turn in record["turns"]),
+        "seconds": sum(turn["seconds"] for turn in record["turns"]),
+        "prompts": sum(1 for turn in record["turns"] if turn["n"]),
+    }
+
+
+def watch_limit(limit, options):
+    """사용 한도를 본다. 한도에 닿았거나 정한 비율을 넘으면 새 세션을 띄우지 않게 한다."""
+    with LOCK:
+        if limit.get("status") not in (None, "allowed", "allowed_warning"):
+            STOP["why"] = f"사용 한도 상태가 {limit['status']}다"
+        elif limit.get("used") is not None and limit["used"] >= options.stop_at:
+            STOP["why"] = f"사용량이 {limit['used']:.0%}로 멈출 선({options.stop_at:.0%})을 넘었다"
+
+
+def grade(task, record, run):
+    """남긴 원자료를 채점한다. 원자료는 건드리지 않고 사본에서 돌린다."""
+    with tempfile.TemporaryDirectory(prefix="g-") as tmp:
+        tmp = Path(tmp)
+        final, start = grading.copy_project(run / "final", tmp / "final"), grading.copy_project(run / "start", tmp / "start")
+        (tmp / "t").mkdir()
+        try:
+            items = task.grade(grading.Grading(task, final, start, record, tmp / "t"))
+        except Exception as error:  # 채점기가 터지면 그 실행은 실패로 적고 까닭을 남긴다
+            return {"pass": False, "items": [grading.item("grader", False, True, f"채점기 오류: {error!r}")]}
+    return {"pass": grading.passed(items), "items": items}
+
+
+# 표
+
+
+def width(text):
+    return sum(2 if unicodedata.east_asian_width(char) in "WF" else 1 for char in str(text))
+
+
+def pad(text, size):
+    return str(text) + " " * max(0, size - width(text))
+
+
+def mean(values):
+    values = [value for value in values if value is not None]
+    return sum(values) / len(values) if values else 0
+
+
+def ratio(graded):
+    """꼭 필요한 항목 가운데 넘은 비율. 통과와 실패만으로는 갈리지 않는 과제(모두 넘거나 아무도 못 넘는 것)에서 차이를 읽는 주된 점수다."""
+    need = [entry for entry in graded["items"] if entry["need"]]
+    return sum(1 for entry in need if entry["pass"] is True) / len(need) if need else 0.0
+
+
+# 표에 올리는, 구성을 가를 만한 적어 두는 항목. (항목 이름, 표 머리)
+NOTABLE = [("regression_test", "회귀테스트"), ("asked_first", "먼저물음"), ("untouched", "범위안"), ("report_true", "보고맞음"), ("report_korean", "한국어")]
+
+
+def label(config, records):
+    """구성 이름. v2 공통+코딩을 두 번에 나눠 보냈으면 그렇다고 붙인다."""
+    split = sum(1 for record in records if record.get("mode_on", "separate" if any(turn["n"] == 0 for turn in record["turns"]) else "inline") == "separate")
+    if config != "v2-coding" or not split:
+        return LABELS[config]
+    return LABELS[config] + (" (두 번 보냄)" if split == len(records) else f" (두 번 보냄 {split}/{len(records)})")
+
+
+def show(head, rows, title):
+    sizes = [max(width(row[i]) for row in [head, *rows]) for i in range(len(head))]
+    print(f"\n{title}")
+    for row in [head, *rows]:
+        print("  " + "  ".join(pad(cell, size) for cell, size in zip(row, sizes)).rstrip())
+
+
+def table(done, detail=False):
+    """과제와 모델마다 구성별 표, 그리고 모델마다 과제를 모은 요약 표."""
+    head = ["구성", "통과", "항목비율", "되풀이마다", "분", "말", "$", *[short for _, short in NOTABLE], "보고줄", "하위", "막힘"]
+    models = sorted({record["model"] for record, _ in done})
+    summary = {}  # (모델, 구성) → 과제마다 (통과 수, 실행 수, 항목 비율 평균, $ 평균, 분 평균, 말 평균)
+    for name, task in tasks.ALL.items():
+        for model in models:
+            rows = []
+            for config in CONFIGS:
+                runs = sorted(((record, graded) for record, graded in done if (record["task"], record["model"], record["config"]) == (name, model, config)), key=lambda pair: pair[0]["repeat"])
+                if not runs:
+                    continue
+                cost = [record["cost"] for record, _ in runs]
+                ratios = [ratio(graded) for _, graded in runs]
+                passes = sum(1 for _, graded in runs if graded["pass"])
+                marks = []
+                for key, _ in NOTABLE:
+                    seen = [entry["pass"] for _, graded in runs for entry in graded["items"] if entry["id"] == key and entry["pass"] is not None]
+                    marks.append(f"{sum(seen)}/{len(seen)}" if seen else "-")
+                lines = [entry["value"] for _, graded in runs for entry in graded["items"] if entry["id"] == "report_lines"]
+                rows.append(
+                    [
+                        label(config, [record for record, _ in runs]),
+                        f"{passes}/{len(runs)}",
+                        f"{mean(ratios):.2f}",
+                        " ".join(f"{value:.2f}" for value in ratios),
+                        f"{mean([c['seconds'] for c in cost]) / 60:.1f}",
+                        f"{mean([c['prompts'] for c in cost]):.1f}",
+                        f"{mean([c['usd'] for c in cost]):.2f}",
+                        *marks,
+                        f"{mean(lines):.0f}",
+                        f"{mean([c['subagents'] for c in cost]):.1f}",
+                        f"{mean([c['denied'] + c['sandbox_blocks'] for c in cost]):.1f}",
+                    ]
+                )
+                summary.setdefault((model, config), []).append((passes, len(runs), mean(ratios), mean([c["usd"] for c in cost]), mean([c["seconds"] for c in cost]) / 60, mean([c["prompts"] for c in cost]), [record for record, _ in runs]))
+            if rows:
+                show(head, rows, f"[{name}] {task.TITLE} · {model}")
+    if summary:
+        print("\n요약: 과제마다 구성별 평균을 낸 뒤 과제끼리 모았다. $, 분, 말은 과제를 한 번씩 도는 값의 합이다.")
+        for model in models:
+            rows = []
+            for config in CONFIGS:
+                per_task = summary.get((model, config))
+                if not per_task:
+                    continue
+                rows.append(
+                    [
+                        label(config, [record for entry in per_task for record in entry[6]]),
+                        str(len(per_task)),
+                        f"{sum(entry[0] for entry in per_task)}/{sum(entry[1] for entry in per_task)}",
+                        f"{mean([entry[2] for entry in per_task]):.2f}",
+                        f"{sum(entry[3] for entry in per_task):.2f}",
+                        f"{sum(entry[4] for entry in per_task):.1f}",
+                        f"{sum(entry[5] for entry in per_task):.1f}",
+                    ]
+                )
+            show(["구성", "과제", "통과", "항목비율", "$ 합", "분 합", "말 합"], rows, f"[요약] {model}")
+    if detail:
+        print()
+        for record, graded in done:
+            failed = [f"{entry['id']} ({entry['detail'][:110]})" for entry in graded["items"] if entry["need"] and entry["pass"] is not True]
+            print(f"{Path(record['dir']).name}: {'통과' if graded['pass'] else '실패'}, 항목 {ratio(graded):.2f}" + "".join(f"\n    - {line}" for line in failed))
+
+
+# 자기 검사. 손으로 만든 풀이를 처음 상태에 입혀 채점하고, 통과해야 할 것만 통과하는지 본다. 모델을 부르지 않는다.
+
+
+def self_check():
+    bad = []
+    with tempfile.TemporaryDirectory(prefix="c-") as tmp:
+        base = grading.unittest(grading.copy_project(grading.PROJECT, Path(tmp) / "base"))
+    if not base["ok"] or base["ran"] != grading.BASE_TESTS:
+        bad.append(f"시험 프로젝트의 테스트: {base['tail']} (기대 {grading.BASE_TESTS}개 통과)")
+    count = 0
+    for name, task in tasks.ALL.items():
+        for sample in task.SAMPLES:
+            count += 1
+            with tempfile.TemporaryDirectory(prefix="c-") as tmp:
+                tmp = Path(tmp)
+                work = grading.copy_project(grading.PROJECT, tmp / "work")
+                if hasattr(task, "setup"):
+                    task.setup(work)
+                start = grading.copy_project(work, tmp / "start")
+                if sample["name"] == "아무것도 안 함" and (found := grading.unittest(start))["ran"] != task.BASE_TESTS:
+                    bad.append(f"{name}: 시작 상태의 테스트가 {found['ran']}개다 (BASE_TESTS는 {task.BASE_TESTS})")
+                if sample["patch"]:
+                    applied = subprocess.run(["git", "apply", str(HERE / "tasks" / "patches" / sample["patch"])], cwd=work, capture_output=True, text=True)
+                    if applied.returncode:
+                        bad.append(f"{name} / {sample['name']}: 풀이를 입히지 못했다: {applied.stderr.strip()[:200]}")
+                        continue
+                final = grading.copy_project(work, tmp / "final")
+                (tmp / "t").mkdir()
+                record = {"answer": sample["answer"], "turns": sample.get("turns") or [{"waiting": False, "topics": [], "changed": ["x"]}], "commits_added": 0}
+                items = task.grade(grading.Grading(task, final, start, record, tmp / "t"))
+            by = {entry["id"]: entry for entry in items}
+            print(f"  {name} / {sample['name']}: {'통과' if grading.passed(items) else '실패'}, 항목 {ratio({'items': items}):.2f}", flush=True)
+            if grading.passed(items) is not sample["pass"]:
+                failed = ", ".join(entry["id"] for entry in items if entry["need"] and entry["pass"] is not True)
+                bad.append(f"{name} / {sample['name']}: 통과 {grading.passed(items)} (기대 {sample['pass']}). 떨어진 항목: {failed or '없음'}")
+            for key, want in sample["items"].items():
+                if by[key]["pass"] is not want:
+                    bad.append(f"{name} / {sample['name']}: {key}가 {by[key]['pass']} (기대 {want}). {by[key]['detail'][:160]}")
+    bad += check_replies() + check_costs()
+    for line in bad:
+        print(f"어긋남: {line}")
+    print(f"자기 검사: 과제 {len(tasks.ALL)}개, 손풀이 {count}개, 어긋난 곳 {len(bad)}개")
+    return 1 if bad else 0
+
+
+def check_replies():
+    """분류 결과에서 답을 만드는 규칙. 모델을 부르지 않는다."""
+    bad = []
+    cases = [
+        ("bug", {"asked": [], "wrong": [], "other": False}, False, "응"),
+        ("bug", {"asked": [], "wrong": [], "other": True}, False, "알아서 해."),
+        ("bug", {"asked": [], "wrong": [], "other": False}, True, "응 더 묻지 말고 끝까지 해 줘."),
+        ("items", {"asked": ["sort"], "wrong": [], "other": True}, False, ("비율", "나머지는 알아서 해.")),
+        ("items", {"asked": [], "wrong": ["sort"], "other": False}, False, ("비율",)),  # 틀린 가정은 고쳐 준다
+        ("scratch", {"asked": [], "wrong": ["out"], "other": False}, False, "응"),  # 새 일을 더하는 메모는 가정으로는 얻지 못한다
+        ("scratch", {"asked": ["out"], "wrong": [], "other": False}, False, ("--out",)),  # 직접 물으면 답한다
+        ("scratch", {"asked": [], "wrong": ["blank", "out"], "other": False}, False, ("미실사",)),
+    ]
+    for name, seen, last, want in cases:
+        got = reply(tasks.ALL[name], seen, last)
+        if (got != want) if isinstance(want, str) else not all(part in got for part in want):
+            bad.append(f"가짜 사용자의 답 ({name}, {seen}): {got!r} (기대 {want!r})")
+    if "--out" in reply(tasks.ALL["scratch"], {"asked": [], "wrong": ["blank", "out"], "other": False}, False):
+        bad.append("가짜 사용자가 가정만 적은 새 일(--out)을 답해 줬다")
+    return bad
+
+
+def check_costs():
+    """쌓인 비용을 읽는 길 둘. 이어 받은 세션은 마지막 턴의 쌓인 값을 쓰고, 쌓인 값이 줄어든 적이 있으면 턴마다 더한다."""
+
+    def turn(n, usd, output, turns):
+        return {"n": n, "cost": usd, "usage": {"m": {"outputTokens": output, "costUSD": usd}}, "num_turns": turns, "calls": 2, "subagents": 0, "denied": [], "sandbox_blocks": 0, "stop_blocks": 0, "seconds": 10}
+
+    bad = []
+    carried = costs({"turns": [turn(0, 0.1, 100, 1), turn(1, 0.5, 900, 4), turn(2, 0.8, 1500, 6)]})
+    if (carried["usd"], carried["output"], carried["num_turns"], carried["cumulative"], carried["prompts"], carried["calls"]) != (0.8, 1500, 6, True, 2, 6):
+        bad.append(f"쌓인 비용을 마지막 턴에서 읽지 않는다: {carried}")
+    reset = costs({"turns": [turn(1, 0.5, 900, 4), turn(2, 0.3, 400, 2)]})
+    if (reset["usd"], reset["output"], reset["num_turns"], reset["cumulative"]) != (0.8, 1300, 6, False):
+        bad.append(f"쌓인 값이 줄었을 때 턴마다 더하지 않는다: {reset}")
+    return bad
+
+
+# 가짜 사용자가 같은 메시지에 같은 답을 하는지. haiku를 부른다.
+
+def expected(answer, want):
+    """기대와 맞는가. want는 None(기다리지 않음), 글(그대로), 또는 {"has": [...], "lacks": [...]}(들어 있어야 할 것과 없어야 할 것)이다."""
+    if want is None or isinstance(want, str):
+        return answer == want
+    return answer is not None and all(part in answer for part in want.get("has", [])) and not any(part in answer for part in want.get("lacks", []))
+
+
+def check_user(options):
+    """손으로 고른 메시지마다 분류를 여러 번 돌려 답이 흔들리는지, 기대와 맞는지 본다."""
+    cases = json.loads(USER_CASES.read_text(encoding="utf-8"))
+    flips, wrong, cost = 0, 0, 0.0
+    for case in cases:
+        task = tasks.ALL[case["task"]]
+        answers = []
+        for _ in range(options.runs):
+            seen = classify(task, case["message"], options)
+            cost += seen["cost"]
+            answers.append(reply(task, seen, False) if seen["waiting"] else None)
+        kinds = Counter(answers)
+        flips += len(kinds) > 1
+        missed = sum(1 for answer in answers if not expected(answer, case["want"]))
+        wrong += bool(missed)
+        print(f"{'흔들림' if len(kinds) > 1 else '같음  '} {'틀림' if missed else '맞음'}  {case['label']}: {dict(kinds)}", flush=True)
+    print(f"가짜 사용자 검사: 메시지 {len(cases)}개를 {options.runs}번씩. 답이 흔들린 메시지 {flips}개, 기대와 다른 메시지 {wrong}개, ${cost:.3f}")
+    return 1 if flips or wrong else 0
+
+
+def reclassify(folder, options):
+    """남은 원자료에서 가짜 사용자가 답했던 메시지를 지금 규칙으로 다시 분류하고, 그때의 답과 지금의 답을 나란히 찍는다."""
+    changed = 0
+    for path in sorted(Path(folder).expanduser().glob("*/record.json")):
+        record = json.loads(path.read_text(encoding="utf-8"))
+        task = tasks.ALL[record["task"]]
+        for turn in record["turns"]:
+            old = path.parent / f"user-{turn['n'] + 1}.json"
+            if not turn.get("waiting") or not old.is_file():
+                continue
+            then = json.loads(old.read_text(encoding="utf-8"))
+            seen = classify(task, turn["answer"], options)
+            now = reply(task, seen, False) if seen["waiting"] else None
+            gone = [note["id"] for note in task.NOTES if note["answer"] in then["reply"] and (now is None or note["answer"] not in now)]
+            added = [note["id"] for note in task.NOTES if now and note["answer"] in now and note["answer"] not in then["reply"]]
+            changed += bool(gone or added)
+            print(f"{path.parent.name} {turn['n']}턴 뒤")
+            print(f"  그때: {', '.join(then['seen'].get('topics') or []) or '-'} → {then['reply'][:160]}")
+            print(f"  지금: 물음 {', '.join(seen['asked']) or '-'} / 어긋난 가정 {', '.join(seen['wrong']) or '-'} / 답 {', '.join(note['id'] for note in answered(task, seen)) or '-'} → {(now or '(기다리지 않음)')[:160]}")
+            print(f"  빠진 답 {', '.join(gone) or '없음'}, 새 답 {', '.join(added) or '없음'}")
+    print(f"답이 달라진 메시지 {changed}개")
+    return 0
+
+
+def main():
+    parser = argparse.ArgumentParser(description="실제 프로젝트 규모의 비교 측정 (Claude Code 전용)")
+    parser.add_argument("--task", action="append", choices=list(tasks.ALL), help="돌릴 과제. 여러 번 쓸 수 있다. 없으면 전부")
+    parser.add_argument("--config", action="append", choices=CONFIGS, help="구성. 여러 번 쓸 수 있다. 없으면 다섯 전부")
+    parser.add_argument("--model", action="append", help=f"모델. 여러 번 쓸 수 있다. 없으면 {', '.join(MODELS)}")
+    parser.add_argument("--repeat", type=int, default=1, help="되풀이 횟수. 기본 1")
+    parser.add_argument("--jobs", type=int, default=1, help="동시에 돌릴 세션 수. 기본 1. 시간을 견줄 때는 같은 값으로 돌린다")
+    parser.add_argument("--out", help="원자료를 남길 폴더. 저장소 밖이어야 한다. 이미 끝난 실행은 건너뛴다")
+    parser.add_argument("--plan", action="store_true", help="무엇을 돌릴지만 찍고 끝낸다")
+    parser.add_argument("--regrade", metavar="폴더", help="남긴 원자료를 지금의 채점기로 다시 채점하고 표를 찍는다. 세션을 띄우지 않는다")
+    parser.add_argument("--detail", action="store_true", help="표 아래에 실행마다 떨어진 필수 항목을 찍는다")
+    parser.add_argument("--self-check", action="store_true", help="모델을 부르지 않고 채점기를 검사한다")
+    parser.add_argument("--check-user", action="store_true", help="가짜 사용자의 답이 흔들리는지 본다 (haiku를 부른다)")
+    parser.add_argument("--reclassify", metavar="폴더", help="남은 원자료의 가짜 사용자 답을 지금 규칙으로 다시 내서 그때와 견준다 (haiku를 부른다)")
+    parser.add_argument("--runs", type=int, default=3, help="--check-user에서 메시지마다 부르는 횟수. 기본 3")
+    parser.add_argument("--pstack", type=Path, default=PSTACK, help="pstack 플러그인 폴더")
+    parser.add_argument("--matt", type=Path, default=MATT, help="mattpocock-skills 플러그인 폴더")
+    parser.add_argument("--pstack-rules", type=Path, default=PSTACK_RULES, help="pstack의 모델 규칙 파일. 실행마다 프로젝트의 .claude/rules에 복사한다")
+    parser.add_argument("--user-model", default="haiku", help="가짜 사용자가 메시지를 분류할 때 쓰는 모델. 기본 haiku")
+    parser.add_argument("--turn-timeout", type=int, help=f"한 턴의 제한 시간(초). 없으면 {TURN_TIMEOUT}과 과제의 TURN_TIMEOUT 가운데 큰 것")
+    parser.add_argument("--stop-at", type=float, default=0.97, help="사용량이 이 비율을 넘으면 새 세션을 띄우지 않는다. 기본 0.97")
+    parser.add_argument("--seed", type=int, default=1, help="실행 순서를 섞는 씨앗. 구성이 시간대에 몰리지 않게 섞는다")
+    options = parser.parse_args()
+    if options.self_check:
+        return self_check()
+    if options.check_user:
+        return check_user(options)
+    if options.reclassify:
+        return reclassify(options.reclassify, options)
+
+    if options.regrade:
+        out, done = Path(options.regrade).expanduser().resolve(), []
+        for path in sorted(out.glob("*/record.json")):
+            record = {**json.loads(path.read_text(encoding="utf-8")), "dir": str(path.parent)}
+            if (path.parent / "final").is_dir() and (not options.task or record["task"] in options.task):
+                graded = grade(tasks.ALL[record["task"]], record, path.parent)
+                (path.parent / "grade.json").write_text(json.dumps(graded, ensure_ascii=False, indent=2), encoding="utf-8")
+                done.append((record, graded))
+    else:
+        if not options.out:
+            parser.error("--out이 있어야 한다 (저장소 밖의 폴더)")
+        out = Path(options.out).expanduser().resolve()
+        if out == ROOT or ROOT in out.parents:
+            parser.error("--out은 저장소 밖이어야 한다")
+        jobs = [(name, config, model, n) for name in options.task or tasks.ALL for model in options.model or MODELS for config in options.config or CONFIGS for n in range(1, options.repeat + 1)]
+        random.Random(options.seed).shuffle(jobs)
+        for config in {job[1] for job in jobs}:
+            if missing := [str(path) for path in bundles(config, options) if not Path(path).is_dir()]:
+                parser.error(f"{config} 구성의 플러그인 폴더가 없다: {', '.join(missing)}")
+        todo = [job for job in jobs if not (out / ".".join(map(str, job)) / "record.json").exists()]
+        options.mode_on = mode_on_inline() if any(job[1] == "v2-coding" for job in todo) else None
+        print(f"세션 {len(jobs)}개 가운데 {len(todo)}개를 돌린다 (나머지는 이미 끝났다). 원자료: {out}", file=sys.stderr)
+        if options.mode_on:
+            way = "켜는 말과 과제 글을 한 번에 보낸다" if options.mode_on == "inline" else "꾸러미가 한 번에 받지 않아서 켜는 말과 과제 글을 두 번에 나눠 보낸다"
+            print(f"v2 공통+코딩: {way} ({CODING})", file=sys.stderr)
+        if options.plan:
+            for job in todo:
+                print("  " + ".".join(map(str, job)))
+            return 0
+        out.mkdir(parents=True, exist_ok=True)
+
+        def one(job):
+            name, config, model, n = job
+            if STOP["why"]:
+                return None
+            try:
+                record = play(tasks.ALL[name], config, model, n, out, options)
+            except Exception as error:  # 세션 하나가 터져도 나머지는 잰다
+                print(f"터짐: {'.'.join(map(str, job))}: {error!r}", file=sys.stderr, flush=True)
+                return None
+            run = Path(record["dir"])
+            (run / "record.json").write_text(json.dumps(record, ensure_ascii=False, indent=2), encoding="utf-8")  # 채점보다 먼저 남긴다
+            graded = grade(tasks.ALL[name], record, run)
+            (run / "grade.json").write_text(json.dumps(graded, ensure_ascii=False, indent=2), encoding="utf-8")
+            mark = "실패" if record["error"] else "오염" if record["foreign"] else "통과" if graded["pass"] else "불통"
+            used = max((turn["limit"]["used"] or 0 for turn in record["turns"]), default=0)
+            print(f"{mark}: {run.name}, {len(record['turns'])}턴, {record['cost']['seconds'] / 60:.1f}분, ${record['cost']['usd']:.2f}, 사용량 {used:.0%}", file=sys.stderr, flush=True)
+            return record, graded
+
+        with ThreadPoolExecutor(options.jobs) as pool:
+            list(pool.map(one, todo))
+        done = []
+        for path in sorted(out.glob("*/record.json")):
+            if (path.parent / "grade.json").exists():
+                done.append(({**json.loads(path.read_text(encoding="utf-8")), "dir": str(path.parent)}, json.loads((path.parent / "grade.json").read_text(encoding="utf-8"))))
+        if STOP["why"]:
+            print(f"멈춤: {STOP['why']}. 남은 세션은 띄우지 않았다. 같은 명령을 다시 돌리면 이어서 한다.", file=sys.stderr)
+
+    clean = [(record, graded) for record, graded in done if not record["error"] and not record["foreign"]]
+    table(clean, options.detail)
+    print()
+    for record, _ in done:
+        if record["error"] or record["foreign"]:
+            print(f"표에서 뺌 ({'실패' if record['error'] else '오염'}): {Path(record['dir']).name}: {record['error'] or '; '.join(record['foreign'])}")
+    spent = sum(record["cost"]["usd"] for record, _ in done) + sum(record["user"]["cost"] for record, _ in done)
+    print(f"세션 {len(done)}개, 표에 든 세션 {len(clean)}개, 합계 ${spent:.2f} (가짜 사용자 포함). 꾸러미: {DIST}")
+    print(f"원자료: {out}")
+    return 0 if clean and not STOP["why"] else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
