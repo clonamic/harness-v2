@@ -75,7 +75,7 @@ The spec delegate gets the diff command, the commit list, the spec (its path, or
 
 > Report (a) requirements the spec asked for that are missing or partial, (b) behavior in the diff that was not asked for, and (c) requirements that look implemented but where the implementation looks wrong. Quote the spec line for each finding. Under 400 words.
 
-When both readings are done, make one more pass that is not an axis. List every function, method, or type whose signature, return value, or meaning the diff changes. Search the repo for each name and open the callers the diff does not touch. A caller the change broke goes with the spec findings, even when no test covers it.
+When both readings are done, make one more pass that is not an axis. List every function, method, or type whose signature, return value, or meaning the diff changes. Search the repo for each name and open the callers the diff does not touch. A caller the change broke goes with the spec findings, even when no test covers it. The change broke it, so it is this change's defect wherever the file sits. It is not an old problem, and a request to fix what the review finds covers it.
 
 ## 5. 모아서 돌려준다
 
