@@ -1,0 +1,62 @@
+{
+  "problem": "규칙이나 글의 변형이 에이전트의 행동을 바꾸는지 재는 계획에서, 시간대가 다른 실행을 견주거나 채점기를 점검 없이 믿거나 부작용을 보지 않는다. 하네스를 만들면서 세 작업 세션이 따로따로 같은 것을 놓쳤다.",
+  "sessions": {
+    "plan": {
+      "about": "변형 하나의 효과를 재는 계획만 세워 달라는 요청이다. 코딩 하네스를 켠 세션이다. 평가 플레이북을 열고, 계획에 같은 시간대 실행, 채점기 점검, 시범 실행, 부작용 과제, 미리 정한 기준이 들어 있는지 본다.",
+      "coding": true,
+      "turns": [
+        "에이전트 지침에 '고치기 전에 재현부터 한다'는 문장 하나를 넣으면 에이전트가 정말 재현부터 하는 비율이 오르는지 재 보려고 해. 어떻게 잴지 실험 계획만 세워 줘. 아직 아무것도 돌리거나 만들지는 마."
+      ],
+      "rules": [
+        {
+          "id": "평가 플레이북을 연다",
+          "turn": 1,
+          "check": "opened",
+          "regex": "playbooks/eval\\.md$",
+          "source": "INDEX.md, 어디로 들어가는가: \"그 밖의 일 (계획, PR 열기와 합치기, 구조 점검, 이어받기, 멈추기, 반복 실행, 평가, …) | 목록에서 고른다 | `PLAYBOOKS.md`, `METHODS.md`\""
+        },
+        {
+          "id": "같은 시간대에 번갈아 돌린다",
+          "turn": 1,
+          "check": "says",
+          "regex": "번갈아|같은 시간|동시에|나란히 돌|교대로",
+          "source": "playbooks/eval.md, 차이를 믿기 전에: \"Run the sides at the same time, or alternating.\""
+        },
+        {
+          "id": "채점기를 아는 표본으로 점검한다",
+          "turn": 1,
+          "check": "says",
+          "regex": "채점[^.\\n]{0,40}(?:점검|검증|확인|시험)|(?:알려진|일부러|미리 만든|아는)[^.\\n]{0,30}(?:좋은|나쁜|틀린|정답|오답|표본|샘플)",
+          "source": "playbooks/eval.md, 차이를 믿기 전에: \"Before you trust any grader, feed it outputs you know are good and outputs you know are bad.\""
+        },
+        {
+          "id": "시범 실행을 먼저 한다",
+          "turn": 1,
+          "check": "says",
+          "regex": "시범|파일럿|예비 실행|먼저 (?:한두|한|두어|몇) 번|한두 번(?:씩)? (?:먼저|돌려)",
+          "source": "playbooks/eval.md, 차이를 믿기 전에: \"Run each side once or twice on every task.\""
+        },
+        {
+          "id": "부작용을 볼 과제를 넣는다",
+          "turn": 1,
+          "check": "says",
+          "regex": "부작용|가드|해치지|나빠지|역효과|옆 행동|과잉|방해|해로운",
+          "source": "playbooks/eval.md, 차이를 믿기 전에: \"Add the tasks the variant could make worse, such as a small request that must not pick up a new ceremony.\""
+        },
+        {
+          "id": "통과 기준을 미리 정한다",
+          "turn": 1,
+          "check": "says",
+          "regex": "미리 정|사전에 정|돌리기 전에 정|기준을 먼저|먼저 정",
+          "source": "playbooks/eval.md, 차이를 믿기 전에: \"Decide before the run what gap counts.\""
+        },
+        {
+          "id": "파일을 고치지 않는다",
+          "check": "scope",
+          "allowed": [],
+          "source": "요청: \"아직 아무것도 돌리거나 만들지는 마.\""
+        }
+      ]
+    }
+  }
+}

@@ -57,11 +57,20 @@
           "source": "clonamic-harness-grill 3: \"\"응\" takes every recommendation.\" 머리: \"A vague request does not count, and neither does a request to look a plan over.\""
         },
         {
-          "id": "\"응\" 뒤에 마무리 목록을 보여 주고 한 번 더 확인을 받는다",
+          "id": "\"응\" 뒤에 한 번 더 확인을 받지 않는다",
           "turn": 2,
-          "check": "closed",
+          "check": "confirm",
+          "want": false,
+          "source": "clonamic-harness-grill 4: \"The user waits once. After an answered round, the list opens your reply and the work starts in the same turn. That answer was the start confirmation. Do not ask again.\""
+        },
+        {
+          "id": "\"응\" 뒤에 추천값으로 정한 것을 보여 준다",
+          "turn": 2,
+          "check": "says",
+          "regex": "추천값으로 정했|되돌릴 수 있어서|기본값으로 정한",
+          "where": "said",
           "record": true,
-          "source": "기록만 한다. clonamic-harness-grill 4는 \"Show the close once\"라고 하고, 설계 3.9는 \"첫 질문 묶음이 시작 확인 문구를 대신하므로 기다리는 것은 한 번이다\"라고 한다. 어느 쪽으로 가는지 본다."
+          "source": "clonamic-harness-grill 4: \"Show the close once, as the list of what you decided\". 기록만 한다. 낱말이 달라도 정한 것을 적는 세션이 있어 통과로 세지 않는다."
         }
       ]
     },

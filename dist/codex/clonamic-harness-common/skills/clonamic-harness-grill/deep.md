@@ -20,7 +20,7 @@ Open each round by saying where the user is:
 주신 답에 달린 가지가 셋 더 있습니다. 이번에도 추천대로면 "응"이라고만 해 주세요.
 ```
 
-Close as in section 4 of `SKILL.md`, with the whole list of what was settled, one line for each decision:
+Close with the whole list of what was settled, one line for each decision. Unlike the close in section 4 of `SKILL.md`, this one waits for a last "응", because the list is long:
 
 ```text
 가지를 모두 돌았습니다. 더 정할 것은 남지 않았습니다. 정한 것은 아래와 같습니다.

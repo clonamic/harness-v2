@@ -29,6 +29,16 @@ These hold for everything a candidate can see.
 6. **Check the chain from evidence, not self-report.** Find which files each candidate really opened: from its transcript when this environment keeps one for the delegates this session started, and otherwise from the shape of the code. Never search the histories of other sessions or other projects.
 7. **Read every output yourself**, end to end, and compare with the judge. Disagreement means a model is biased or the rubric is ambiguous. Before you trust the gap, ask what `principles/explain-the-number.md` asks of an eval result. Then synthesize.
 
+## 차이를 믿기 전에
+
+These hold for any comparison of two variants, with or without a judge.
+
+- **Pilot first.** Run each side once or twice on every task. A task that every side passes, or every side fails, cannot show a difference. Replace it or drop it before the full run.
+- **Same window.** Run the sides at the same time, or alternating. The model behind a name and the environment around it change without notice, so runs from different hours or days do not compare.
+- **Check the grader.** Prefer a check a script can make (a file's content, a pattern in the reply, a count) over a judge. Before you trust any grader, feed it outputs you know are good and outputs you know are bad. It must pass the first and fail the second.
+- **Guard the neighbors.** Add the tasks the variant could make worse, such as a small request that must not pick up a new ceremony. Promote the variant only when the guards hold.
+- **Set the bar first.** Decide before the run what gap counts. With ten to twenty runs a side, count only a gap you can see without statistics. Report a smaller one as no measurable difference.
+
 ## 보고
 
 Give the variant under test, the rubric, a note per candidate, the judge's verdict, your synthesis, and whether to promote the variant.

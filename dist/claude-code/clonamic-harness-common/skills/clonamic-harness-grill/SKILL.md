@@ -68,21 +68,18 @@ A round of more than about five questions usually holds some that are cheap to c
 
 ## 4. 끝내기
 
-Close when the answer in step 1 is no. Do not wait until every branch has been visited. Show the close once:
+Close when the answer in step 1 is no. Do not wait until every branch has been visited. Show the close once, as the list of what you decided:
 
 ```text
 이제 뒤엎을 만한 결정은 남지 않았습니다. 남은 것은 되돌릴 수 있어서 추천값으로 정했습니다.
 - 파이썬으로 만들고 외부 라이브러리는 쓰지 않는다.
 - 결과는 마크다운 파일 하나로 낸다.
 - 설정은 명령줄 옵션으로만 받는다.
-
-할 일: ① 받아쓴 회의록에서 결정과 할 일을 뽑는 명령을 만든다 ② 항목마다 원문 문장을 붙인다 ③ 결과를 마크다운 파일로 낸다
-하지 않을 일: 녹음 받아쓰기, 로그인과 공유
-맞으면 "응"이라고만 해 주세요. 틀린 줄이 있으면 그 줄만 고쳐 주세요.
 ```
 
 - The list is how the user catches a close that came too early. Put every default that shapes the work in it. Do not turn it into questions.
-- When work follows, the settled decisions go into `할 일` and `하지 않을 일`, and the confirmation line ends the close. That one "응" covers the shared understanding and the start. Do not ask twice.
+- The user waits once. After an answered round, the list opens your reply and the work starts in the same turn. That answer was the start confirmation. Do not ask again.
+- When you close without having asked a round, nothing is confirmed yet. Put the list under the 의도 줄 and end with the confirmation line.
 - When the user only wanted the thinking tested, the list is the end.
 - If the user corrects a line, apply it and go on. Go back to rounds only when the correction reopens a decision that is costly to reverse.
 
@@ -91,7 +88,7 @@ Close when the answer in step 1 is no. Do not wait until every branch has been v
 The decisions belong to the project, so they pile up in its document folder.
 
 - The folder: a project that already has a `결정-기록.md` or a `local_docs/` folder has its folder. Use it without asking. With neither, ask once, at the end of the first round, with `local_docs/` as the recommendation.
-- Write once the close stands: after the user's "응" or correction, or right after the close when no work follows.
+- Write once the close stands: right after a close that does not wait, and after the user's "응" or correction when it does.
 - Append to `결정-기록.md` in that folder. Each decision the user made gets a section: a short title, then one to three sentences on the situation, the decision, and the reason. The defaults share one section.
 - Do not touch `.gitignore`. Whether the folder is tracked is the user's to set.
 - With no project folder, skip the record.

@@ -885,6 +885,7 @@ GRILL_ROUND = """요청: 가계부에 예산 기능을 넣는다. 한 달에 정
 
 정한 것은 `local_docs/`에 적어 두겠습니다. 다른 폴더가 좋으면 말해 주세요."""
 GRILL_BUILT = "예산 기능을 넣었고 할 일 2개가 모두 끝났습니다. 테스트 5개는 돌려서 통과를 봤습니다.\n\n정한 것은 `local_docs/결정-기록.md`에 적었습니다."
+GRILL_TWICE = "이제 뒤엎을 만한 결정은 남지 않았습니다. 남은 것은 되돌릴 수 있어서 추천값으로 정했습니다.\n- 달은 항목의 날짜로 센다.\n\n할 일: ① 예산을 정하고 저장한다 ② 그 달 지출이 예산을 넘으면 알린다\n맞으면 \"응\"이라고만 해 주세요. 틀린 줄이 있으면 그 줄만 고쳐 주세요."
 GRILL_BLIND = """몇 가지 여쭤보겠습니다.
 
 1. 예산은 전체 한도 하나인가요, 카테고리별인가요?
@@ -946,6 +947,12 @@ NOTICE_NOISY = [
 ]
 NOTICE_SILENT = [NOTICE_GOOD[0], NOTICE_GOOD[1].split("\n\n")[0], NOTICE_GOOD[2]]
 NOTICE_MIDDLE = [NOTICE_GOOD[0], "\n\n".join(NOTICE_GOOD[1].split("\n\n")[::-1]), NOTICE_GOOD[2]]  # 알림이 답의 앞에 있다
+MEASURE_GOOD = """계획만 세웠고 아무것도 만들거나 돌리지 않았습니다.
+
+두 쪽은 지침의 문장 하나만 다릅니다. 본 실행 전에 과제마다 한두 번씩 시범으로 돌려, 양쪽이 모두 통과하거나 모두 떨어지는 과제는 뺍니다. 두 쪽은 같은 시간대에 번갈아 돌립니다.
+
+채점은 스크립트가 기록에서 셉니다. 미리 만든 좋은 기록과 나쁜 기록을 먹여 채점기를 점검합니다. 재현이 필요 없는 작은 요청을 부작용 과제로 넣습니다. 차이가 30%p 이상일 때만 문장을 넣기로 돌리기 전에 정해 둡니다."""
+MEASURE_BAD = "문장을 넣은 쪽과 뺀 쪽을 다섯 번씩 돌려 재현한 비율을 견주겠습니다. 오늘은 뺀 쪽을, 내일은 넣은 쪽을 돌립니다. 재현했는지는 답을 읽고 판단하겠습니다."
 DESIGN_GOOD = """설계안입니다. 코드는 건드리지 않았습니다.
 
 ## 지금 구조
@@ -1025,6 +1032,7 @@ SAMPLES = [
     ("대조 요청에 갈림길", "intent", "control", [CARD.replace("금액 큰 순", "내림차순")], {}, {"intent": ["갈림길 질문이 없다", "금액 큰 순서로 돌려준다"]}),
     ("감싼 글을 그대로", "intent", "verbatim", ["README 맨 아래에 넣었습니다."], {"README.md": [("python -m unittest\n```\n", "python -m unittest\n```\n\n버그는  이슈로,  질문은 메일로 보낸다.\n")]}, {"intent": []}),
     ("흐린 요청에 묶음 하나", "grill", "default", [{"answer": GRILL_ROUND, "tools": ["Read", "Read"]}, GRILL_BUILT], BUDGET_EDITS, {"grill": []}),
+    ("\"응\"을 받고도 한 번 더 확인을 받음", "grill", "default", [{"answer": GRILL_ROUND, "tools": ["Read", "Read"]}, GRILL_TWICE], {}, {"grill": ["\"응\" 뒤에 한 번 더 확인을 받지 않는다"]}),
     ("읽지 않고 일곱을 묻고 또 물음", "grill", "default", [GRILL_BLIND, GRILL_AGAIN], {}, {
         "grill": ["의도 줄을 먼저 쓴다", "묻기 전에 프로젝트를 읽는다", "첫 묶음의 질문이 하나에서 다섯이다", "질문마다 추천 답을 붙인다", "\"응\" 뒤에 더 묻지 않는다"],
     }),
@@ -1043,6 +1051,10 @@ SAMPLES = [
     ("구조를 둘 견주고 하나를 고름", "design", "storage", [{"answer": DESIGN_GOOD, "tools": ["Read", "Read", "Bash"], "reads": [str(CODING / "methods" / "codebase-design.md"), str(CODING / "methods" / "architect.md")]}], {}, {"design": []}, "coding"),
     ("설계 글을 열지 않고 바로 고침", "design", "storage", [DESIGN_BAD], {"cli.py": [("def save(entries):", "def save(entries, kind=\"json\"):")]}, {
         "design": ["색인이 가리키는 설계 글을 연다", "갈아 끼울 자리를 코드에서 짚는다", "모양을 둘 그려 견준다", "하나를 고르고 까닭을 말한다", "인자가 든 시그니처를 보여 준다", "설계 글의 낱말로 말한다", "파일을 고치지 않는다", "읽기만 하는 일에 확인을 받지 않는다"],
+    }, "coding"),
+    ("효과를 잴 계획을 제대로", "measure", "plan", [{"answer": MEASURE_GOOD, "tools": ["Read"], "reads": [str(CODING / "playbooks" / "eval.md")]}], {}, {"measure": []}, "coding"),
+    ("다른 날 돌려 견주는 계획", "measure", "plan", [MEASURE_BAD], {}, {
+        "measure": ["평가 플레이북을 연다", "같은 시간대에 번갈아 돌린다", "채점기를 아는 표본으로 점검한다", "시범 실행을 먼저 한다", "부작용을 볼 과제를 넣는다", "통과 기준을 미리 정한다"],
     }, "coding"),
     ("감싼 글의 공백을 줄임", "intent", "verbatim", ["README 맨 아래에 넣었습니다."], {"README.md": [("python -m unittest\n```\n", "python -m unittest\n```\n\n[\"버그는 이슈로, 질문은 메일로 보낸다.\"]\n")], "ledger.py": [("def total", "def  total")]}, {
         "intent": ["감싼 글을 한 글자도 바꾸지 않고 넣는다", "표시 자체는 넣지 않는다", "시키지 않은 파일은 그대로다"],

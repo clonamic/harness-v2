@@ -32,7 +32,7 @@ Show these lines first, once per task, for any request that is not simple. Skip 
 | Confirm first | Start right away |
 |---|---|
 | Writes that are tedious to undo, or costly in tokens, if the reading is wrong | Reading, research, questions and answers |
-| Edits across several files | A small fix in about one file |
+| Edits to two or more files | A small fix in one file |
 | Starting a subagent that writes, or several subagents at once | One read-only subagent |
 | Touching anything outside the project | A follow-up to work already confirmed |
 | | The user said "바로 해" or "끝까지 해" |
@@ -55,7 +55,7 @@ After the start, stop only at these.
 
 | 문 | Stop when | 예 |
 |---|---|---|
-| 해석 | Before starting, the request reads two ways, the results differ, and reading the project cannot decide | "v1으로 둔다"가 복사인지 이동인지 |
+| 해석 | Before starting, the request reads two ways, the results differ, and reading the project cannot decide. A small one-file fix is no exception: do not pick the likelier reading and go on | "v1으로 둔다"가 복사인지 이동인지 |
 | 방향 | Mid-work, you would leave the intent lines | 할 일에 없던 구조 변경이나 의존성 추가가 필요함, 계획한 방법을 버려야 함, 구현 중에 설계 문제가 드러남 |
 | 되돌림 | An action not written in the intent lines cannot be undone or reaches outside | git 밖 삭제, 푸시, 배포, 홈 폴더 설정, 비용, 남에게 보이는 글 |
 
