@@ -11,7 +11,9 @@
 - 매니페스트. manifest.path에 manifest.fields만 적는다.
 - 훅 설정. plugin.json의 hooks에 적은 모드 가운데 그 환경의 hooks.events에 있는 것만 건다. 하나도 없으면 파일을 만들지 않는다.
   맨 위 열쇠는 hooks.root다("{plugin}"은 플러그인 이름, 없으면 "hooks").
-  항목은 {"matcher", "hooks": [처리기]}다. hooks.wrap이 "matcher-only"면 매처가 없는 항목은 처리기를 바로 적는다.
+  항목은 {"matcher", "hooks": [처리기]}다. 매처는 tool(도구 이름 표의 열쇠)이나 matcher(그대로 쓸 글)에서 온다.
+  도구 이름 표에 없는 이름(파일을 고치는 도구들)은 matcher에 적는다. 표의 이름은 원본 글에 나오면 안 되는 낱말이 되기 때문이다.
+  hooks.wrap이 "matcher-only"면 매처가 없는 항목은 처리기를 바로 적는다.
 - host.json. 그 꾸러미의 훅이 알아야 하는 것이다. 글을 넣는 모양(hooks.context_shape), 막는 모양(hooks.block이 묶음일 때),
   입력의 필드 이름(hooks.input), 그리고 모드마다 hooks.events에 적은 when, main-only, idle. 뜻은 source/shared/hooks/host.py에 있다.
 - hosts.json. 등급 표(grades.json)가 있는 꾸러미에만 넣는다. 설정이 환경마다 알아야 하는 것을 모든 환경에 대해 담는다.
@@ -19,7 +21,8 @@
 - 상시 글. 환경에 always-on.path가 있으면 always-on.md를 그 자리로 옮긴다. 그 환경은 상시 글을 훅이 아니라 그 파일로 읽는다.
 - 사용자만 켜는 스킬. 원본의 `user-only: true` 줄을 그 환경의 머리말 표시(skill.user-only.frontmatter)로 바꾼다.
   환경이 표시를 파일로 받으면(skill.user-only.file) 그 스킬 폴더에 파일을 쓴다.
-- 색인. INDEX.md의 {{principles}}, {{playbooks}}, {{methods}} 자리에 그 폴더에 든 글의 머리말로 목록을 만들어 넣는다.
+- 색인과 목록 글. 꾸러미 맨 위의 글에서 {{principles}}, {{playbooks}}, {{methods}} 자리에 그 폴더에 든 글의 머리말로 목록을 만들어 넣는다.
+  {{principles:names}}처럼 쓰면 이름과 경로만 적는다. 색인(INDEX.md)에는 이름만 두고, "언제 여는가"까지 적은 줄은 목록 글에 둔다.
 """
 import argparse
 import json
@@ -30,7 +33,7 @@ ROOT = Path(__file__).resolve().parent.parent
 SHARED = ROOT / "source" / "shared"
 SKIP = shutil.ignore_patterns("plugin.json", "__pycache__", ".DS_Store")
 USER_ONLY = "user-only: true\n"
-SECTIONS = ("principles", "playbooks", "methods")  # 색인에 올리는 폴더
+SECTIONS = ("principles", "playbooks", "methods")  # 색인과 목록 글에 올리는 폴더
 GROUPS = ("핵심", "구조", "검증", "위임", "메타")  # 원칙을 묶는 순서
 # 설정이 환경마다 알아야 하는 것. models와 effort는 기본 대응이다. 나머지는 없어도 된다.
 # detect는 그 환경이 이 컴퓨터에 있는지 아는 법, list-models는 모델 이름을 찾는 법이다.
@@ -50,8 +53,8 @@ def hooks_config(host, events, plugin):
     for mode, spec in events.items():
         handler = {"type": "command", "command": hooks["command"].replace("{mode}", mode)}
         entry = {"hooks": [handler]}
-        if "tool" in spec:
-            entry = {"matcher": host["tools"][spec["tool"]], **entry}
+        if "tool" in spec or "matcher" in spec:  # 도구 이벤트. 도구 이름 표의 이름이나, 적어 둔 매처를 그대로 쓴다
+            entry = {"matcher": host["tools"][spec["tool"]] if "tool" in spec else spec["matcher"], **entry}
         elif hooks.get("wrap") == "matcher-only":
             entry = handler
         config.setdefault(spec["event"], []).append(entry)
@@ -73,13 +76,13 @@ def front(path):
     return meta
 
 
-def entries(source, section):
-    """그 폴더의 글을 한 줄씩 색인 줄로 만든다. 원칙은 묶음별로 나눈다."""
+def entries(source, section, names=False):
+    """그 폴더의 글을 한 줄씩 색인 줄로 만든다. 원칙은 묶음별로 나눈다. names면 이름과 경로만 적는다."""
     items = [(front(path), path.name) for path in sorted((source / section).glob("*.md"))]
 
     def lines(group=None):
         return "\n".join(
-            f"- **{meta['name']}** (`{section}/{name}`). {meta['when']}"
+            f"- {meta['name']} (`{section}/{name}`)" if names else f"- **{meta['name']}** (`{section}/{name}`). {meta['when']}"
             for meta, name in items
             if group in (None, meta.get("group"))
         )
@@ -137,11 +140,13 @@ def build_plugin(source, host, hosts, out_root):
             sidecar.parent.mkdir(parents=True, exist_ok=True)
             sidecar.write_text(only["file"]["text"], encoding="utf-8")
 
-    index = out / "INDEX.md"
-    if index.exists():
+    for index in sorted(out.glob("*.md")):  # 색인과, 색인이 가리키는 목록 글
         text = index.read_text(encoding="utf-8")
+        if "{{" not in text:
+            continue
         for section in SECTIONS:
             text = text.replace("{{%s}}" % section, entries(source, section))
+            text = text.replace("{{%s:names}}" % section, entries(source, section, names=True))
         index.write_text(text, encoding="utf-8")
     return out
 

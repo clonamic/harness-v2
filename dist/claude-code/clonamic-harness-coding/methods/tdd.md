@@ -1,6 +1,6 @@
 ---
 name: 테스트 먼저
-when: The user asked for TDD, a failing test, or a regression test, or the change has an obvious, cheap, local test target. Skip it when the test path is unclear, expensive, or integration-heavy.
+when: The user asked for TDD, a failing test, or a regression test, or the change has an obvious test target the suite can already run. Skip it when the test path is unclear or the test would need infrastructure the suite does not have.
 ---
 
 # 테스트 먼저
@@ -9,7 +9,7 @@ TDD is the red → green loop: make the behavior executable as a failing test, t
 
 ## 쓸 때와 쓰지 않을 때
 
-Do not force a test. Skip the new test when it would need broad harness setup, brittle mocks, slow end-to-end infrastructure, production-only state, vague reproduction steps, or large unrelated fixture churn. Use the closest executable check instead: a targeted script, a reproduction command, browser automation, a snapshot comparison, a log assertion, or a focused integration check.
+Do not force a test. The bar is what the test costs, not how many modules it crosses. A test that runs several real modules through one public interface is the good kind, and it is usually cheap. Skip the new test when it would need infrastructure the suite does not have (a service to start, a database to seed, a browser to drive), broad harness setup, brittle mocks, production-only state, vague reproduction steps, or large unrelated fixture churn. Use the closest executable check instead: a targeted script, a reproduction command, browser automation, a snapshot comparison, or a log assertion.
 
 Prefer no new test over a bad one. A bad test mostly tests mocks, encodes current implementation details, depends on timing or unrelated global state, needs expensive infrastructure for a small fix, or would be deleted right after it proved the fix.
 
@@ -36,7 +36,7 @@ When the shape of the interface is itself in question (how deep the module is, w
 ## 루프
 
 1. Understand the behavior: what is intended, what happens now, the affected path, and the smallest observable case.
-2. Choose the narrowest executable check. Prefer the closest unit, component, or integration test the codepath already uses. If no practical test path is obvious, do not build one from scratch to satisfy the loop.
+2. Choose the narrowest executable check that still enters through a public interface. Prefer the closest test the codepath already has, whatever its level. If no practical test path is obvious, do not build one from scratch to satisfy the loop.
 3. Write the failing test first: the smallest one that encodes the intended behavior. It must not mirror the current implementation.
 4. Run it before you touch production code, and confirm it fails for the intended reason. If it passes, or fails for an unrelated reason, fix the test first.
 5. Make the smallest production change that passes it while nearby contracts hold. Do not anticipate future tests or add speculative features.
@@ -48,7 +48,7 @@ One slice per cycle: one seam, one test, one minimal implementation. Refactoring
 
 - Do not change a test merely to match a wrong implementation.
 - Do not weaken an existing assertion unless the expected behavior truly changed and the reason is clear.
-- Keep a regression test on the bug. No broad fixture churn and no unrelated coverage.
+- Keep a regression test on the bug, at a seam that replays the bug as it happened (`methods/diagnosing-bugs.md`, section 4). No broad fixture churn and no unrelated coverage.
 - For a flaky bug, make the test deterministic where you can, and write down the signal it locks.
 - When the bug exposes a wider class of failures, land the focused regression first. Then consider sibling coverage.
 

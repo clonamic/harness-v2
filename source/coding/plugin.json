@@ -5,5 +5,5 @@
   "author": {
     "name": "Clonamic"
   },
-  "hooks": ["prompt-submit"]
+  "hooks": ["prompt-submit", "after-edit"]
 }

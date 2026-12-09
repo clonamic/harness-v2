@@ -6,6 +6,17 @@
         "hookEventName": "UserPromptSubmit",
         "additionalContext": "{text}"
       }
+    },
+    "after-edit": {
+      "hookSpecificOutput": {
+        "hookEventName": "PostToolUse",
+        "additionalContext": "{text}"
+      }
+    }
+  },
+  "when": {
+    "after-edit": {
+      "agent_id": null
     }
   }
 }

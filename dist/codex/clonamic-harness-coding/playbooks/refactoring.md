@@ -7,7 +7,7 @@ when: Changing structure while behavior stays the same, at focused-to-medium siz
 
 You own the contract. The structure changes. The behavior does not. A feature adds behavior and a bug fix corrects it. This does neither.
 
-If the cleanup uncovers a missing feature or a real bug, do not fold it in. Finish the structural change against the pinned contract and name the finding in the report. A redesign that changes behavior is a different task: stop at the 방향 gate, and build it per `playbooks/feature.md` if the user picks it. Large or cross-cutting structural work goes to `methods/figure-it-out.md`.
+If the cleanup uncovers a missing feature or a real bug, do not fold it in. Finish the structural change against the pinned contract and name the finding in the report. A redesign that changes behavior is a different task: stop at the 방향 gate, and build it per `playbooks/feature.md` if the user picks it. Large or cross-cutting structural work goes to `methods/figure-it-out.md`. When the user asks what is worth reshaping and has no target yet, start with `methods/architecture-review.md`.
 
 1. **Pin the behavior first.** Trace the affected code to learn its contract. Then capture current behavior in a characterization test, a snapshot, or an equivalence harness before any structure moves. An area with no coverage gets its pin before you touch it. A type check and a lint run are not a pin.
 2. **Name the structure the code is missing**, per `principles/model-the-domain.md`. Boring code stays when its shape is already clear and local. The reshape must delete branches or invalid states, not add indirection.

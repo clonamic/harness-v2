@@ -26,7 +26,7 @@ Before you go on, confirm the fixed point resolves (`git rev-parse <fixed-point>
 
 Look in this order.
 
-1. The 의도 줄, when the diff is this session's work. `할 일` and `하지 않을 일` are the spec.
+1. The 의도 줄, when the diff is this session's work. `할 일` and `하지 않을 일` are the spec. When the work was cut from a spec file (`methods/spec.md`), that file and the slice's checks are part of it.
 2. Issue references in the commit messages (`#123`, `Closes #45`), fetched with `gh` when the repo is on GitHub.
 3. A path the user gave.
 4. A spec file that matches the branch or the feature, under `docs/`, `specs/`, or the project's document folder.

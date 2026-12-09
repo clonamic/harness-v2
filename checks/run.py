@@ -15,9 +15,12 @@
    글을 넣는 모양, 막는 방법, 아무것도 하지 않을 때의 출력이 hosts/에 적힌 대로가 아니면 실패한다.
    조건이 안 맞는 입력과 하위 에이전트의 대화에서는 아무것도 하지 않는지도 본다.
 6. clonamic-mode: 사용자의 글로만, 그 세션만 켜지고 꺼지는지 본다. 낡은 상태가 지워지는지도 본다.
+   첫 줄이 켜는 명령이고 그 아래에 글이 있으면 켜고 그 글이 요청이라고 알리는지, 다른 꼴은 바꾸지 않는지 본다.
+   꺼진 세션에서 코드 파일을 처음 고쳤을 때만 알리라는 글을 넣는지 본다. 문서 파일, 두 번째, 켜진 세션, 하위 에이전트에는 넣지 않는다.
 7. 지금 매핑: 스킬에 적힌 명령 그대로 돌려서, 등급 표와 hosts/의 대응대로 나오는지 본다.
    하위 에이전트를 띄울 때 넘길 수 없는 것이 있는 환경은 그 사실이 한 줄로 나오는지 본다.
-8. 색인: 올라가지 않은 글, 가리키는 곳이 없는 경로, 한국어가 아닌 이름이 있으면 실패한다.
+8. 색인: 목록에 올라가지 않은 글, 가리키는 곳이 없는 경로, 한국어가 아닌 이름이 있으면 실패한다.
+   색인은 얇게 둔다. 글마다의 "언제 여는가" 줄은 목록 글에 있고, 색인에는 원칙의 이름만 있는지, 색인이 1만 바이트를 넘지 않는지 본다.
 9. 설정 파일: 기본값, custom, 칸 하나, 환경의 모델 이름이 매핑에 그대로 풀리는지, 못 쓰는 값은 무시하고 알리는지 본다.
    스킬에 적힌 명령으로 고쳤을 때 모르는 열쇠가 남는지, 쓰다가 실패해도 옛 파일이 그대로인지, 읽는 명령이 아무것도 쓰지 않는지 본다.
 10. 설정 화면: 꾸러미의 서버를 띄워 요청을 보낸다. 토큰과 Host가 맞아야 받는지, 포트가 쓰는 중이면 옮기는지,
@@ -65,6 +68,9 @@ HANGUL = re.compile("[가-힣]")
 OUTSIDE_NAMES = ("pstack", "poteto", "mattpocock", "cursor", "cursor-team-kit", "bugbot", "antigravity")
 USER_COMMANDS = ("clonamic-mode", "clonamic-mode-setting")  # 접두어가 없어도 되는 스킬
 SECTIONS = ("principles", "playbooks", "methods")  # 색인에 올리는 폴더
+LISTS = {"principles": "PRINCIPLES.md", "playbooks": "PLAYBOOKS.md", "methods": "METHODS.md"}  # 폴더마다의 목록 글
+ROOT_POINTER = re.compile(r"`([A-Z]+\.md)`")  # 꾸러미 맨 위의 글을 가리키는 경로
+INDEX_BYTES = 10_000  # 색인은 켠 세션마다 통째로 읽는다. 상시 글과 같은 한도를 둔다
 POINTER = re.compile(r"`((?:%s)/[\w./-]+)`" % "|".join(SECTIONS))
 PATH = os.environ["PATH"]  # 검사가 가짜 명령을 얹기 전의 것
 # 꾸러미를 그 환경의 눈으로 검증하는 명령의 자리. 이 컴퓨터에 없으면 None이다.
@@ -111,6 +117,14 @@ def hook(plugin, mode, payload, host=None):
     # 그 환경이 훅을 돌리는 자리에서 돌린다. 꾸러미 폴더라고 적지 않은 환경은 꾸러미와 상관없는 폴더다.
     cwd = plugin if hooks.get("cwd") == "plugin" else tempfile.gettempdir()
     return subprocess.run(command, shell=True, cwd=cwd, env=env, input=stdin, capture_output=True, timeout=30)
+
+
+def owner(host, mode):
+    """그 모드를 거는 꾸러미. 두 플러그인이 같은 모드를 걸면 common의 것이다."""
+    for source in (COMMON, CODING):
+        if mode in json.loads((source / "plugin.json").read_text(encoding="utf-8"))["hooks"]:
+            return package(host, source)
+    raise AssertionError(f"{mode}를 거는 플러그인이 없다")
 
 
 def nest(path, value):
@@ -160,6 +174,16 @@ def blocked(host, mode, result):
         return None
     assert isinstance(how, dict), f"막지 않았는데 출력이 있다: {result.stdout.decode()}"
     return filled(how[mode], result.stdout)
+
+
+def edit(session, *paths, patch=False):
+    """파일을 고친 도구 호출의 입력(공통 이름). 경로를 바로 받는 도구의 모양이거나, patch면 패치 글을 받는 도구의 모양이다."""
+    if patch:
+        body = "".join(f"*** Update File: {path}\n@@\n-a\n+b\n" for path in paths)
+        given = {"command": f"*** Begin Patch\n{body}*** End Patch\n"}
+    else:
+        given = {"file_path": paths[0]}
+    return {"session": session, "tool-input": given}
 
 
 def stop(message, already=False):
@@ -379,8 +403,8 @@ class Checks(unittest.TestCase):
                         if spec is None:  # 이 환경은 이 모드를 걸지 않는다
                             continue
                         entry = handler = {"type": "command", "command": hooks["command"].replace("{mode}", mode)}
-                        if "tool" in spec:
-                            entry = {"matcher": host["tools"][spec["tool"]], "hooks": [handler]}
+                        if "tool" in spec or "matcher" in spec:
+                            entry = {"matcher": host["tools"][spec["tool"]] if "tool" in spec else spec["matcher"], "hooks": [handler]}
                         elif hooks.get("wrap") != "matcher-only":
                             entry = {"hooks": [handler]}
                         want.setdefault(spec["event"], []).append(entry)
@@ -465,12 +489,12 @@ class Checks(unittest.TestCase):
 
     def test_hook_does_nothing_when_it_is_not_its_turn(self):
         # 막을 것이 있는 입력이어도, 조건이 안 맞거나 하위 에이전트의 대화면 아무것도 하지 않는다.
-        said = {"stop": stop(ENGLISH), "question-card": card("Which one?", "Copy", "Move")}
+        said = {"stop": stop(ENGLISH), "question-card": card("Which one?", "Copy", "Move"), "after-edit": edit("s", "a.py")}
         for host in HOSTS:
             for mode, spec in host["hooks"]["events"].items():
                 for off in offs(spec):
                     with self.subTest(host=host["host"], mode=mode, off=off):
-                        result = hook(package(host), mode, self.payload(host, mode, said.get(mode), **{off: False}), host)
+                        result = hook(owner(host, mode), mode, self.payload(host, mode, said.get(mode), **{off: False}), host)
                         self.assertEqual((result.returncode, result.stdout, result.stderr), (0, idle(host, mode), b""))
 
     def test_hook_passes_when_it_breaks(self):
@@ -483,6 +507,7 @@ class Checks(unittest.TestCase):
             # 빈 입력은 고장이 아니라 조건이 안 맞는 입력인 환경도 있다. 그때는 아무것도 하지 않을 때의 출력을 낸다.
             empty = idle(host, "prompt-submit") if "prompt-submit" in host["hooks"]["events"] else b""
             cases += [(coding, "prompt-submit", b"not json", b""), (coding, "prompt-submit", {}, empty), (coding, "unknown", on, b"")]
+            cases += [(coding, "after-edit", b"not json", b""), (coding, "after-edit", {"session_id": "../a", "tool_input": {"file_path": "a.py"}}, b"")]
             answer = host["hooks"].get("input", {}).get("last-answer")
             if isinstance(answer, dict):  # 마지막 답을 대화 기록 파일에서 읽는 환경인데 그 파일이 없다
                 cases.append((common, "stop", {answer["transcript"]: str(self.scratch / "없는 파일")}, b""))
@@ -551,6 +576,134 @@ class Checks(unittest.TestCase):
             self.assertEqual(files(sessions), ["new.json", "used.json"])
             shutil.rmtree(self.home)
             self.home.mkdir()
+
+    def test_mode_turns_on_and_takes_the_request_under_the_command_line(self):
+        ask = "config.py의 값을 1000으로 올려 줘.\n테스트도 돌려 줘."
+        for host in HOSTS:
+            plugin, spec = package(host, CODING), host["hooks"]["events"].get("prompt-submit")
+            if spec is None:
+                continue  # 사용자의 글을 훅으로 받지 못하는 환경이다. 켤 길이 없다
+            sessions = self.home / "harness" / "sessions"
+
+            def turn(session, prompt, **how):
+                payload = self.payload(host, "prompt-submit", {"session": session, "prompt": prompt}, **how)
+                return hook(plugin, "prompt-submit", payload, host)
+
+            def say(session, prompt):
+                return injected(host, "prompt-submit", turn(session, prompt))
+
+            on = rf"\Aclonamic-mode: 켜짐 · 등급 {{}} · 색인 {re.escape(str(plugin / 'INDEX.md'))}"
+            read_first = r" · 색인의 내용이 지금 대화에 보이지 않으면 먼저 읽는다\."
+            request = read_first + r" 명령 줄 아래의 글은 사용자의 요청이다\. 색인을 먼저 다 읽고, 그 뒤에 새로 받은 요청처럼 다룬다\. [^\n]*\Z"
+            # 첫 줄이 켜는 명령이고 그 아래에 글이 있으면 켠다. 상태 줄은 한 줄이고, 아래의 글이 요청이라고 알린다.
+            # 앞의 기호, 플러그인 이름, 등급, 대문자는 명령만 칠 때와 똑같이 읽는다. 줄 사이가 비어도, 줄 끝이 \r\n이어도 된다.
+            commands = [
+                ("/clonamic-mode on", None),
+                ("clonamic-mode on high", "high"),
+                (f"${plugin.name}:clonamic-mode max", "max"),
+                (f"/{plugin.name}:clonamic-mode ON harness-lite", "lite"),
+                ("  $clonamic-mode on std  ", "std"),
+            ]
+            for number, (command, grade) in enumerate(commands):
+                for gap in ("\n", "\r\n", "\n\n  "):
+                    with self.subTest(host=host["host"], command=command, gap=gap):
+                        text = say(f"one-{number}", command + gap + ask)
+                        self.assertRegex(text, on.format(f"harness-{grade}" if grade else "기본값") + request)
+                        self.assertEqual(json.loads((sessions / f"one-{number}.json").read_bytes()), {"grade": grade})
+                        shutil.rmtree(sessions)
+            # 요청은 그 턴에만 알린다. 다음 턴의 상태 줄은 여느 턴과 같다.
+            say("a", "/clonamic-mode on\n" + ask)
+            self.assertRegex(say("a", "이어서 README도 고쳐 줘"), on.format("기본값") + read_first + r"\Z")
+            # 켜진 세션에서 다시 치면 등급을 바꾸고 아래의 글을 요청으로 넘긴다.
+            self.assertRegex(say("a", "/clonamic-mode on max\n" + ask), on.format("harness-max") + request)
+            # 아래에 글이 없으면 명령만 친 것이다. 요청 문장을 붙이지 않는다.
+            self.assertRegex(say("a", "/clonamic-mode on\n \n"), on.format("기본값") + read_first + r"\Z")
+            say("a", "/clonamic-mode off")
+            self.assertEqual(files(self.home), [])
+            # 켜는 명령이 첫 줄을 혼자 차지할 때만 켠다. 아래의 경우는 모두 바꾸지 않는다.
+            unread = r"\Aclonamic-mode: 꺼짐 · 낱말을 읽지 못해"
+            for prompt in (
+                "/clonamic-mode on 그리고 " + ask,  # 같은 줄에 말이 붙었다
+                "/clonamic-mode on 하면 뭐가 달라져?\n" + ask,
+                "/clonamic-mode\n" + ask,  # 상태를 묻는 줄이다
+                "/clonamic-mode off\n" + ask,  # 끄면서 시키는 글은 받지 않는다
+                "/clonamic-mode on high max\n" + ask,  # 등급이 둘이다
+                "/clonamic-mode on\noff",  # 아래의 글이 명령 낱말뿐이면 요청이 아니다
+            ):
+                with self.subTest(host=host["host"], prompt=prompt):
+                    self.assertRegex(say("b", prompt), unread)
+                    self.assertEqual(files(self.home), [])
+            # 명령이 첫 줄이 아니면 명령이 아니라 이름을 말한 글이다.
+            self.assertRegex(say("b", ask + "\n/clonamic-mode on"), r"\Aclonamic-mode: 꺼짐\. .*직접 쳐야")
+            self.assertEqual(files(self.home), [])
+            # 낱말이 두 줄에 나뉘어도 글 전체가 명령이면 예전처럼 읽는다.
+            self.assertRegex(say("b", "/clonamic-mode on\nhigh"), on.format("harness-high") + read_first + r"\Z")
+            say("b", "/clonamic-mode off")
+            # 조건이 안 맞는 입력과 하위 에이전트의 대화에서는 요청이 붙어 있어도 켜지 않는다.
+            for off in offs(spec):
+                result = turn("c", "/clonamic-mode on\n" + ask, **{off: False})
+                self.assertEqual((result.returncode, result.stdout), (0, idle(host, "prompt-submit")), off)
+                self.assertEqual(files(self.home), [], off)
+
+    def test_notice_comes_once_when_off_and_code_changed(self):
+        # 꺼진 세션에서 문서가 아닌 파일을 처음 고칠 때만 알리라는 글을 넣는다. 고친 파일의 경로는 도구의 두 모양에서 다 읽는다.
+        ran = 0
+        for host in HOSTS:
+            if "after-edit" not in host["hooks"]["events"]:
+                continue  # 이 환경은 도구 뒤 훅으로 글을 넣지 못하거나, 켤 길이 없다. 꾸러미에 걸지 않는다
+            plugin, sessions = package(host, CODING), self.home / "harness" / "sessions"
+            self.assertEqual(owner(host, "after-edit"), plugin)
+
+            def after(said, **how):
+                return injected(host, "after-edit", hook(plugin, "after-edit", self.payload(host, "after-edit", said, **how), host))
+
+            def turn_on(session):
+                payload = self.payload(host, "prompt-submit", {"session": session, "prompt": "/clonamic-mode on"})
+                self.assertIsNotNone(injected(host, "prompt-submit", hook(plugin, "prompt-submit", payload, host)))
+
+            for patch in (False, True):
+                with self.subTest(host=host["host"], patch=patch):
+                    # 문서만 고치면 넣지 않고, 표시도 남기지 않는다. 확장자는 대소문자를 가리지 않는다.
+                    for doc in ("README.md", "notes.TXT", "guide.rst", "book.adoc"):
+                        self.assertIsNone(after(edit("off", doc, patch=patch)), doc)
+                    self.assertEqual(files(self.home), [])
+                    # 꺼진 세션에서 코드를 처음 고치면 넣는다. 사용자에게 보일 한 줄이 그대로 들어 있다.
+                    text = after(edit("off", "src/app.py", patch=patch))
+                    self.assertIn("코딩 하네스(clonamic-mode)는 꺼져 있습니다. 켜려면 clonamic-mode on을 쳐 주세요.", text)
+                    self.assertTrue(text.startswith("clonamic-mode is off"), text)
+                    self.assertEqual(files(sessions), ["off.notified"])
+                    # 두 번째부터는 넣지 않는다. 문서와 코드를 함께 고친 패치도 코드를 고친 것이다.
+                    self.assertIsNone(after(edit("off", "src/app.py", patch=patch)))
+                    if patch:
+                        self.assertIsNotNone(after(edit("mixed", "README.md", "src/app.py", patch=True)))
+                    # 켜진 세션에는 넣지 않는다. 켜짐 상태 파일과 알린 표시는 이름이 겹치지 않는다.
+                    turn_on("on")
+                    self.assertIsNone(after(edit("on", "src/app.py", patch=patch)))
+                    self.assertNotIn("on.notified", files(sessions))
+                    # 하위 에이전트의 도구 호출에는 넣지 않고, 표시도 남기지 않는다.
+                    for off in offs(host["hooks"]["events"]["after-edit"]):
+                        self.assertIsNone(after(edit("sub", "src/app.py", patch=patch), **{off: False}), off)
+                    self.assertNotIn("sub.notified", files(sessions))
+                    # 고친 파일을 읽을 수 없는 입력에는 넣지 않는다.
+                    self.assertIsNone(after({"session": "blank", "tool-input": {}}))
+                    shutil.rmtree(self.home)
+                    self.home.mkdir()
+                    ran += 1
+            # 알린 표시도 낡은 상태처럼 다른 세션이 켤 때나 다른 세션에 알릴 때 지운다.
+            with self.subTest(host=host["host"], tidy=True):
+                after(edit("old", "a.py"))
+                after(edit("kept", "a.py"))
+                long_ago = time.time() - 31 * 24 * 3600
+                os.utime(sessions / "old.notified", (long_ago, long_ago))
+                after(edit("new", "a.py"))
+                self.assertEqual(files(sessions), ["kept.notified", "new.notified"])
+                os.utime(sessions / "kept.notified", (long_ago, long_ago))
+                turn_on("later")
+                self.assertEqual(files(sessions), ["later.json", "new.notified"])
+                shutil.rmtree(self.home)
+                self.home.mkdir()
+        if not ran:
+            self.skipTest("도구 뒤 훅을 거는 환경이 없다")
 
     def test_mode_words_are_grades(self):
         table = json.loads((COMMON / "grades.json").read_text(encoding="utf-8"))
@@ -644,8 +797,17 @@ class Checks(unittest.TestCase):
         for host in HOSTS:
             plugin = package(host, CODING)
             index = (plugin / "INDEX.md").read_text(encoding="utf-8")
-            self.assertNotIn("{{", index, "색인에 채우지 않은 자리가 있다")
             texts = {path: path.read_text(encoding="utf-8") for path in plugin.rglob("*.md")}
+            top = {path.name: text for path, text in texts.items() if path.parent == plugin}
+            for name, text in top.items():
+                self.assertNotIn("{{", text, f"{name}: 채우지 않은 자리가 있다")
+            # 색인은 얇다. 글마다의 줄은 목록 글에 있고, 색인은 목록 글과 맨 위의 다른 글을 경로로 가리킨다.
+            self.assertLessEqual(len(index.encode("utf-8")), INDEX_BYTES, "색인이 너무 길다. 줄을 목록 글로 옮긴다")
+            reached = set(ROOT_POINTER.findall(index))
+            self.assertEqual(sorted(set(top) - reached - {"INDEX.md", "worker.md"}), [], "색인이 가리키지 않는 글이 꾸러미 맨 위에 있다")
+            for name, text in top.items():
+                gone = sorted(p for p in ROOT_POINTER.findall(text) if p not in top)
+                self.assertEqual(gone, [], f"{name}: 가리키는 글이 없다")
             pointed = {}  # 가리키는 경로: 그 경로를 적은 글
             for path, text in texts.items():
                 for pointer in POINTER.findall(text):
@@ -659,7 +821,11 @@ class Checks(unittest.TestCase):
                         # 색인에 오르는 글. 이름은 한국어이고 색인에 그 줄이 있다.
                         meta = BUILD.front(path)
                         self.assertRegex(meta["name"], HANGUL, f"{name}: 이름은 한국어로 쓴다")
-                        self.assertIn(f"- **{meta['name']}** (`{name}`). {meta['when']}", index)
+                        line = f"- **{meta['name']}** (`{name}`). {meta['when']}"
+                        self.assertIn(line, top[LISTS[section]], f"{name}: 목록 글에 줄이 없다")
+                        self.assertNotIn(line, index, f"{name}: 언제 여는가는 목록 글에만 적는다")
+                        if section == "principles":  # 원칙은 이름이 곧 규칙이라 색인에 이름을 남긴다
+                            self.assertIn(f"- {meta['name']} (`{name}`)\n", index + "\n")
                     else:
                         # 글에 딸린 파일. <글 이름>/ 폴더에 두고, 어느 글인가가 경로로 가리켜야 한다.
                         owner = plugin / section / (path.relative_to(plugin / section).parts[0] + ".md")

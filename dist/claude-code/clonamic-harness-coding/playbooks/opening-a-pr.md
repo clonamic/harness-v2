@@ -24,7 +24,7 @@ Open a pull request only when `할 일` names one. That item covers pushing this
 
 `버린 대안` holds only the alternatives a reviewer would otherwise ask about. `영향 범위` follows `methods/blast-radius.md`.
 
-Opening the PR does not start `playbooks/babysit.md`. Watching it is its own item in `할 일`.
+Opening the PR does not start `playbooks/babysit.md` or `playbooks/merging-a-pr.md`. Watching it and merging it are each their own item in `할 일`.
 
 ## 보고
 

@@ -19,7 +19,7 @@ This is the method. With a tight pass/fail signal that goes red on this bug, you
 
 Ways to build one, roughly in this order:
 
-1. A failing test at whatever seam reaches the bug: unit, integration, or end to end.
+1. A failing test at whatever seam reaches the bug, at any level.
 2. An HTTP script against a running dev server.
 3. A command-line run on a fixture input, diffing its output against a known-good snapshot.
 4. A headless browser script that drives the UI and asserts on the DOM, the console, or the network.
@@ -83,14 +83,14 @@ Each probe maps to one prediction. Change one variable at a time.
 
 ## 4. 회귀 테스트와 뒷정리
 
-Write the regression test before the fix, but only at a correct seam: one where the test exercises the real bug pattern as it occurs at the call site. A seam that is too shallow gives false confidence. One caller when the bug needs several is too shallow, and so is a unit test that cannot rebuild the chain that triggered the bug. When no correct seam exists, that is itself a finding: the architecture keeps this bug from being locked down. Report it, and do not write the shallow test.
+Write the regression test before the fix, but only at a correct seam: one where the test exercises the real bug pattern as it occurs at the call site. A seam that is too shallow gives false confidence. One caller when the bug needs several is too shallow, and so is a unit test that cannot rebuild the chain that triggered the bug. Among correct seams, take the cheapest. When no correct seam exists, or each one needs infrastructure the suite does not have (the cost bar in `methods/tdd.md`), that is itself a finding: the architecture keeps this bug from being locked down. Report it, and do not write the shallow test. The section 1 loop stays the proof.
 
 At a correct seam, turn the minimized reproduction into a failing test and watch it fail. If you forced the red by mutating code or a fixture, diff against a pristine copy to prove the mutation landed. Apply the fix and watch the test pass. Then rerun the section 1 loop on the original, unminimized scenario. `methods/tdd.md` has the cadence.
 
 Before you call it done:
 
 - the original reproduction no longer reproduces;
-- the regression test passes, or the missing seam is reported;
+- the regression test passes, or the missing seam is in the report;
 - every tagged debug log is gone (grep the prefix);
 - throwaway harnesses are deleted;
 - the hypothesis that proved correct is in the report, and in the commit message when you commit, so the next person learns it.

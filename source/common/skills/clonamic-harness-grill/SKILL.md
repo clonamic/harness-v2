@@ -9,6 +9,8 @@ Everything the user reads is Korean. Copy the Korean formats below as written. W
 
 Reach a shared understanding in as few questions as it takes. Ask only what would force a rework if you guessed wrong. Decide the rest yourself and show it once.
 
+One exception. When the request asks to be grilled in so many words ("캐물어 줘", "꼬치꼬치 물어봐", "grill me"), read `deep.md` in this skill's folder before you sort or ask anything, and follow it. It replaces which decisions reach the user (section 2) and when you stop (sections 3 and 4). A vague request does not count, and neither does a request to look a plan over.
+
 ## 1. 언제 시작하는가
 
 | Start on your own | Do not start |

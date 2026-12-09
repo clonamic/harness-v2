@@ -2,7 +2,7 @@
 
 ## 좋은 테스트
 
-Integration-style. Drive the real interface, not mocks of internal parts.
+Through the public interface. Call the module the way its callers do and let its real internal parts run, with no mocks of them. This is about where the test enters, not how much it starts up: one function call can be such a test. A test that needs infrastructure the suite does not have is a cost question, and `methods/tdd.md` answers it.
 
 ```python
 # GOOD: observable behavior

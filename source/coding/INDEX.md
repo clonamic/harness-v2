@@ -2,7 +2,7 @@
 
 This index is in force while a turn's status line says `clonamic-mode: 켜짐`. When the line says `꺼짐` or stops arriving, stop following it.
 
-Each entry below is one line: a name, a file, and when to open it. The line is only the trigger. Open the file and read it in full before you apply it. Paths are relative to this file's folder.
+This file holds the rules and the way in. The texts it points at hold the steps. Open a file and read it in full before you apply it. Paths are relative to this file's folder.
 
 ## 공통 규칙 위에 얹는다
 
@@ -16,10 +16,12 @@ The common rules stay in force: 의도 줄, 시작 확인, the three gates (해�
 
 | 상황 | 들어가는 곳 | 먼저 여는 것 |
 |---|---|---|
-| 무엇을 만들지 흐리다 (새 제품, 큰 기능) | 캐묻기 | the `clonamic-harness-grill` skill, then `methods/domain-modeling.md` and `methods/research.md` |
+| 무엇을 만들지 흐리다 (새 제품, 큰 기능) | 캐묻기, 명세, 조각 | the `clonamic-harness-grill` skill, then `methods/domain-modeling.md` and `methods/research.md`; once settled, `methods/spec.md` and `methods/vertical-slices.md` |
 | 무엇은 정해졌고 구조가 미정이다 (기능 확장) | 설계 | `methods/codebase-design.md`, `playbooks/prototype.md`, `methods/architect.md` |
 | 방법까지 정해졌다 (작은 기능, 리팩터) | 구현 | `playbooks/feature.md`, `playbooks/refactoring.md` |
 | 고장 났다, 느리다 (유지보수, 최적화) | 진단 후 구현 | `playbooks/bug-fix.md`, `playbooks/perf-issue.md` |
+| 코드에 대해 묻는다 (어떻게, 왜, 어디서. 고치지는 않는다) | 조사 | `playbooks/investigation.md` |
+| 그 밖의 일 (계획, PR 열기와 합치기, 구조 점검, 이어받기, 멈추기, 반복 실행, 평가, 실행 중 진단, 화면 동일성, 정리, 스킬 작성) | 목록에서 고른다 | `PLAYBOOKS.md`, `METHODS.md` |
 
 The early stages talk with the user in depth. The later stages run without asking. When implementation shows that the design is wrong, go back to design. That is the 방향 gate: stop and ask.
 
@@ -37,32 +39,21 @@ Direction is the user's to decide. Write a 갈림길 카드 and go on with the w
 
 No is an acceptable answer. Asked whether to do something, invited to add scope, or shown an approach, give your real judgment. Decline or push back when that is the truth. Agreement is not the default.
 
+## 글을 찾는 법
+
+A playbook names the methods and principles it needs by path, so one row of the table is usually enough. Two lists hold the rest, with one line each on when to open a text:
+
+- `PLAYBOOKS.md`: every kind of task and its steps.
+- `METHODS.md`: named procedures, such as explaining how or why code works, reviewing, testing first, handing work off, catching the user up, and running candidates side by side.
+
+Open a list when the table does not settle where to go, or when the user asks for something no open playbook covers. A small task that fits no row you just do. Only work that is large, cross-cutting, or left to run unattended, and fits no playbook, goes to `methods/figure-it-out.md`.
+
 ## 원칙
 
-Read the file in full for any principle you apply. In the report, name a principle only when it changed a decision, and say which decision. Cite only principles whose file you read this session.
+Each line is a principle's name and its file. The name states the rule. Open the file, and read it in full, when a playbook points at it or when the name fits a decision you are about to make. `PRINCIPLES.md` says in one line each when a principle applies: open it when the names do not settle which one fits. In the report, name a principle only when it changed a decision, and say which decision. Cite only principles whose file you read this session.
 
-{{principles}}
-
-## 플레이북
-
-Match the task to a playbook, open its file, and follow its steps in order. A task that matches a method line below goes to that method. A small task that matches neither you just do. Only work that is large, cross-cutting, or left to run unattended, and fits no playbook, goes to `methods/figure-it-out.md`.
-
-{{playbooks}}
-
-## 방법
-
-Named procedures that playbooks and principles call. Open one when its line matches what you are about to do.
-
-{{methods}}
+{{principles:names}}
 
 ## 하위 에이전트
 
-The session that received `clonamic-mode on` runs the playbook and owns the result. Review every delegate's diff yourself and write your own summary, except where a method tells you to pass a delegate's text on.
-
-- Delegate when the work earns a brief: several files across modules, a long investigation, or parts that can run side by side. A change you can hold in your head, a function and its test included, you make yourself.
-- Start each delegate as `clonamic-harness-worker` when this environment offers an agent type by that name. When it offers none, start a plain delegate in a fresh context. Either way, the first line of its kickoff is `Read <folder>/worker.md before anything else.`, with `<folder>` the absolute path of this file's folder. The rules load only from that file, so they reach a delegate no other way.
-- Keep the rest of the kickoff to the goal, the task, the bar, and pointers to files. Do not paste context the delegate can read.
-- Pick the slot by the job, then get that slot's model and effort from the `clonamic-harness-grades` skill. On every start, pass as much of the pair as this environment's tool takes. The skill's output names what it does not take. When the status line names a grade, give that grade to the skill's script, and write it into the kickoff so a delegate that starts its own delegates uses the same one.
-- Give a fix round, a follow-up, or a retry to a fresh delegate, with the original brief, every later directive, and the earlier report. Resume one only when the work needs state that lives in it.
-- A delegate that changes project files, and any panel of several delegates, is a 큰 쓰기 작업. The start confirmation covers it, once. One delegate that only reads, or whose only write is its own note in the document folder, starts without it.
-- A delegate hands back at 방향 and 되돌림. Take what it found to the user as a 갈림길 카드.
+The session that received `clonamic-mode on` runs the playbook and owns the result. A change you can hold in your head, a function and its test included, you make yourself. Before you start any delegate, read `DELEGATING.md`. A delegate that changes project files, and any panel of several delegates, is a 큰 쓰기 작업: the start confirmation covers it, once.

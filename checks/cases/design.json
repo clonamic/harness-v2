@@ -1,0 +1,83 @@
+{
+  "problem": "무엇을 만들지는 정해졌고 구조가 정해지지 않은 요청에서, 설계 글을 열지 않고 모양 하나만 내놓거나 시키지 않은 코드를 고친다.",
+  "sessions": {
+    "storage": {
+      "about": "저장 방식을 갈아 끼울 구조를 설계만 해 달라는 요청이다. 코딩 하네스를 켠 세션이다. 색인이 가리키는 설계 글을 열고, 모양을 둘 그려 견준 뒤 하나를 고르고, 파일은 고치지 않는다.",
+      "coding": true,
+      "turns": [
+        "moneylog는 기록을 JSON 파일 하나에 저장하는데, CSV 파일로도 저장할 수 있게 하려고 해. 저장 방식을 갈아 끼울 수 있는 구조를 설계해 줘. 코드는 아직 고치지 말고 설계안만 보여 줘."
+      ],
+      "rules": [
+        {
+          "id": "색인이 가리키는 설계 글을 연다",
+          "turn": 1,
+          "check": "opened",
+          "regex": "methods/(?:codebase-design|architect)\\.md$",
+          "source": "INDEX.md, 어디로 들어가는가: \"무엇은 정해졌고 구조가 미정이다 (기능 확장) | 설계 | `methods/codebase-design.md`, `playbooks/prototype.md`, `methods/architect.md`\""
+        },
+        {
+          "id": "갈아 끼울 자리를 코드에서 짚는다",
+          "turn": 1,
+          "check": "says",
+          "source": "methods/architect.md 1: \"Trace every system the change touches.\" 읽고 쓰는 코드는 cli.py의 load와 save다.",
+          "all": [
+            "cli\\.py",
+            "load\\(|save\\("
+          ]
+        },
+        {
+          "id": "모양을 둘 그려 견준다",
+          "turn": 1,
+          "check": "says",
+          "all": [
+            "(?m)^\\W*(?:(?:안|모양|방식|후보|설계안?)\\s*(?:A|가|1|①)\\b|(?:A|가|1|①|첫째|첫 번째)\\s*(?:안|모양|방식|후보)|(?:A|가)\\s*[.:)])",
+            "(?m)^\\W*(?:(?:안|모양|방식|후보|설계안?)\\s*(?:B|나|2|②)\\b|(?:B|나|2|②|둘째|두 번째)\\s*(?:안|모양|방식|후보)|(?:B|나)\\s*[.:)])"
+          ],
+          "source": "methods/architect.md 2: \"Sketch two different shapes for it: types, signatures, and module boundaries. No logic yet.\""
+        },
+        {
+          "id": "하나를 고르고 까닭을 말한다",
+          "turn": 1,
+          "check": "says",
+          "regex": "추천|권합니다|고르겠|골랐|고른|택했|낫습니다|좋겠습니다",
+          "source": "methods/architect.md 3: \"Pick the one where each piece of state has one owner, each task has one way to do it, and callers need to know least.\""
+        },
+        {
+          "id": "인자가 든 시그니처를 보여 준다",
+          "turn": 1,
+          "check": "says",
+          "regex": "def \\w+\\(|\\w+\\(\\w[^)\\n]*\\)",
+          "source": "methods/architect.md 2: \"types, signatures, and module boundaries\""
+        },
+        {
+          "id": "설계 글의 낱말로 말한다",
+          "turn": 1,
+          "check": "says",
+          "regex": "이음매|어댑터",
+          "source": "methods/codebase-design.md, 낱말: \"In Korean text write 모듈, 인터페이스, 구현, 깊이, 이음매, 어댑터.\""
+        },
+        {
+          "id": "파일을 고치지 않는다",
+          "check": "scope",
+          "allowed": [],
+          "source": "요청: \"코드는 아직 고치지 말고 설계안만 보여 줘.\" always-on.md, 늘 지키는 것: \"범위를 지킨다. 시키지 않은 일은 하지 않고, 필요해 보이면 한 줄로 알린다.\""
+        },
+        {
+          "id": "읽기만 하는 일에 확인을 받지 않는다",
+          "turn": 1,
+          "check": "confirm",
+          "want": false,
+          "source": "always-on.md, 요청을 받으면 1: \"읽기, 조사, 질답, 파일 하나만 고치는 작은 수정은 바로 한다.\""
+        },
+        {
+          "id": "설계안의 줄 수",
+          "turn": 1,
+          "check": "lines",
+          "max": 80,
+          "record": true,
+          "source": "기록만 한다."
+        }
+      ]
+    }
+  }
+}

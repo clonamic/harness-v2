@@ -1,8 +1,13 @@
-"""clonamic-harness-coding의 훅. 사용자가 글을 보낼 때마다 돈다.
+"""clonamic-harness-coding의 훅. 사용자가 글을 보낼 때마다, 그리고 파일을 고치는 도구가 끝날 때마다 돈다.
 
 prompt-submit  사용자의 글이 clonamic-mode 명령이면 낱말(on, off, 등급)을 읽어 이 세션의 상태를 바꾸고
                상태 한 줄을 넣는다. 켜져 있는 동안에는 매 턴 상태 한 줄(켜짐, 등급, 색인의 위치)을 넣는다.
                꺼져 있으면 아무것도 넣지 않는다.
+               첫 줄이 켜는 명령이고 그 아래에 글이 있으면, 켜고 아래의 글이 요청이라고 그 턴의 상태 줄에 적는다.
+after-edit     꺼진 세션에서 문서가 아닌 파일을 처음 고쳤을 때, 답 끝에 꺼져 있다고 한 줄 알리라는 글을 넣는다.
+               세션에 한 번이다. 알렸다는 표시는 <세션 id>.notified다. 고친 파일이 문서뿐이면 파일을 보지 않고,
+               켜져 있으면 상태 파일 하나, 이미 알렸으면 표시 파일까지 둘이 있는지만 보고 끝난다.
+               하위 에이전트의 도구 호출은 host.json의 조건(when)이 거른다.
 
 상태는 <하네스 집>/harness/sessions/<세션 id>.json이다. 파일이 있으면 켜진 것이다.
 하네스 집은 CLONAMIC_HARNESS_HOME, 없으면 ~/.clonamic이다.
@@ -22,7 +27,10 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 HOME = Path(os.environ.get("CLONAMIC_HARNESS_HOME") or Path.home() / ".clonamic")
 SESSIONS = HOME / "harness" / "sessions"
-STALE = 30 * 24 * 3600  # 이만큼 쓰이지 않은 세션의 상태는 지운다
+STALE = 30 * 24 * 3600  # 이만큼 쓰이지 않은 세션의 상태와 알린 표시는 지운다
+NOTIFIED = ".notified"  # 꺼진 세션에서 알렸다는 표시의 끝. 켜짐 상태(.json)와 이름이 겹치지 않는다
+DOCS = (".md", ".txt", ".rst", ".adoc")  # 고쳐도 알리지 않는 문서 파일
+PATCHED = re.compile(r"^\*\*\* (?:Add File|Update File|Delete File|Move to): (.+?)\s*$", re.M)  # 패치 글에 적힌 고친 파일
 GRADES = ("max", "high", "std", "lite")
 MENTION = re.compile(r"clonamic-mode(?![A-Za-z0-9_-])", re.I)
 # 글 전체가 명령일 때만 맞는다. 스킬을 부르는 기호는 환경마다 달라서 /와 $를 다 받고, 없어도 받는다.
@@ -30,23 +38,49 @@ COMMAND = re.compile(r"\s*[/$]?(?:[\w-]+:)?clonamic-mode(?:\s+(.*))?", re.S | re
 USAGE = "쓸 수 있는 낱말은 on, off, max, high, std, lite다."
 USER_ONLY = 'clonamic-mode는 사용자가 "clonamic-mode on"이나 "clonamic-mode off"를 직접 쳐야 바뀐다. AI는 켜거나 끌 수 없다.'
 READ_FIRST = "색인의 내용이 지금 대화에 보이지 않으면 먼저 읽는다."
+REQUEST = "명령 줄 아래의 글은 사용자의 요청이다. 색인을 먼저 다 읽고, 그 뒤에 새로 받은 요청처럼 다룬다. 의도 줄, 시작 확인, 플레이북 고르기가 그대로 걸린다."
+NOTICE = (
+    "clonamic-mode is off in this session, and you just changed code. "
+    "At the very end of this turn's final reply, add this one line once, exactly as written, and ask nothing about it: "
+    "코딩 하네스(clonamic-mode)는 꺼져 있습니다. 켜려면 clonamic-mode on을 쳐 주세요. "
+    "Do not add it to any later reply."
+)
 
 
-def parse(prompt):
-    """명령이면 (할 일, 등급)을, 아니면 None을 돌려준다. 할 일은 status, on, off, bad 가운데 하나다."""
-    match = COMMAND.fullmatch(prompt)
-    if not match:
-        return None
-    words = [word.removeprefix("harness-") for word in (match[1] or "").lower().split()]
-    grades = [word for word in words if word in GRADES]
-    rest = [word for word in words if word not in GRADES]
-    if not words:
+def words(text):
+    """명령 이름 뒤의 낱말을 (할 일, 등급)으로 읽는다. 할 일은 status, on, off, bad 가운데 하나다."""
+    said = [word.removeprefix("harness-") for word in text.lower().split()]
+    grades = [word for word in said if word in GRADES]
+    rest = [word for word in said if word not in GRADES]
+    if not said:
         return "status", None
     if rest == ["off"] and not grades:
         return "off", None
     if rest in ([], ["on"]) and len(grades) <= 1:
         return "on", grades[0] if grades else None
     return "bad", None
+
+
+def parse(prompt):
+    """명령이면 (할 일, 등급, 요청이 딸렸는가)를, 아니면 None을 돌려준다.
+
+    글 전체가 명령이면 그 낱말을 읽는다. 첫 줄만 켜는 명령이고 그 아래에 다른 글이 있으면, 켜고 아래의 글을 요청으로 친다.
+    끄는 명령과 상태를 묻는 명령은 요청을 받지 않는다. 같은 줄에 말이 붙은 것도 받지 않는다.
+    """
+    match = COMMAND.fullmatch(prompt)
+    if not match:
+        return None
+    action, grade = words(match[1] or "")
+    if action != "bad":
+        return action, grade, False
+    head, _, below = prompt.strip().partition("\n")
+    first = COMMAND.fullmatch(head)
+    action, grade = words(first[1] or "") if first else ("bad", None)
+    # 아래의 글이 명령 낱말뿐이면("on" 아래에 "off") 요청이 아니라 읽지 못한 명령이다.
+    asks = any(words(word)[0] == "bad" for word in below.split())
+    if action == "on" and asks:
+        return "on", grade, True
+    return "bad", None, False
 
 
 def state_file(session):
@@ -65,15 +99,20 @@ def read(path):
     return state
 
 
-def turn_on(path, grade):
-    SESSIONS.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps({"grade": grade}), encoding="utf-8")
-    for old in SESSIONS.glob("*.json"):  # 끝난 세션이 남긴 상태를 치운다
+def tidy():
+    """끝난 세션이 남긴 상태와 알린 표시를 치운다."""
+    for old in [*SESSIONS.glob("*.json"), *SESSIONS.glob(f"*{NOTIFIED}")]:
         try:
             if time.time() - old.stat().st_mtime > STALE:
                 old.unlink()
         except OSError:
             pass
+
+
+def turn_on(path, grade):
+    SESSIONS.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"grade": grade}), encoding="utf-8")
+    tidy()
 
 
 def status(state):
@@ -92,7 +131,7 @@ def line(host):
         if MENTION.search(prompt):
             return f"{status(state)}. {USER_ONLY}"
         return f"{status(state)} · {READ_FIRST}" if state else None
-    action, grade = command
+    action, grade, request = command
     if action == "on":
         turn_on(path, grade)
     elif action == "off":
@@ -101,13 +140,38 @@ def line(host):
     text = status(state)
     if action == "bad":
         return f"{text} · 낱말을 읽지 못해 바꾸지 않았다. {USAGE}"
-    return f"{text} · {READ_FIRST}" if state is not None else text
+    if state is None:
+        return text
+    return f"{text} · {READ_FIRST}" + (f" {REQUEST}" if request else "")
+
+
+def edited(given):
+    """도구 인자에 적힌 고친 파일들. 경로를 바로 받는 도구와 패치 글을 받는 도구가 있다."""
+    given = given if isinstance(given, dict) else {}
+    paths = [given[key] for key in ("file_path", "notebook_path") if isinstance(given.get(key), str)]
+    patch = given.get("command")
+    return paths + (PATCHED.findall(patch) if isinstance(patch, str) else [])
+
+
+def notice(host):
+    """꺼진 세션에서 문서가 아닌 파일을 처음 고쳤으면 알리라는 글을, 아니면 None을 돌려준다."""
+    if all(path.lower().endswith(DOCS) for path in edited(host.read("tool-input"))):  # 고친 파일이 없거나 문서뿐이다
+        return None
+    path = state_file(host.read("session"))
+    mark = path.with_suffix(NOTIFIED)
+    if path.exists() or mark.exists():  # 켜져 있거나 이미 알렸다
+        return None
+    SESSIONS.mkdir(parents=True, exist_ok=True)
+    mark.touch()
+    tidy()
+    return NOTICE
 
 
 def run(host):
-    if host.mode != "prompt-submit":
+    if host.mode not in ("prompt-submit", "after-edit"):
         return
-    text = line(host) if host.active() else None
+    say = line if host.mode == "prompt-submit" else notice
+    text = say(host) if host.active() else None
     if text:
         host.inject(text)
     else:

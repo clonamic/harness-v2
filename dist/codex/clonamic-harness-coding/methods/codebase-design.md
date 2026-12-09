@@ -53,5 +53,6 @@ A deep module is a small interface over a lot of implementation: few methods, si
 
 ## 더 깊이
 
+- To find where an existing codebase is shallow in the first place, run `methods/architecture-review.md`: it scans, lists deepening candidates, and waits for the user to pick one.
 - To deepen a cluster of shallow modules given its dependencies, read `methods/codebase-design/deepening.md`: dependency categories, seam discipline, and replacing tests instead of layering them.
 - To explore alternative interfaces for one module, read `methods/codebase-design/design-it-twice.md`: parallel delegates design it in radically different ways, and you compare them on depth, locality, and seam placement.

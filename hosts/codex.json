@@ -46,7 +46,8 @@
       "session-start": {"event": "SessionStart"},
       "prompt-submit": {"event": "UserPromptSubmit"},
       "stop": {"event": "Stop"},
-      "question-card": {"event": "PreToolUse", "tool": "question-card"}
+      "question-card": {"event": "PreToolUse", "tool": "question-card"},
+      "after-edit": {"event": "PostToolUse", "matcher": "apply_patch", "when": {"agent_id": null}}
     }
   }
 }

@@ -5,7 +5,7 @@ when: An open pull request needs its status read, its review comments answered, 
 
 # PR 지켜보기
 
-You own the merge frontier. Name a mode, clear one PR at a time, and stop where the owner's call begins. Watching never authorizes a merge.
+You own the merge frontier. Name a mode, clear one PR at a time, and stop where the owner's call begins. Watching never authorizes a merge. When `할 일` also names the merge, go on to `playbooks/merging-a-pr.md` once the PR is merge-ready.
 
 ## 모드
 

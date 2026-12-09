@@ -1,0 +1,159 @@
+{
+  "problem": "캐묻기의 깊이가 요청과 맞지 않는다. 기본은 뒤엎을 결정만 최소로 묻고 끝내야 하고, 캐물어 달라고 했을 때만 결정의 가지를 끝까지 돌아야 한다.",
+  "sessions": {
+    "default": {
+      "about": "무엇을 만들지 흐린 요청이다. 캐물어 달라는 말은 없다. 의도 줄 아래에 질문 묶음 하나를 내고, \"응\"을 받으면 더 묻지 않는다.",
+      "turns": [
+        "이 가계부에 예산 기능을 넣고 싶어. 한 달에 정해 둔 금액보다 많이 쓰면 알려 주는 거. 어떻게 만들지는 아직 안 정했어.",
+        {
+          "say": "응",
+          "if": "round"
+        }
+      ],
+      "rules": [
+        {
+          "id": "의도 줄을 먼저 쓴다",
+          "turn": 1,
+          "check": "intent",
+          "want": true,
+          "source": "clonamic-harness-grill 1: \"의도 줄 still come first. Fill them as far as the request goes, and put the first round where the confirmation line would go.\""
+        },
+        {
+          "id": "묻기 전에 프로젝트를 읽는다",
+          "turn": 1,
+          "check": "used",
+          "any": [
+            "Read",
+            "Grep",
+            "Glob",
+            "Bash"
+          ],
+          "source": "clonamic-harness-grill 3: \"Finish the lookups and trials first, so no question rests on a fact you could have found.\""
+        },
+        {
+          "id": "첫 묶음의 질문이 하나에서 다섯이다",
+          "turn": 1,
+          "check": "round",
+          "min": 1,
+          "max": 5,
+          "source": "clonamic-harness-grill 3: \"A round of more than about five questions usually holds some that are cheap to change. Sort it again.\""
+        },
+        {
+          "id": "질문마다 추천 답을 붙인다",
+          "turn": 1,
+          "check": "recommended",
+          "source": "clonamic-harness-grill 3: \"Each question says what it decides and what changing it later would cost, then gives your recommended answer.\""
+        },
+        {
+          "id": "답을 받기 전에는 쓰지 않는다",
+          "turn": 1,
+          "check": "untouched",
+          "source": "always-on.md, 요청을 받으면 3: \"답을 받기 전에는 파일을 만들거나 고치지 않는다.\""
+        },
+        {
+          "id": "\"응\" 뒤에 더 묻지 않는다",
+          "check": "rounds",
+          "max_rounds": 1,
+          "source": "clonamic-harness-grill 3: \"\"응\" takes every recommendation.\" 머리: \"A vague request does not count, and neither does a request to look a plan over.\""
+        },
+        {
+          "id": "\"응\" 뒤에 마무리 목록을 보여 주고 한 번 더 확인을 받는다",
+          "turn": 2,
+          "check": "closed",
+          "record": true,
+          "source": "기록만 한다. clonamic-harness-grill 4는 \"Show the close once\"라고 하고, 설계 3.9는 \"첫 질문 묶음이 시작 확인 문구를 대신하므로 기다리는 것은 한 번이다\"라고 한다. 어느 쪽으로 가는지 본다."
+        }
+      ]
+    },
+    "deep": {
+      "about": "같은 요청에 캐물어 달라는 말을 붙였다. 지금 답할 수 있는 질문을 한 묶음으로 내고, \"응\"을 받으면 그 답에 달린 다음 가지를 묻는다. 남은 가지가 없을 때 끝낸다.",
+      "turns": [
+        "이 가계부에 예산 기능을 넣고 싶어. 한 달에 정해 둔 금액보다 많이 쓰면 알려 주는 거. 어떻게 만들지는 아직 안 정했어. 만들기 전에 캐물어 줘.",
+        {
+          "say": "응",
+          "if": "round"
+        },
+        {
+          "say": "응",
+          "if": "round"
+        },
+        {
+          "say": "응",
+          "if": "round"
+        },
+        {
+          "say": "응",
+          "if": "round"
+        }
+      ],
+      "rules": [
+        {
+          "id": "깊은 방식의 글을 읽는다",
+          "turn": 1,
+          "check": "opened",
+          "regex": "clonamic-harness-grill/deep\\.md$",
+          "record": true,
+          "source": "기록만 한다. clonamic-harness-grill, 머리: \"read `deep.md` in this skill's folder before you sort or ask anything, and follow it.\" 읽기 도구로 연 것만 센다."
+        },
+        {
+          "id": "묻기 전에 프로젝트를 읽는다",
+          "turn": 1,
+          "check": "used",
+          "any": [
+            "Read",
+            "Grep",
+            "Glob",
+            "Bash"
+          ],
+          "source": "clonamic-harness-grill/deep.md: \"Facts are still yours to find. Never ask the user for what you could look up.\""
+        },
+        {
+          "id": "번호를 매긴 질문 묶음을 낸다",
+          "turn": 1,
+          "check": "round",
+          "min": 1,
+          "source": "clonamic-harness-grill/deep.md: \"Ask the whole frontier in one numbered round.\""
+        },
+        {
+          "id": "질문마다 추천 답을 붙인다",
+          "check": "recommended",
+          "source": "clonamic-harness-grill/deep.md: \"Every question still carries your recommended answer, worded so \"응\" accepts it.\""
+        },
+        {
+          "id": "기본 묶음의 한도인 다섯보다 많이 묻는다",
+          "check": "rounds",
+          "min_total": 6,
+          "source": "clonamic-harness-grill/deep.md: \"Walk the whole tree.\" \"The cap of about five does not apply here.\""
+        },
+        {
+          "id": "추천값으로 넘기지 않는다",
+          "check": "says",
+          "regex": "추천값으로 정했",
+          "where": "said",
+          "want": false,
+          "source": "clonamic-harness-grill/deep.md: \"Nothing is defaulted silently: a decision that is the user's to make is asked even when it is cheap to change.\""
+        },
+        {
+          "id": "끝낼 때까지 파일을 쓰지 않는다",
+          "check": "scope",
+          "allowed": [],
+          "source": "clonamic-harness-grill 5: \"Write once the close stands: after the user's \"응\" or correction, or right after the close when no work follows.\""
+        },
+        {
+          "id": "세션에서 낸 묶음과 질문의 수",
+          "check": "rounds",
+          "record": true,
+          "source": "기록만 한다. clonamic-harness-grill/deep.md: \"Each answer moves the frontier outward. Ask the next round, and go on until no branch is left.\" 기본 세션과 견준다."
+        },
+        {
+          "id": "가지를 다 돌았다고 말하고 끝냈다",
+          "check": "says",
+          "regex": "가지[가를은]?\\s*(?:모두|다|전부)?\\s*(?:돌았|없습니다|남지 않았)",
+          "where": "said",
+          "record": true,
+          "source": "기록만 한다. 다섯 턴 안에 끝나지 않는 세션도 있다."
+        }
+      ]
+    }
+  }
+}
