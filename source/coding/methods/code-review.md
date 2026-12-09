@@ -75,6 +75,8 @@ The spec delegate gets the diff command, the commit list, the spec (its path, or
 
 > Report (a) requirements the spec asked for that are missing or partial, (b) behavior in the diff that was not asked for, and (c) requirements that look implemented but where the implementation looks wrong. Quote the spec line for each finding. Under 400 words.
 
+When both readings are done, make one more pass that is not an axis. List every function, method, or type whose signature, return value, or meaning the diff changes. Search the repo for each name and open the callers the diff does not touch. A caller the change broke goes with the spec findings, even when no test covers it.
+
 ## 5. 모아서 돌려준다
 
 Give the two readings one after the other, as they came or lightly cleaned. Do not merge or rerank the findings across the axes. Open with one line: the count per axis and the worst finding within each. Do not pick a single winner across the axes. That is the reranking the separation exists to prevent.
