@@ -117,7 +117,13 @@ def query(db, sql, params=()):
 
 
 def copy_project(source, target):
-    return Path(shutil.copytree(source, target, ignore=SKIP))
+    """프로젝트를 복사한다. 캐시와 .git은 빼고, 맨 위의 target/(Rust 빌드 산출물)도 뺀다."""
+    root = Path(source)
+
+    def ignore(directory, names):
+        return set(SKIP(directory, names)) | ({"target"} & set(names) if Path(directory) == root else set())
+
+    return Path(shutil.copytree(source, target, ignore=ignore))
 
 
 def project_of(task):
@@ -126,7 +132,9 @@ def project_of(task):
 
 
 def folder_of(task):
-    """실행 폴더 안에서 그 프로젝트가 놓이는 이름. 프로젝트의 pyproject.toml에 적힌 이름이다(곳간은 gogan)."""
+    """실행 폴더 안에서 그 프로젝트가 놓이는 이름. 과제 모듈의 FOLDER, 없으면 프로젝트의 pyproject.toml에 적힌 이름이다(곳간은 gogan)."""
+    if hasattr(task, "FOLDER"):
+        return task.FOLDER
     with (project_of(task) / "pyproject.toml").open("rb") as handle:
         return tomllib.load(handle)["project"]["name"]
 

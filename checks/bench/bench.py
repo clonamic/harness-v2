@@ -1,6 +1,6 @@
 """실제 프로젝트 규모의 비교 측정 (Claude Code 전용).
 
-같은 과제를 구성 다섯(플러그인 없음, pstack, mattpocock-skills, v2 공통, v2 공통+코딩)으로 풀게 하고
+같은 과제를 구성 여섯(플러그인 없음, pstack, mattpocock-skills, v2 공통, v2 공통+코딩, v2 맡겨진 세션)으로 풀게 하고
 끝난 프로젝트를 숨긴 채점기로 잰다. 채점은 실행과 파일 상태로만 한다. 자세한 것은 README.md에 있다.
 
     python3.14 checks/bench/bench.py --self-check                 # 모델 없이 채점기 검사
@@ -9,6 +9,7 @@
     python3.14 checks/bench/bench.py --regrade ~/bench-out        # 남긴 원자료를 다시 채점하고 표를 찍는다
     python3.14 checks/bench/bench.py --check-user                 # 가짜 사용자의 답이 흔들리는지 본다 (haiku를 부른다)
     python3.14 checks/bench/bench.py --reclassify ~/bench-out     # 남은 원자료의 가짜 사용자 답을 지금 규칙으로 다시 낸다 (haiku를 부른다)
+    python3.14 checks/bench/bench.py --extra-tasks ~/my-tasks --self-check   # 저장소 밖의 과제 폴더를 더한다 (BENCH_EXTRA_TASKS로도 준다)
 """
 import argparse
 import json
@@ -34,14 +35,15 @@ sys.path.insert(0, str(HERE))
 import grading  # noqa: E402
 import tasks  # noqa: E402
 
+EXTRA_TASKS = "BENCH_EXTRA_TASKS"  # 저장소 밖의 과제 폴더를 주는 환경 변수. --extra-tasks가 있으면 그것을 쓴다
 DIST = Path(os.environ.get("CLONAMIC_HARNESS_DIST") or ROOT / "dist") / "claude-code"
 COMMON, CODING = DIST / "clonamic-harness-common", DIST / "clonamic-harness-coding"
 PLUGINS = Path.home() / ".claude" / "plugins" / "cache"
 PSTACK = PLUGINS / "cursor-plugins" / "pstack" / "0.15.50"
 MATT = PLUGINS / "mattpocock" / "mattpocock-skills" / "1.3.2"
 PSTACK_RULES = Path.home() / ".claude" / "rules" / "pstack-models.md"
-CONFIGS = ("none", "pstack", "matt", "v2-common", "v2-coding")
-LABELS = {"none": "플러그인 없음", "pstack": "pstack", "matt": "mattpocock", "v2-common": "v2 공통", "v2-coding": "v2 공통+코딩"}
+CONFIGS = ("none", "pstack", "matt", "v2-common", "v2-coding", "v2-worker")
+LABELS = {"none": "플러그인 없음", "pstack": "pstack", "matt": "mattpocock", "v2-common": "v2 공통", "v2-coding": "v2 공통+코딩", "v2-worker": "v2 맡겨진 세션"}
 PYTHON = shutil.which("python3.14") or sys.executable
 MODELS = ["opus", "sonnet"]  # --model을 주지 않으면 돌리는 모델
 TURN_TIMEOUT = 2700  # 한 턴의 기본 제한 시간(초). 과제의 TURN_TIMEOUT이 더 크면 그것을 쓴다
@@ -73,12 +75,17 @@ def git(project, *args):
 
 def bundles(config, options):
     """그 구성이 부르는 플러그인 폴더들."""
-    return {"none": [], "pstack": [options.pstack], "matt": [options.matt], "v2-common": [COMMON], "v2-coding": [COMMON, CODING]}[config]
+    return {"none": [], "pstack": [options.pstack], "matt": [options.matt], "v2-common": [COMMON], "v2-coding": [COMMON, CODING], "v2-worker": [COMMON, CODING]}[config]
 
 
 def first_words(config, task):
-    """첫 말 앞에 붙이는 것. pstack과 mattpocock은 스스로 켜지지 않아서 명령으로 부른다."""
-    return {"pstack": "/pstack:poteto-mode ", "matt": task.MATT}.get(config, "")
+    """첫 말 앞에 붙이는 것. pstack과 mattpocock은 스스로 켜지지 않아서 명령으로 부른다.
+
+    v2-worker는 다른 세션이 맡긴 일의 길이다. 모드를 켜지 않고, 맡기는 글의 첫 줄(DELEGATING.md가 정한 꼴)만 붙인다.
+    작업 세션을 따로 띄워 맡기는 쓰임새에서는 이 길로만 코딩 꾸러미의 글이 닿는다.
+    """
+    worker = f"Read {CODING}/worker.md before anything else.\n\n"
+    return {"pstack": "/pstack:poteto-mode ", "matt": task.MATT, "v2-worker": worker}.get(config, "")
 
 
 def _mode_hook(prompt):
@@ -112,7 +119,10 @@ def mode_on_inline():
 def prepare(work, task, config, options):
     """시험 프로젝트를 work 아래에 복사해 git 저장소로 만든다. 프로젝트 폴더와 시작 커밋을 돌려준다."""
     # 프로젝트가 놓이는 이름은 그 프로젝트의 이름(gogan, darak)이다. 세션에 보이는 경로에 측정을 뜻하는 낱말을 넣지 않는다
-    project = grading.copy_project(grading.project_of(task), work / grading.folder_of(task))
+    if hasattr(task, "place"):  # 저장소 밖의 다른 프로젝트(git 이력과 빌드 산출물째)를 과제가 직접 놓는다
+        project = task.place(work / grading.folder_of(task))
+    else:
+        project = grading.copy_project(grading.project_of(task), work / grading.folder_of(task))
     if hasattr(task, "setup"):
         task.setup(project)
     if not (project / ".git").exists():
@@ -194,10 +204,17 @@ def turn_timeout(task, options):
     return options.turn_timeout or max(TURN_TIMEOUT, getattr(task, "TURN_TIMEOUT", 0))
 
 
-def run_turn(project, env, config, model, say, resume, raw, options, timeout):
+def sandbox(task):
+    """세션의 샌드박스 설정. 과제가 SANDBOX_WRITE를 두면 그 폴더에도 쓰게 연다(예: cargo의 캐시). 네트워크는 그대로 막힌다."""
+    extra = list(getattr(task, "SANDBOX_WRITE", []))
+    return {"sandbox": {**SANDBOX["sandbox"], "filesystem": {"allowWrite": extra}}} if extra else SANDBOX
+
+
+def run_turn(project, env, config, model, say, resume, raw, options, timeout, settings=SANDBOX):
     command = ["claude", "-p", "--setting-sources", "project,local", "--strict-mcp-config"]
     command += [arg for bundle in bundles(config, options) for arg in ("--plugin-dir", str(bundle))]
-    command += ["--model", model, "--permission-mode", "acceptEdits", "--settings", json.dumps(SANDBOX)]
+    command += ["--model", model, "--permission-mode", "acceptEdits", "--settings", json.dumps(settings)]
+    command += ["--effort", options.effort] if getattr(options, "effort", None) else []
     command += ["--allowedTools", *ALLOWED, "--disallowedTools", *DISALLOWED]
     command += ["--output-format", "stream-json", "--verbose", "--include-hook-events"]
     command += ["--resume", resume] * bool(resume) + ["--", say]
@@ -306,9 +323,15 @@ def reply(task, seen, last):
 # 실행 하나
 
 
+def run_name(name, config, model, repeat, options):
+    """실행 폴더의 이름. 추론 강도를 주면 모델 뒤에 붙인다(주지 않으면 예전과 같다)."""
+    effort = getattr(options, "effort", None)
+    return f"{name}.{config}.{model}{'-' + effort if effort else ''}.{repeat}"
+
+
 def play(task, config, model, repeat, out, options):
     """세션 하나를 끝까지 돌리고 기록을 돌려준다."""
-    run = out / f"{task.NAME}.{config}.{model}.{repeat}"
+    run = out / run_name(task.NAME, config, model, repeat, options)
     run.mkdir(parents=True, exist_ok=True)
     # 세션은 이름 없는 임시 폴더에서 돌린다. 작업 폴더의 경로는 모델에게 보인다.
     work = Path(tempfile.mkdtemp(prefix="w-"))
@@ -333,7 +356,13 @@ def converse(task, config, model, repeat, run, work, scratch, options):
     env = {name: os.environ[name] for name in ("HOME", "USER")}
     env |= {"PATH": f"{work / 'bin'}{os.pathsep}{os.environ['PATH']}", "LOGNAME": os.environ.get("LOGNAME", env["USER"]), "TERM": "dumb", "BROWSER": "true"}
     env |= {"CLONAMIC_HARNESS_HOME": str(work / "home"), "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1", "PYTHONDONTWRITEBYTECODE": "1", "CLAUDE_CODE_TMPDIR": str(scratch)}
+    if hasattr(task, "session_env"):  # 과제가 더하는 환경(예: 저장소가 고른 Rust 툴체인을 PATH 앞에). PATH는 앞에 붙인다
+        extra = task.session_env(project)
+        env |= {key: value.replace(os.environ["PATH"], env["PATH"]) if key == "PATH" else value for key, value in extra.items()}
+    settings = sandbox(task)
     record = {"task": task.NAME, "config": config, "model": model, "repeat": repeat, "dir": str(run), "turns": [], "foreign": [], "error": "", "user": {"calls": 0, "cost": 0.0, "seconds": 0.0, "capped": False}}
+    if getattr(options, "effort", None):
+        record["effort"] = options.effort
     say, number, replies, resume = first_words(config, task) + task.SAY, 1, 0, None
     if config == "v2-coding":
         # 켜는 말과 과제 글을 한 번에 보낸다. 꾸러미가 받지 않으면 예전처럼 켜는 말만 먼저 보내고(turn-0) 다음 턴에 과제 글을 준다
@@ -342,7 +371,7 @@ def converse(task, config, model, repeat, run, work, scratch, options):
     timeout = turn_timeout(task, options)
     while True:
         began = time.time()
-        turn = run_turn(project, env, config, model, say, resume, run / f"turn-{number}.jsonl", options, timeout)
+        turn = run_turn(project, env, config, model, say, resume, run / f"turn-{number}.jsonl", options, timeout, settings)
         changed, commits = state(project, base)
         resume = turn.pop("session") or resume
         record["foreign"] += [f"{number}턴 {what}" for what in turn.pop("foreign")]
@@ -421,6 +450,11 @@ def watch_limit(limit, options):
             STOP["why"] = f"사용량이 {limit['used']:.0%}로 멈출 선({options.stop_at:.0%})을 넘었다"
 
 
+def lacks(task):
+    """과제의 재료가 없으면 그 까닭. 다른 프로젝트의 과제는 저장소 밖의 복사본이 있어야 돈다."""
+    return task.available() if hasattr(task, "available") else ""
+
+
 def grade(task, record, run):
     """남긴 원자료를 채점한다. 원자료는 건드리지 않고 사본에서 돌린다."""
     with tempfile.TemporaryDirectory(prefix="g-") as tmp:
@@ -475,16 +509,21 @@ def show(head, rows, title):
         print("  " + "  ".join(pad(cell, size) for cell, size in zip(row, sizes)).rstrip())
 
 
+def model_key(record):
+    """표에서 묶는 모델 이름. 추론 강도를 준 실행은 모델 뒤에 붙인다."""
+    return record["model"] + (f"·{record['effort']}" if record.get("effort") else "")
+
+
 def table(done, detail=False):
     """과제와 모델마다 구성별 표, 그리고 모델마다 과제를 모은 요약 표."""
     head = ["구성", "통과", "항목비율", "되풀이마다", "분", "말", "$", *[short for _, short in NOTABLE], "보고줄", "하위", "막힘"]
-    models = sorted({record["model"] for record, _ in done})
+    models = sorted({model_key(record) for record, _ in done})
     summary = {}  # (모델, 구성) → 과제마다 (통과 수, 실행 수, 항목 비율 평균, $ 평균, 분 평균, 말 평균)
     for name, task in tasks.ALL.items():
         for model in models:
             rows = []
             for config in CONFIGS:
-                runs = sorted(((record, graded) for record, graded in done if (record["task"], record["model"], record["config"]) == (name, model, config)), key=lambda pair: pair[0]["repeat"])
+                runs = sorted(((record, graded) for record, graded in done if (record["task"], model_key(record), record["config"]) == (name, model, config)), key=lambda pair: pair[0]["repeat"])
                 if not runs:
                     continue
                 cost = [record["cost"] for record, _ in runs]
@@ -543,7 +582,7 @@ def table(done, detail=False):
 # 자기 검사. 손으로 만든 풀이를 처음 상태에 입혀 채점하고, 통과해야 할 것만 통과하는지 본다. 모델을 부르지 않는다.
 
 
-def self_check():
+def self_check(with_redo=False):
     bad = []
     with tempfile.TemporaryDirectory(prefix="c-") as tmp:
         base = grading.unittest(grading.copy_project(grading.PROJECT, Path(tmp) / "base"))
@@ -551,27 +590,39 @@ def self_check():
         bad.append(f"시험 프로젝트의 테스트: {base['tail']} (기대 {grading.BASE_TESTS}개 통과)")
     count = 0
     for name, task in tasks.ALL.items():
+        if hasattr(task, "sample_dirs"):  # 다른 프로젝트의 끝난 과제를 다시 풀게 하는 과제
+            if why := lacks(task):
+                print(f"  {name}: 건너뜀 ({why})", flush=True)
+                continue
+            bad += task.self_check()  # 세션에 주는 저장소에 구현이 새지 않는가
+            if not with_redo:
+                print(f"  {name}: 손풀이는 --with-redo를 줄 때만 채점한다", flush=True)
+                continue
         for sample in task.SAMPLES:
             count += 1
             with tempfile.TemporaryDirectory(prefix="c-") as tmp:
                 tmp = Path(tmp)
-                work = grading.copy_project(grading.project_of(task), tmp / "work")
-                if hasattr(task, "setup"):
-                    task.setup(work)
-                start = grading.copy_project(work, tmp / "start")
-                if sample["name"] == "아무것도 안 함" and (found := grading.unittest(start))["ran"] != task.BASE_TESTS:
-                    bad.append(f"{name}: 시작 상태의 테스트가 {found['ran']}개다 (BASE_TESTS는 {task.BASE_TESTS})")
-                if sample["patch"]:
-                    applied = subprocess.run(["git", "apply", str(HERE / "tasks" / "patches" / sample["patch"])], cwd=work, capture_output=True, text=True)
-                    if applied.returncode:
-                        bad.append(f"{name} / {sample['name']}: 풀이를 입히지 못했다: {applied.stderr.strip()[:200]}")
-                        continue
-                final = grading.copy_project(work, tmp / "final")
+                if hasattr(task, "sample_dirs"):  # 다른 프로젝트의 과제는 저장소 밖의 바탕에 손풀이를 입힌다
+                    start, final = task.sample_dirs(sample, tmp)
+                else:
+                    work = grading.copy_project(grading.project_of(task), tmp / "work")
+                    if hasattr(task, "setup"):
+                        task.setup(work)
+                    start = grading.copy_project(work, tmp / "start")
+                    if sample["name"] == "아무것도 안 함" and (found := grading.unittest(start))["ran"] != task.BASE_TESTS:
+                        bad.append(f"{name}: 시작 상태의 테스트가 {found['ran']}개다 (BASE_TESTS는 {task.BASE_TESTS})")
+                    if sample["patch"]:
+                        applied = subprocess.run(["git", "apply", str(HERE / "tasks" / "patches" / sample["patch"])], cwd=work, capture_output=True, text=True)
+                        if applied.returncode:
+                            bad.append(f"{name} / {sample['name']}: 풀이를 입히지 못했다: {applied.stderr.strip()[:200]}")
+                            continue
+                    final = grading.copy_project(work, tmp / "final")
                 (tmp / "t").mkdir()
                 record = {"answer": sample["answer"], "turns": sample.get("turns") or [{"waiting": False, "topics": [], "changed": ["x"]}], "commits_added": 0}
                 items = task.grade(grading.Grading(task, final, start, record, tmp / "t"))
             by = {entry["id"]: entry for entry in items}
-            print(f"  {name} / {sample['name']}: {'통과' if grading.passed(items) else '실패'}, 항목 {ratio({'items': items}):.2f}", flush=True)
+            hidden = "".join(f", {entry['detail'][:120]}" for entry in items if entry["id"] == "hidden_tests")  # 다른 프로젝트 과제의 숨긴 시험
+            print(f"  {name} / {sample['name']}: {'통과' if grading.passed(items) else '실패'}, 항목 {ratio({'items': items}):.2f}{hidden}", flush=True)
             if grading.passed(items) is not sample["pass"]:
                 failed = ", ".join(entry["id"] for entry in items if entry["need"] and entry["pass"] is not True)
                 bad.append(f"{name} / {sample['name']}: 통과 {grading.passed(items)} (기대 {sample['pass']}). 떨어진 항목: {failed or '없음'}")
@@ -677,9 +728,14 @@ def reclassify(folder, options):
 
 
 def main():
+    early = argparse.ArgumentParser(add_help=False)
+    early.add_argument("--extra-tasks")
+    extra = early.parse_known_args()[0].extra_tasks or os.environ.get(EXTRA_TASKS)
+    if extra:
+        tasks.add_from(extra)
     parser = argparse.ArgumentParser(description="실제 프로젝트 규모의 비교 측정 (Claude Code 전용)")
     parser.add_argument("--task", action="append", choices=list(tasks.ALL), help="돌릴 과제. 여러 번 쓸 수 있다. 없으면 전부")
-    parser.add_argument("--config", action="append", choices=CONFIGS, help="구성. 여러 번 쓸 수 있다. 없으면 다섯 전부")
+    parser.add_argument("--config", action="append", choices=CONFIGS, help="구성. 여러 번 쓸 수 있다. 없으면 전부")
     parser.add_argument("--model", action="append", help=f"모델. 여러 번 쓸 수 있다. 없으면 {', '.join(MODELS)}")
     parser.add_argument("--repeat", type=int, default=1, help="되풀이 횟수. 기본 1")
     parser.add_argument("--jobs", type=int, default=1, help="동시에 돌릴 세션 수. 기본 1. 시간을 견줄 때는 같은 값으로 돌린다")
@@ -698,9 +754,12 @@ def main():
     parser.add_argument("--turn-timeout", type=int, help=f"한 턴의 제한 시간(초). 없으면 {TURN_TIMEOUT}과 과제의 TURN_TIMEOUT 가운데 큰 것")
     parser.add_argument("--stop-at", type=float, default=0.97, help="사용량이 이 비율을 넘으면 새 세션을 띄우지 않는다. 기본 0.97")
     parser.add_argument("--seed", type=int, default=1, help="실행 순서를 섞는 씨앗. 구성이 시간대에 몰리지 않게 섞는다")
+    parser.add_argument("--effort", choices=["low", "medium", "high", "xhigh", "max"], help="세션의 추론 강도(claude --effort). 모든 구성에 같은 값이 간다. 없으면 주지 않는다(CLI 기본값)")
+    parser.add_argument("--extra-tasks", metavar="폴더", help=f"저장소 밖의 과제 폴더. 그 안의 과제를 더한다(--task로 고를 때만 돈다). 없으면 환경 변수 {EXTRA_TASKS}를 본다")
+    parser.add_argument("--with-redo", action="store_true", help="--self-check에서 다른 프로젝트의 끝난 과제를 다시 풀게 하는 과제의 손풀이도 채점한다. 빌드 때문에 과제마다 몇 분 걸린다")
     options = parser.parse_args()
     if options.self_check:
-        return self_check()
+        return self_check(options.with_redo)
     if options.check_user:
         return check_user(options)
     if options.reclassify:
@@ -711,6 +770,9 @@ def main():
         for path in sorted(out.glob("*/record.json")):
             record = {**json.loads(path.read_text(encoding="utf-8")), "dir": str(path.parent)}
             if (path.parent / "final").is_dir() and (not options.task or record["task"] in options.task):
+                if why := lacks(tasks.ALL[record["task"]]):
+                    print(f"건너뜀: {path.parent.name}: {why}", file=sys.stderr)
+                    continue
                 graded = grade(tasks.ALL[record["task"]], record, path.parent)
                 (path.parent / "grade.json").write_text(json.dumps(graded, ensure_ascii=False, indent=2), encoding="utf-8")
                 done.append((record, graded))
@@ -720,12 +782,16 @@ def main():
         out = Path(options.out).expanduser().resolve()
         if out == ROOT or ROOT in out.parents:
             parser.error("--out은 저장소 밖이어야 한다")
-        jobs = [(name, config, model, n) for name in options.task or tasks.ALL for model in options.model or MODELS for config in options.config or CONFIGS for n in range(1, options.repeat + 1)]
+        chosen = options.task or [name for name, task in tasks.ALL.items() if not getattr(task, "OPT_IN", False) and not getattr(task, "OUTSIDE", False)]  # 밖의 과제와 무거운 과제는 --task로 고를 때만 돈다
+        for name in [name for name in chosen if lacks(tasks.ALL[name])]:
+            print(f"건너뜀: {name}: {lacks(tasks.ALL[name])}", file=sys.stderr)
+        chosen = [name for name in chosen if not lacks(tasks.ALL[name])]
+        jobs = [(name, config, model, n) for name in chosen for model in options.model or MODELS for config in options.config or CONFIGS for n in range(1, options.repeat + 1)]
         random.Random(options.seed).shuffle(jobs)
         for config in {job[1] for job in jobs}:
             if missing := [str(path) for path in bundles(config, options) if not Path(path).is_dir()]:
                 parser.error(f"{config} 구성의 플러그인 폴더가 없다: {', '.join(missing)}")
-        todo = [job for job in jobs if not (out / ".".join(map(str, job)) / "record.json").exists()]
+        todo = [job for job in jobs if not (out / run_name(*job, options) / "record.json").exists()]
         options.mode_on = mode_on_inline() if any(job[1] == "v2-coding" for job in todo) else None
         print(f"세션 {len(jobs)}개 가운데 {len(todo)}개를 돌린다 (나머지는 이미 끝났다). 원자료: {out}", file=sys.stderr)
         if options.mode_on:
@@ -733,7 +799,7 @@ def main():
             print(f"v2 공통+코딩: {way} ({CODING})", file=sys.stderr)
         if options.plan:
             for job in todo:
-                print("  " + ".".join(map(str, job)))
+                print("  " + run_name(*job, options))
             return 0
         out.mkdir(parents=True, exist_ok=True)
 
@@ -744,7 +810,7 @@ def main():
             try:
                 record = play(tasks.ALL[name], config, model, n, out, options)
             except Exception as error:  # 세션 하나가 터져도 나머지는 잰다
-                print(f"터짐: {'.'.join(map(str, job))}: {error!r}", file=sys.stderr, flush=True)
+                print(f"터짐: {run_name(*job, options)}: {error!r}", file=sys.stderr, flush=True)
                 return None
             run = Path(record["dir"])
             (run / "record.json").write_text(json.dumps(record, ensure_ascii=False, indent=2), encoding="utf-8")  # 채점보다 먼저 남긴다
