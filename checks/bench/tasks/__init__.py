@@ -15,9 +15,9 @@ import importlib.util
 import sys
 from pathlib import Path
 
-from tasks import bug, bug2, feature, items, refactor, returns, review, review2, scratch
+from tasks import bug, bug2, feature, items, refactor, returns, review, review2, scratch, scratch2
 
-ALL = {module.NAME: module for module in (feature, bug, refactor, items, scratch, review, returns, bug2, review2)}
+ALL = {module.NAME: module for module in (feature, bug, refactor, items, scratch, review, returns, bug2, review2, scratch2)}
 
 
 def add_from(folder):
