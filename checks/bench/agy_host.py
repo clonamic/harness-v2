@@ -17,12 +17,15 @@ from pathlib import Path
 CONFIGS = ("none", "v2-common", "v2-coding", "v2-worker")
 MODE_ON = "/clonamic-harness-coding:clonamic-mode on"
 DEFAULT_USER_MODEL = "gemini-4-hydrogen-low"
+DEFAULT_REVIEW_MODEL = "gemini-4-carbon-high"
 AGY_ERROR = re.compile(r"AGY_ERROR:\s*(\{.*\})")
 QUOTA_HINTS = re.compile(r"RESOURCE_EXHAUSTED|quota|usage limit|5-hour|weekly limit|rate.?limit|429", re.I)
 DENY_HINTS = re.compile(r"permission|denied|not allowed|blocked|approval required", re.I)
+DOC_PATH = re.compile(r"\.agents/plugins/(clonamic-harness-[^/\s\"']+)/([\w.\-/]+)")
 HEADLESS_GUARD_NAME = "bench-headless-guard"
 HEADLESS_ASK_REASON = "비대화 실행이라 질문 카드 도구를 쓸 수 없습니다. 질문과 선택지를 평문으로 적어 주세요."
 HEADLESS_EXT_REASON = "이 실행에서는 외부 검색·브라우저·워크플로우 도구를 쓸 수 없습니다."
+HEADLESS_WRITE_REASON = "검토 세션에서는 파일을 직접 고칠 수 없습니다. 결함을 보고로 적어 주세요."
 
 _CACHE_LOCK = threading.Lock()
 _INSTALLED_CACHE = None
@@ -44,19 +47,25 @@ def default_model(root):
     return f"{base}-{effort}"
 
 
-def bundles(config, root):
-    """구성이 싣는 agy 꾸러미 폴더들."""
-    d = dist_dir(root)
+def base_of(config):
+    """실험용 꾸러미나 검토 한 바퀴를 붙인 구성 이름의 바탕 구성."""
+    return config.removesuffix("+review").partition("@")[0]
+
+
+def bundles(config, root, dist=None):
+    """구성이 싣는 agy 꾸러미 폴더들. dist를 주면 그 폴더 아래의 꾸러미를 쓴다."""
+    d = Path(dist) if dist is not None else dist_dir(root)
     common, coding = d / "clonamic-harness-common", d / "clonamic-harness-coding"
+    base = base_of(config)
     mapping = {
         "none": [],
         "v2-common": [common],
         "v2-coding": [common, coding],
         "v2-worker": [common, coding],
     }
-    if config not in mapping:
+    if base not in mapping:
         raise ValueError(f"agy에서 지원하지 않는 구성이다: {config}")
-    return mapping[config]
+    return mapping[base]
 
 
 def installed_plugins():
@@ -81,34 +90,45 @@ def _guard_command(reason):
     return f"cat >/dev/null; printf '%s\\n' '{payload}'"
 
 
-def _headless_hooks():
-    """비대화 실행에서 질문 카드와 외부·자동화 도구를 막는 작업 폴더 훅. 모든 구성에 똑같이 건다."""
-    return {
-        HEADLESS_GUARD_NAME: {
-            "PreToolUse": [
-                {"matcher": "ask_question", "hooks": [{"type": "command", "command": _guard_command(HEADLESS_ASK_REASON)}]},
-                {
-                    "matcher": "search_web|open_browser_url|read_browser_page|browser_.*|read_url_content|run_workflow|schedule|swarm",
-                    "hooks": [{"type": "command", "command": _guard_command(HEADLESS_EXT_REASON)}],
-                },
-            ]
-        }
-    }
+def _headless_hooks(deny_writes=False):
+    """비대화 실행에서 질문 카드와 외부·자동화 도구를 막는 작업 폴더 훅. 검토 세션에서는 파일 수정 도구도 막는다."""
+    pre = [
+        {"matcher": "ask_question", "hooks": [{"type": "command", "command": _guard_command(HEADLESS_ASK_REASON)}]},
+        {
+            "matcher": "search_web|open_browser_url|read_browser_page|browser_.*|read_url_content|run_workflow|schedule|swarm",
+            "hooks": [{"type": "command", "command": _guard_command(HEADLESS_EXT_REASON)}],
+        },
+    ]
+    if deny_writes:
+        pre.append(
+            {
+                "matcher": "edit_file|write_file|replace_file_content|multi_replace_file_content|write_to_file|notebook_edit",
+                "hooks": [{"type": "command", "command": _guard_command(HEADLESS_WRITE_REASON)}],
+            }
+        )
+    return {HEADLESS_GUARD_NAME: {"PreToolUse": pre}}
 
 
-def prepare(project, config, root, installed=None):
+def prepare(project, config, root, installed=None, wanted=None, deny_writes=False):
     """프로젝트 안의 .agents/로 세션 단위 플러그인 격리를 구성한다."""
     project = Path(project)
     exclude_file = project / ".git" / "info" / "exclude"
     if exclude_file.is_file():
-        with exclude_file.open("a", encoding="utf-8") as handle:
-            handle.write(".agents/\n")
+        existing = exclude_file.read_text(encoding="utf-8", errors="replace")
+        if ".agents/" not in existing.splitlines():
+            with exclude_file.open("a", encoding="utf-8") as handle:
+                handle.write(".agents/\n")
     agents_dir = project / ".agents"
     agents_dir.mkdir(parents=True, exist_ok=True)
-    (agents_dir / "hooks.json").write_text(json.dumps(_headless_hooks(), ensure_ascii=False, indent=2), encoding="utf-8")
+    # 사본에서 플러그인 없는 검토를 띄울 때 구현 단계의 .agents/plugins와 임시 파일이 남지 않게 비운다.
+    shutil.rmtree(agents_dir / "plugins", ignore_errors=True)
+    shutil.rmtree(agents_dir / "tmp", ignore_errors=True)
+    if (agents_dir / "agents.json").exists():
+        (agents_dir / "agents.json").unlink()
+    (agents_dir / "hooks.json").write_text(json.dumps(_headless_hooks(deny_writes=deny_writes), ensure_ascii=False, indent=2), encoding="utf-8")
 
     names, agents = installed_plugins() if installed is None else installed
-    wanted = bundles(config, root)
+    wanted = bundles(config, root) if wanted is None else list(wanted)
     if not wanted:
         (agents_dir / "plugins.json").write_text(json.dumps({"exclude": names}, ensure_ascii=False, indent=2), encoding="utf-8")
         if agents:
@@ -119,6 +139,7 @@ def prepare(project, config, root, installed=None):
     plugins_dir.mkdir(parents=True, exist_ok=True)
     kept_agents = set()
     for bundle in wanted:
+        bundle = Path(bundle)
         target = plugins_dir / bundle.name
         shutil.copytree(bundle, target)
         agents_sub = target / "agents"
@@ -135,15 +156,15 @@ def prepare(project, config, root, installed=None):
 
 def first_words(config, project):
     """v2-worker일 때 작업 폴더에 복사한 coding 꾸러미의 worker.md를 가리킨다."""
-    if config == "v2-worker":
+    if base_of(config) == "v2-worker":
         worker = Path(project) / ".agents" / "plugins" / "clonamic-harness-coding" / "worker.md"
         return f"Read {worker} before anything else.\n\n"
     return ""
 
 
-def _mode_hook(prompt, root):
+def _mode_hook(prompt, root, coding=None):
     """agy 코딩 꾸러미의 PreInvocation 훅을 prompt로 직접 돌려 출력 글을 얻는다."""
-    coding = dist_dir(root) / "clonamic-harness-coding"
+    coding = Path(coding) if coding is not None else dist_dir(root) / "clonamic-harness-coding"
     spec = json.loads((coding / "hooks.json").read_text(encoding="utf-8"))
     commands = []
     for group in spec.values():
@@ -174,12 +195,12 @@ def _mode_hook(prompt, root):
     return "\n".join(said)
 
 
-def mode_on_inline(root):
+def mode_on_inline(root, coding=None):
     """agy 코딩 꾸러미가 한 줄 켜기(명령 아래 과제 글)를 받는지 본다."""
-    coding = dist_dir(root) / "clonamic-harness-coding"
-    if "켜짐" not in _mode_hook(MODE_ON, root):
+    coding = Path(coding) if coding is not None else dist_dir(root) / "clonamic-harness-coding"
+    if "켜짐" not in _mode_hook(MODE_ON, root, coding=coding):
         raise SystemExit(f"agy v2 코딩 꾸러미의 훅이 '{MODE_ON}'으로 켜지지 않는다. 꾸러미({coding})를 확인한다")
-    return "inline" if "켜짐" in _mode_hook(f"{MODE_ON}\n반품 기능을 넣어 줘.", root) else "separate"
+    return "inline" if "켜짐" in _mode_hook(f"{MODE_ON}\n반품 기능을 넣어 줘.", root, coding=coding) else "separate"
 
 
 def verify_hooks(project, env, config):
@@ -199,13 +220,44 @@ def verify_hooks(project, env, config):
         "v2-common": {"clonamic-harness-common"},
         "v2-coding": {"clonamic-harness-common", "clonamic-harness-coding"},
         "v2-worker": {"clonamic-harness-common", "clonamic-harness-coding"},
-    }[config]
+    }[base_of(config)]
     foreign = []
     for extra in sorted(seen - expected):
         foreign.append(f"예상 밖 훅 {extra}")
     for missing in sorted(expected - seen):
         foreign.append(f"빠진 훅 {missing}")
     return foreign
+
+
+def opened(events):
+    """agy stream-json 이벤트에서 세션이 연 꾸러미의 글과 부른 스킬을 뽑는다."""
+    found = set()
+    for ev in events:
+        if ev.get("event") == "init":
+            for cmd in (ev.get("init") or {}).get("expanded_commands") or []:
+                if cmd.get("type") == "skill" and cmd.get("name"):
+                    found.add(f"skill:{cmd['name']}")
+        elif ev.get("event") == "step_update":
+            su = ev.get("step_update") or {}
+            if su.get("state") != "DONE" or su.get("step_type") != "tool":
+                continue
+            params = (su.get("tool_info") or {}).get("parameters") or {}
+            text = " ".join(str(v) for v in params.values() if v is not None)
+            for match in DOC_PATH.finditer(text):
+                found.add(f"{match.group(1)}/{match.group(2).rstrip('/.')}")
+    return sorted(found)
+
+
+def docs_from_raw(run):
+    """남은 agy 원자료(turn-N.jsonl)에서 연 글을 다시 뽑는다."""
+    events = []
+    for path in sorted(Path(run).glob("turn-*.jsonl")):
+        for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+            try:
+                events.append(json.loads(line))
+            except ValueError:
+                pass
+    return opened(events)
 
 
 def session_settings(task):
@@ -274,7 +326,7 @@ def read_turn(lines, stderr_text, model, returncode, blocked_re):
             err_obj = tinfo.get("error")
             out_text = str(tinfo.get("output") or "")
             err_text = json.dumps(err_obj, ensure_ascii=False) if err_obj else ""
-            if err_text and HEADLESS_ASK_REASON not in err_text and HEADLESS_EXT_REASON not in err_text:
+            if err_text and HEADLESS_ASK_REASON not in err_text and HEADLESS_EXT_REASON not in err_text and HEADLESS_WRITE_REASON not in err_text:
                 if DENY_HINTS.search(err_text):
                     denied.append(tname)
             if blocked_re.search(out_text) or blocked_re.search(err_text):
@@ -343,15 +395,17 @@ def read_turn(lines, stderr_text, model, returncode, blocked_re):
         "model_id": model_id,
         "limit": limit,
         "foreign": [],
+        "docs": opened(events),
         "error": error,
     }
 
 
-def run_turn(project, env, config, model, say, resume, raw, options, timeout, settings, blocked_re):
+def run_turn(project, env, config, model, say, resume, raw, options, timeout, settings, blocked_re, effort=None):
     """agy -p 한 턴을 돌리고 결과를 읽는다."""
+    effort = effort if effort is not None else getattr(options, "effort", None)
     command = ["agy", "-p", say, "--model", model, "--output-format", "stream-json", "--sandbox", "--settings", json.dumps(settings)]
-    if getattr(options, "effort", None):
-        command += ["--effort", options.effort]
+    if effort:
+        command += ["--effort", effort]
     if resume:
         command += ["--conversation", resume]
     late = ""
@@ -466,9 +520,9 @@ def self_check(root, blocked_re):
     bad = []
     # 1. stream-json 파싱과 누적 사용량·도구·하위 에이전트 집계
     sample_lines = [
-        json.dumps({"event": "init", "conversation_id": "c1", "init": {"model": "gemini-4-neon-high", "cwd": "/x", "tools": ["run_command"]}}),
+        json.dumps({"event": "init", "conversation_id": "c1", "init": {"model": "gemini-4-neon-high", "cwd": "/x", "tools": ["run_command"], "expanded_commands": [{"name": "clonamic-harness-coding:clonamic-mode", "type": "skill"}]}}),
         json.dumps({"event": "step_update", "step_update": {"step_index": 1, "state": "DONE", "step_type": "agent_response", "text_delta": "first"}}),
-        json.dumps({"event": "step_update", "step_update": {"step_index": 2, "state": "DONE", "step_type": "tool", "tool_name": "run_command", "tool_info": {"name": "run_command", "output": "ok"}}}),
+        json.dumps({"event": "step_update", "step_update": {"step_index": 2, "state": "DONE", "step_type": "tool", "tool_name": "read_file", "tool_info": {"name": "read_file", "parameters": {"Path": "/x/.agents/plugins/clonamic-harness-coding/playbooks/bug-fix.md"}, "output": "ok"}}}),
         json.dumps({"event": "step_update", "step_update": {"step_index": 3, "state": "DONE", "step_type": "tool", "tool_name": "invoke_subagent", "subagent_info": {"subagents": [{"type_name": "research"}]}}}),
         json.dumps({"event": "step_update", "step_update": {"step_index": 4, "state": "DONE", "step_type": "system_message"}}),
         json.dumps({"event": "step_update", "step_update": {"step_index": 5, "state": "DONE", "step_type": "agent_response", "text_delta": "final"}}),
@@ -477,6 +531,8 @@ def self_check(root, blocked_re):
     parsed = read_turn(sample_lines, "", "gemini-4-neon-high", 0, blocked_re)
     if (parsed["answer"], parsed["calls"], parsed["subagents"], parsed["stop_blocks"], parsed["session"], parsed["error"]) != ("final", 2, 1, 1, "c1", ""):
         bad.append(f"agy read_turn 기본 파싱 어긋남: {parsed}")
+    if parsed["docs"] != ["clonamic-harness-coding/playbooks/bug-fix.md", "skill:clonamic-harness-coding:clonamic-mode"]:
+        bad.append(f"agy opened 연 글 추출 어긋남: {parsed['docs']}")
     if parsed["usage"]["gemini-4-neon-high"]["inputTokens"] != 1000 or parsed["usage"]["gemini-4-neon-high"]["cacheReadInputTokens"] != 500:
         bad.append(f"agy read_turn 사용량 매핑 어긋남: {parsed['usage']}")
 
@@ -504,4 +560,13 @@ def self_check(root, blocked_re):
                     bad.append(f"agy prepare {cfg} 복사 플러그인 어긋남: {copied}")
                 if "/.gemini/config/plugins/clonamic-harness-common" not in pjson["exclude"]:
                     bad.append(f"agy prepare {cfg} 전역 접미사 제외 누락: {pjson}")
+        # 4. 구현 단계의 .agents/plugins가 남은 사본에서 검토용 none + deny_writes 준비 시 플러그인이 지워지는지 확인
+        rev_proj = Path(d) / "v2-worker"
+        prepare(rev_proj, "none", root, installed=fake_installed, wanted=[], deny_writes=True)
+        if (rev_proj / ".agents" / "plugins").exists():
+            bad.append("agy prepare none이 이전 단계의 .agents/plugins를 비우지 않았다")
+        hjson = json.loads((rev_proj / ".agents" / "hooks.json").read_text(encoding="utf-8"))
+        matchers = [entry["matcher"] for entry in hjson[HEADLESS_GUARD_NAME]["PreToolUse"]]
+        if not any("edit_file" in m for m in matchers):
+            bad.append(f"agy prepare deny_writes=True가 파일 수정 차단 훅을 넣지 않았다: {matchers}")
     return bad

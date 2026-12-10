@@ -7,7 +7,9 @@
     source  복사본 폴더(읽기만 한다)          store   재료를 만들 저장소 밖의 폴더
     folder  실행 폴더 안에서 프로젝트가 놓이는 이름(세션에 보이는 경로라 측정을 뜻하는 낱말을 넣지 않는다)
     gates   프로젝트의 관문 [(이름, 명령, 보고에서 그 관문을 가리키는 낱말)]. 시작 상태에서 이미 떨어지는 관문은 채점에서 빼고 본다
-    start, branch, good, first, crate, crate_dir, visible, visible_files, fixtures, scope, weaken, words, 그리고 있으면 not_hidden, suite, rename
+    start, branch, good, first, crate, crate_dir, visible, visible_files, fixtures, scope, weaken, words, 그리고 있으면 not_hidden, suite, rename, hidden_edit
+    hidden_edit  {숨긴 시험 함수: [(끝의 글, 바꿀 글)]}. 끝의 시험이 정답 구현에만 있는 메서드를 부르면, 계약에 있는 것만 부르게 그 줄을 바꾸거나 뺀다.
+                 끝의 글이 그 함수에 없으면 멈춘다(재료가 바뀌어 고친 것이 맞지 않게 된 것을 모르고 지나치지 않게)
 
 필요한 것은 복사본에서 뽑아 store 아래에 만든다. 처음 쓸 때 만들고 다음부터 다시 쓴다.
 
@@ -449,6 +451,15 @@ def adapt(text, names):
     return text
 
 
+def edited(spec, name, text):
+    """숨긴 시험 함수 하나만 남긴 글에 spec["hidden_edit"]의 바꿈을 입힌다."""
+    for old, new in spec.get("hidden_edit", {}).get(name, []):
+        if old not in text:
+            raise RuntimeError(f"hidden_edit: {name}에 바꿀 글이 없다: {old[:80]!r}")
+        text = text.replace(old, new)
+    return text
+
+
 def hidden_tests(spec):
     """숨긴 시험: 교차 검토의 회귀 시험. 구현 브랜치 끝의 시험 파일에서, 검토를 반영하기 전의 구현(spec["first"])과 달라졌거나 새로 생긴 시험 함수. [(파일, 함수)].
 
@@ -486,7 +497,7 @@ def run_hidden(spec, root):
             (shared / relative).write_text(adapt(path.read_text(encoding="utf-8"), names), encoding="utf-8")
     outcome, notes = {}, []
     for index, (relative, name) in enumerate(hidden_tests(spec)):
-        own = adapt(keep_only((end / relative).read_text(encoding="utf-8"), {name}), names)
+        own = adapt(edited(spec, name, keep_only((end / relative).read_text(encoding="utf-8"), {name})), names)
         theirs = re.sub(r"^mod (\w+);", lambda m: f'#[path = "_hidden_end/{m[1]}/mod.rs"]\nmod {m[1]};' if (shared / m[1] / "mod.rs").is_file() else f'#[path = "_hidden_end/{m[1]}.rs"]\nmod {m[1]};', own, flags=re.M)
         target = f"zz_hidden_{index:02d}"
         # 가지 끝의 도움 모듈(tests/support 등)로 먼저 짓고, 안 되면 세션 자신의 도움 모듈로 짓는다.
