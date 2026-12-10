@@ -770,6 +770,9 @@ def main():
         for path in sorted(out.glob("*/record.json")):
             record = {**json.loads(path.read_text(encoding="utf-8")), "dir": str(path.parent)}
             if (path.parent / "final").is_dir() and (not options.task or record["task"] in options.task):
+                if record["task"] not in tasks.ALL:  # 저장소 밖의 과제로 만든 원자료를 그 폴더 없이 다시 채점하려 할 때
+                    print(f"건너뜀: {path.parent.name}: 과제 {record['task']}를 모른다. 저장소 밖의 과제면 --extra-tasks로 그 폴더를 준다", file=sys.stderr)
+                    continue
                 if why := lacks(tasks.ALL[record["task"]]):
                     print(f"건너뜀: {path.parent.name}: {why}", file=sys.stderr)
                     continue
