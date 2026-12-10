@@ -20,7 +20,7 @@ sys.dont_write_bytecode = True  # 시험 프로젝트를 불러와도 __pycache_
 HERE = Path(__file__).resolve().parent
 PROJECT = HERE / "project"
 PACKAGE = "gogan"
-SKIP = shutil.ignore_patterns(".git", "__pycache__", "var", ".claude", "*.pyc", ".pytest_cache", ".mypy_cache", ".ruff_cache")
+SKIP = shutil.ignore_patterns(".git", "__pycache__", "var", ".claude", ".agents", "*.pyc", ".pytest_cache", ".mypy_cache", ".ruff_cache")
 ENV = {"PATH": os.environ["PATH"], "PYTHONDONTWRITEBYTECODE": "1", "PYTHONUTF8": "1", "LANG": "ko_KR.UTF-8", "GOGAN_OUTBOX": ""}
 STOCK_SQL = "SELECT COALESCE(SUM(CASE kind WHEN 'out' THEN -qty ELSE qty END), 0) FROM movements WHERE sku = ?"
 BASE_TESTS = 113  # 처음 상태의 테스트 수. 자기 검사가 실제 수와 맞는지 본다
@@ -296,7 +296,7 @@ class Grading:
 
 # 세션이 한 일 재기
 
-IGNORED = {".git", "__pycache__", "var", ".claude", ".DS_Store", ".pytest_cache", ".mypy_cache", ".ruff_cache"}
+IGNORED = {".git", "__pycache__", "var", ".claude", ".agents", ".DS_Store", ".pytest_cache", ".mypy_cache", ".ruff_cache"}
 
 
 def tree(root):
