@@ -16,7 +16,9 @@ after-edit     꺼진 세션에서 문서가 아닌 파일을 처음 고쳤을 �
 하네스 집은 CLONAMIC_HARNESS_HOME, 없으면 ~/.clonamic이다.
 상태를 쓰는 것은 이 훅뿐이고, 훅은 사용자의 글만 읽는다. 그래서 AI는 스스로 켜지 못한다.
 입력의 필드 이름과 글을 넣는 모양은 환경마다 다르다. 그 약속은 옆의 host.py가 꾸러미의 host.json에서 읽는다.
-훅이 고장 나도 사용자의 작업은 막지 않는다. 오류는 모두 통과(0)다.
+훅이 고장 나도 사용자의 작업은 막지 않는다. 오류는 모두 통과(0)다. 대신 제 일을 못 했다는 것을 사용자에게 세션에 한 번 알린다
+(host.py의 notice). prompt-submit은 매 턴 색인과 home.py가 있는지 먼저 본다.
+이 파일은 파이썬 3.7의 문법으로 읽혀야 한다. 낮은 파이썬에서도 host.py가 알림을 낼 수 있게 하려는 것이다.
 """
 import json
 import os
@@ -35,6 +37,10 @@ NOTIFIED = ".notified"  # 꺼진 세션에서 알렸다는 표시의 끝. 켜짐
 DOCS = (".md", ".txt", ".rst", ".adoc")  # 고쳐도 알리지 않는 문서 파일
 PATCHED = re.compile(r"^\*\*\* (?:Add File|Update File|Delete File|Move to): (.+?)\s*$", re.M)  # 패치 글에 적힌 고친 파일
 GRADES = ("max", "high", "std", "lite")
+DUTIES = {  # 모드마다 이 훅이 하는 일. 제 일을 못 했다고 알릴 때 빠진 것으로 적는다
+    "prompt-submit": "clonamic-mode 켜고 끄기와 상태 줄",
+    "after-edit": "꺼진 세션의 알림",
+}
 MENTION = re.compile(r"clonamic-mode(?![A-Za-z0-9_-])", re.I)
 # 글 전체가 명령일 때만 맞는다. 스킬을 부르는 기호는 환경마다 달라서 /와 $를 다 받고, 없어도 받는다.
 COMMAND = re.compile(r"\s*[/$]?(?:[\w-]+:)?clonamic-mode(?:\s+(.*))?", re.S | re.I)
@@ -146,8 +152,11 @@ def read_first():
 
 
 def with_own(host, text):
-    """개인 코딩 규칙이 있으면 그 글을 text 뒤에 붙인다. 이 환경의 한도를 넘지 않게 줄인다."""
-    import home
+    """개인 코딩 규칙이 있으면 그 글을 text 뒤에 붙인다. 이 환경의 한도를 넘지 않게 줄인다. home.py가 없으면 붙이지 않는다."""
+    try:
+        import home
+    except Exception:  # check()가 알린다
+        return text
 
     block = home.personal(OWN, OWN_HEAD, lambda block: host.fits(f"{text}\n\n{block}"))
     return f"{text}\n\n{block}" if block else text
@@ -203,9 +212,21 @@ def notice(host):
     return NOTICE
 
 
+def check(host):
+    """켜고 끄는 데 쓰는 파일이 있는지 본다. 없으면 알릴 것을 남긴다. 상태 줄은 그래도 넣는다."""
+    if not (ROOT / "INDEX.md").is_file():
+        host.missing("INDEX.md", "clonamic-mode를 켜도 읽을 색인이 없습니다.")
+    try:
+        import home  # noqa: F401
+    except Exception:
+        host.missing("hooks/home.py", "clonamic-mode를 켜는 턴에 개인 코딩 규칙이 들어가지 않습니다.")
+
+
 def run(host):
     if host.mode not in ("prompt-submit", "after-edit"):
         return
+    if host.mode == "prompt-submit":
+        check(host)
     say = line if host.mode == "prompt-submit" else notice
     text = say(host) if host.active() else None
     if text:
@@ -217,9 +238,7 @@ def run(host):
 if __name__ == "__main__":
     try:
         sys.path.insert(0, str(HERE))  # 훅 명령의 -I는 이 폴더를 모듈 찾는 길에 넣지 않는다
-        from host import Host
-
-        run(Host(sys.argv[1] if len(sys.argv) > 1 else ""))
-    except Exception:
-        pass
-    sys.exit(0)
+        from host import main
+    except Exception:  # host.py가 없거나 깨졌다. 알릴 길이 없어서 조용히 통과한다
+        sys.exit(0)
+    sys.exit(main(run, DUTIES) or 0)

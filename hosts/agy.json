@@ -58,6 +58,10 @@
       "last-answer": {"transcript": "transcriptPath", "where": {"type": "PLANNER_RESPONSE"}, "text": "content"},
       "tool-input": "toolCall.args"
     },
+    "notice": {
+      "session-start": {"injectSteps": [{"systemMessage": {"systemMessage": "", "metadata": {"user_markdown": "{text}"}}}]},
+      "prompt-submit": {"injectSteps": [{"systemMessage": {"systemMessage": "", "metadata": {"user_markdown": "{text}"}}}]}
+    },
     "events": {
       "session-start": {"event": "SessionStart", "idle": {}},
       "prompt-submit": {

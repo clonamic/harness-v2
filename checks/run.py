@@ -194,6 +194,48 @@ def injected(host, mode, result):
     return filled(json.loads(json.dumps(host["hooks"]["context_shape"]).replace("{event}", event)), result.stdout)
 
 
+def take(shape, data):
+    """data에서 shape의 "{text}" 자리에 든 글을 떼어 내 (남은 것, 글)로 돌려준다. 맞지 않으면 (data, None)이다.
+
+    묶음은 열쇠마다 따라가고, 목록은 마지막 항목이 shape의 항목이다(알림은 넣는 글 뒤에 붙는다). 떼어 내고 빈 것은 지운다.
+    """
+    if shape == "{text}":
+        return (None, data) if isinstance(data, str) else (data, None)
+    if isinstance(shape, dict) and isinstance(data, dict) and set(shape) <= set(data):
+        rest, found = dict(data), None
+        for key, inner in shape.items():
+            left, text = take(inner, rest[key])
+            if text is None:
+                return data, None
+            if text or found is None:  # 글이 든 자리가 고정된 빈 글보다 앞선다
+                found = text
+            if left in (None, {}, []):
+                del rest[key]
+            else:
+                rest[key] = left
+        return rest, found
+    if isinstance(shape, list) and isinstance(data, list) and data and len(shape) == 1:
+        left, text = take(shape[0], data[-1])
+        if text is None:
+            return data, None
+        return data[:-1] + ([] if left in (None, {}, []) else [left]), text
+    return (data, None) if shape != data else (None, "")
+
+
+def noticed(host, mode, result):
+    """훅의 출력에서 hosts/에 적힌 알림을 떼어 내 (알림을 뺀 표준 출력, 알림 글)로 돌려준다. 알림이 없으면 글은 None이다."""
+    assert result.returncode in (0, 2), result.stderr.decode()
+    shape = host["hooks"].get("notice", {}).get(mode)
+    if shape is None or not result.stdout or result.returncode:
+        return result.stdout, None
+    rest, text = take(shape, json.loads(result.stdout))
+    if text is None:
+        return result.stdout, None
+    if rest is None or rest == {} and idle(host, mode) == b"":
+        return b"", text
+    return json.dumps(rest).encode(), text
+
+
 def blocked(host, mode, result):
     """훅이 hosts/에 적힌 방법으로 막았으면 그 까닭을, 지나가게 했으면 None을 돌려준다."""
     how = host["hooks"]["block"]
@@ -252,6 +294,10 @@ def shown(result, host=None):
     table = next(part for part in out.split("환경: ") if part.startswith(f"{host}\n")) if host else out
     ignored = out.partition("무시한 설정 (기본값을 썼다):\n")[2].partition("\n\n")[0]
     return first, [line for line in table.splitlines() if line.startswith("| ")][1:], [line[2:] for line in ignored.splitlines() if line.startswith("- ")]
+
+
+# 모드마다 제대로 된 입력. 훅이 아무것도 막지 않고 지나가는 입력이다.
+WELL = {"prompt-submit": {"prompt": "안녕"}, "stop": stop(KOREAN), "question-card": card("어느 쪽?", "복사"), "after-edit": edit("s", "a.md")}
 
 
 class Page:
@@ -566,7 +612,150 @@ class Checks(unittest.TestCase):
         for plugin, mode, payload, out in cases:
             with self.subTest(plugin=plugin, mode=mode, payload=payload):
                 result = hook(plugin, mode, payload)
-                self.assertEqual((result.returncode, result.stdout), (0, out))
+                self.assertEqual((result.returncode, result.stderr), (0, b""))
+                # 꾸러미의 훅은 제 일을 못 했다고 알릴 수 있다. 알림을 떼면 아무것도 하지 않을 때의 출력이다.
+                # 고장 난 차례에는 그 환경에서 아무것도 하지 않을 때의 출력을 내도 된다.
+                found = [host for host in HOSTS if plugin.is_relative_to(DIST / host["host"])]
+                if found:
+                    hooked = mode in found[0]["hooks"]["events"]
+                    self.assertIn(noticed(found[0], mode, result)[0], (out, idle(found[0], mode) if hooked else out))
+                else:
+                    self.assertEqual(result.stdout, out)
+
+    def broken(self, host, source, mode, said=None, session="s1", copy=None, python=None):
+        """꾸러미 사본(copy)의 훅을 돌려 (알림을 뺀 출력, 알림 글)을 돌려준다. 종료 코드는 0이고 표준 오류는 비어야 한다."""
+        said = {"session": f"{host['host']}-{session}", **(said or {})}  # 알린 표시는 세션마다라서 환경끼리 겹치지 않게 한다
+        result = hook(copy or package(host, source), mode, self.payload(host, mode, said), host, python)
+        self.assertEqual((result.returncode, result.stderr.decode()), (0, ""))
+        return noticed(host, mode, result)
+
+    def copy(self, host, source):
+        """꾸러미를 임시 폴더에 복사한다. 깨뜨려 볼 사본이다."""
+        plugin = package(host, source)
+        target = self.scratch / "dist" / host["host"] / plugin.name
+        shutil.rmtree(target, ignore_errors=True)
+        shutil.copytree(plugin, target)
+        return target
+
+    def test_notice_contract_sits_in_the_hosts(self):
+        # 알림은 hosts/의 hooks.notice에 적은 모드에서만, 그 모양으로 나간다. 적지 않은 환경은 알림이 없다.
+        for host in HOSTS:
+            notice = host["hooks"].get("notice", {})
+            with self.subTest(host=host["host"]):
+                self.assertLessEqual(set(notice), set(host["hooks"]["events"]))
+                for mode, shape in notice.items():
+                    self.assertEqual(json.dumps(shape).count('"{text}"'), 1, mode)
+                for source in (COMMON, CODING):
+                    plugin = package(host, source)
+                    meta = json.loads((source / "plugin.json").read_text(encoding="utf-8"))
+                    modes = [mode for mode in meta["hooks"] if mode in host["hooks"]["events"]]
+                    if not modes:
+                        self.assertFalse((plugin / "notice.json").exists())
+                        continue
+                    written = json.loads((plugin / "notice.json").read_text(encoding="utf-8"))
+                    self.assertEqual(written["plugin"], meta["name"])
+                    self.assertEqual(written["modes"], modes)
+                    self.assertEqual(written["notice"], {mode: notice[mode] for mode in modes if mode in notice})
+
+    def test_healthy_hooks_send_no_notice(self):
+        for host in HOSTS:
+            for mode in host["hooks"]["events"]:
+                with self.subTest(host=host["host"], mode=mode):
+                    for source in (COMMON, CODING):
+                        if mode in json.loads((source / "plugin.json").read_text(encoding="utf-8"))["hooks"]:
+                            self.assertIsNone(self.broken(host, source, mode, WELL.get(mode))[1])
+
+    def test_broken_package_is_told_once_a_session(self):
+        always_on = (COMMON / "always-on.md").read_text(encoding="utf-8")
+        for host in HOSTS:
+            notice, events = host["hooks"].get("notice", {}), host["hooks"]["events"]
+            common_modes = [mode for mode in json.loads((COMMON / "plugin.json").read_text(encoding="utf-8"))["hooks"] if mode in events]
+            with self.subTest(host=host["host"], broken="choices.md"):
+                # 상시 글의 대목을 바꾸는 파일이 없다. 기본값이라 지금 넣는 글은 그대로이고, 세션을 시작할 때 미리 읽어 보고 알린다.
+                copy = self.copy(host, COMMON)
+                (copy / "choices.md").unlink()
+                first = common_modes[0]
+                rest, text = self.broken(host, COMMON, first, copy=copy, session="c1")
+                # 세션 시작 훅이 없는 환경은 choices.md를 쓰는 모드도 없다. 빠지는 일이 없으니 알리지 않는다.
+                if first == "session-start" and first in notice:
+                    self.assertRegex(text, r"clonamic 하네스\(clonamic-harness-common\).*choices\.md.*다시 설치")
+                if first == "session-start" and "always-on" not in host:
+                    self.assertEqual(injected(host, first, subprocess.CompletedProcess([], 0, rest, b"")), always_on)
+                # 같은 세션에서는 다시 알리지 않는다. 다른 세션에서는 알린다.
+                for mode in common_modes:
+                    self.assertIsNone(self.broken(host, COMMON, mode, WELL.get(mode), copy=copy, session="c1")[1], mode)
+                if first == "session-start" and first in notice:
+                    self.assertIsNotNone(self.broken(host, COMMON, first, copy=copy, session="c2")[1])
+                else:
+                    self.assertIsNone(text)
+            for source in (COMMON, CODING):
+                modes = [mode for mode in json.loads((source / "plugin.json").read_text(encoding="utf-8"))["hooks"] if mode in events]
+                if not modes:
+                    continue
+                with self.subTest(host=host["host"], plugin=source.name, broken="host.json"):
+                    # 환경과의 약속이 깨졌다. 제 일은 못 하지만 알림의 약속(notice.json)으로 알린다. 알림이 없는 모드는 아무것도 내지 않는다.
+                    copy = self.copy(host, source)
+                    (copy / "host.json").write_text("{깨진", encoding="utf-8")
+                    for mode in modes:
+                        session = f"h-{source.name}-{mode}"
+                        rest, text = self.broken(host, source, mode, copy=copy, session=session)
+                        self.assertIn(rest, (b"", idle(host, mode)), mode)
+                        if mode in notice:
+                            self.assertRegex(text, r"clonamic 하네스\(clonamic-harness-\w+\).*host\.json.*다시 설치", mode)
+                            self.assertIsNone(self.broken(host, source, mode, copy=copy, session=session)[1], mode)
+                        else:
+                            self.assertIsNone(text, mode)
+            with self.subTest(host=host["host"], broken="harness.json"):
+                # 설정 파일이 깨졌다. 기본값으로 돌고, 그렇게 돌았다고 한 번 알린다.
+                (self.home / "harness.json").write_text("{깨진", encoding="utf-8")
+                told = [mode for mode in common_modes if mode in notice]
+                said = {"stop": stop(KOREAN), "question-card": card("어느 쪽?", "복사"), "prompt-submit": {"prompt": "안녕"}}
+                texts = [self.broken(host, COMMON, mode, said.get(mode), session="b1")[1] for mode in common_modes]
+                if told:
+                    self.assertRegex(texts[common_modes.index(told[0])], r"clonamic 하네스\(clonamic-harness-common\).*기본값.*harness\.json")
+                self.assertEqual(sum(text is not None for text in texts), 1 if told else 0, texts)
+                # 끝 검사는 기본값(한국어)으로 돈다.
+                if "stop" in events:
+                    reason = blocked(host, "stop", hook(package(host), "stop", self.payload(host, "stop", stop(ENGLISH)), host))
+                    self.assertIsNotNone(reason)
+                (self.home / "harness.json").write_text('{"language": "en"}', encoding="utf-8")
+                if told:
+                    text = self.broken(host, COMMON, told[0], said.get(told[0]), session="b2")[1]
+                    self.assertRegex(text, r"language.*en.*기본값")
+                (self.home / "harness.json").unlink()
+            coding = [mode for mode in json.loads((CODING / "plugin.json").read_text(encoding="utf-8"))["hooks"] if mode in events]
+            if "prompt-submit" in coding:
+                with self.subTest(host=host["host"], broken="INDEX.md"):
+                    copy = self.copy(host, CODING)
+                    (copy / "INDEX.md").unlink()
+                    text = self.broken(host, CODING, "prompt-submit", {"prompt": "안녕"}, copy=copy, session="i1")[1]
+                    if "prompt-submit" in notice:
+                        self.assertRegex(text, r"clonamic 하네스\(clonamic-harness-coding\).*INDEX\.md")
+
+    def test_low_python_is_told_before_anything_else(self):
+        # 버전 비교는 단위로 본다. 하한보다 낮은 판만 낮다.
+        hooks = load(ROOT / "source" / "shared" / "hooks" / "host.py")
+        self.assertEqual(hooks.LOWEST, PYTHON_LOWEST)
+        for version, low in (((3, 8, 18), True), ((3, 6, 0), True), ((2, 7), True), ((3, 9, 0), False), ((3, 15, 2), False), ((4, 0), False)):
+            self.assertEqual(hooks.too_old(version), low, version)
+        # 낮은 파이썬에서도 알림까지 닿으려면 훅 파일이 옛 문법으로 읽혀야 한다. 3.7의 문법으로 읽어 본다.
+        import ast
+        for path in [COMMON / "hooks" / "hook.py", CODING / "hooks" / "hook.py", ROOT / "source" / "shared" / "hooks" / "host.py"]:
+            ast.parse(path.read_text(encoding="utf-8"), feature_version=(3, 7))
+        # 실제 훅을 판 번호만 낮춰 돌린다. 제 일은 하지 않고 알림만 낸다.
+        fake = "import runpy, sys; sys.version_info = (3, 8, 18, 'final', 0); sys.argv = sys.argv[1:]; runpy.run_path(sys.argv[0], run_name='__main__')"
+        for host in HOSTS:
+            notice = host["hooks"].get("notice", {})
+            for mode in [mode for mode in ("session-start", "stop") if mode in host["hooks"]["events"]]:
+                with self.subTest(host=host["host"], mode=mode):
+                    plugin = package(host)
+                    payload = json.dumps(self.payload(host, mode, {"session": f"old-{host['host']}-{mode}", **(stop(ENGLISH) if mode == "stop" else {})})).encode()
+                    result = subprocess.run([sys.executable, "-c", fake, str(plugin / "hooks" / "hook.py"), mode], input=payload, capture_output=True, timeout=30, cwd=plugin)
+                    self.assertEqual((result.returncode, result.stderr.decode()), (0, ""))
+                    rest, text = noticed(host, mode, result)
+                    self.assertEqual(rest, idle(host, mode))
+                    if mode in notice:
+                        self.assertRegex(text, r"파이썬 3\.8.*3\.9 이상")
 
     def test_mode_turns_on_only_by_the_users_command_and_only_for_that_session(self):
         for host in HOSTS:
@@ -610,9 +799,10 @@ class Checks(unittest.TestCase):
             self.assertEqual(say("a", "/clonamic-mode off"), "clonamic-mode: 꺼짐")
             self.assertIsNone(say("a", "버그 하나 고쳐 줘"))
             self.assertEqual(files(self.home), [])
-            # 세션 id가 파일 이름으로 못 쓸 글자면 아무것도 하지 않는다.
-            self.assertEqual(turn("../a", "/clonamic-mode on").stdout, b"")
-            self.assertEqual(files(self.home), [])
+            # 세션 id가 파일 이름으로 못 쓸 글자면 켜지 않는다. 제 일을 못 했다는 알림만 한 번 붙는다.
+            self.assertEqual(noticed(host, "prompt-submit", turn("../a", "/clonamic-mode on"))[0], idle(host, "prompt-submit"))
+            self.assertEqual([name for name in files(self.home) if not name.endswith(".warned")], [])
+            shutil.rmtree(self.home / "harness")
             # 조건이 안 맞는 입력과 하위 에이전트의 대화에서는 명령이 와도 켜지 않는다.
             for off in offs(spec):
                 result = turn("c", "/clonamic-mode on", **{off: False})
@@ -827,7 +1017,12 @@ class Checks(unittest.TestCase):
                         self.assertLessEqual(len(want), ALWAYS_ON_LIMIT)
                         self.assertLessEqual(len(want.encode("utf-8")), ALWAYS_ON_BYTES)
                         if "session-start" in events:
-                            got = injected(host, "session-start", hook(plugin, "session-start", self.payload(host, "session-start"), host))
+                            # 파일을 읽지 못했거나 못 쓰는 값이 있으면 기본값으로 돌았다는 알림이 붙을 수 있다. 알림을 떼고 본다.
+                            result = hook(plugin, "session-start", self.payload(host, "session-start"), host)
+                            rest, text = noticed(host, "session-start", result)
+                            if data is None or data == chosen:
+                                self.assertIsNone(text)
+                            got = injected(host, "session-start", subprocess.CompletedProcess([], 0, rest, b""))
                             if "always-on" not in host:
                                 self.assertEqual(got, want)
                                 if chosen == HOME.DEFAULTS:
@@ -840,7 +1035,8 @@ class Checks(unittest.TestCase):
                                 for old, new in swaps:
                                     self.assertIn(f"원래 대목:\n\n~~~~text\n{old}\n~~~~\n\n바뀐 대목:\n\n~~~~text\n{new}\n~~~~", got)
                         if "prompt-submit" in events:
-                            got = injected(host, "prompt-submit", hook(package(host), "prompt-submit", self.payload(host, "prompt-submit", {"prompt": "고쳐 줘"}), host))
+                            result = hook(package(host), "prompt-submit", self.payload(host, "prompt-submit", {"prompt": "고쳐 줘"}), host)
+                            got = injected(host, "prompt-submit", subprocess.CompletedProcess([], 0, noticed(host, "prompt-submit", result)[0], b""))
                             self.assertEqual(got, line)
             file.unlink(missing_ok=True)
 

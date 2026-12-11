@@ -42,6 +42,10 @@
       "hookSpecificOutput": {"hookEventName": "{event}", "additionalContext": "{text}"}
     },
     "block": "exit-2-stderr",
+    "notice": {
+      "stop": {"systemMessage": "{text}"},
+      "question-card": {"systemMessage": "{text}"}
+    },
     "events": {
       "stop": {"event": "Stop"},
       "question-card": {"event": "PreToolUse", "tool": "question-card"}

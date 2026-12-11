@@ -38,6 +38,13 @@
     },
     "block": "exit-2-stderr",
     "inject-limit": {"chars": 10000},
+    "notice": {
+      "session-start": {"systemMessage": "{text}"},
+      "prompt-submit": {"systemMessage": "{text}"},
+      "stop": {"systemMessage": "{text}"},
+      "question-card": {"systemMessage": "{text}"},
+      "after-edit": {"systemMessage": "{text}"}
+    },
     "events": {
       "session-start": {"event": "SessionStart"},
       "prompt-submit": {"event": "UserPromptSubmit"},

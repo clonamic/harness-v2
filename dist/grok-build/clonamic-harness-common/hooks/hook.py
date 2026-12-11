@@ -13,8 +13,11 @@ question-card  질문 카드의 질문과 선택지에 한글이 없으면 막�
 
 입력의 필드 이름, 글을 넣는 모양, 막는 방법은 환경마다 다르다. 그 약속은 옆의 host.py가 꾸러미의 host.json에서 읽는다.
 환경이 늘어도 이 파일은 그대로다.
-훅이 고장 나도 사용자의 작업은 막지 않는다. 오류는 모두 통과(0)다.
+훅이 고장 나도 사용자의 작업은 막지 않는다. 오류는 모두 통과(0)다. 대신 제 일을 못 했다는 것을 사용자에게 세션에 한 번 알린다
+(host.py의 notice). 세션을 시작할 때는 다른 모드가 쓸 파일(choices.md, 상시 글, home.py)과 설정까지 미리 읽어 보고 알린다.
+이 파일은 파이썬 3.7의 문법으로 읽혀야 한다. 낮은 파이썬에서도 host.py가 알림을 낼 수 있게 하려는 것이다.
 """
+import itertools
 import re
 import sys
 from pathlib import Path
@@ -32,6 +35,12 @@ TURN_LINE = "답은 한국어 존댓말로 쓴다."  # 기본값의 매 턴 한 
 SECTION = re.compile(r"^## (.+)$", re.M)  # choices.md의 절 제목. 열쇠=값을 공백으로 잇는다
 PIECE = re.compile(r"^(상시 글|매 턴):\n\n~~~~text\n(.*?)\n~~~~$", re.M | re.S)  # 절 안의 대목
 PERSONAL = "# 사용자의 개인 규칙\n\n아래는 사용자가 `{path}`에 적어 둔 개인 규칙이다. 사용자의 지시와 똑같이 따른다."
+DUTIES = {  # 모드마다 이 훅이 하는 일. 제 일을 못 했다고 알릴 때 빠진 것으로 적는다
+    "session-start": "세션을 시작할 때 넣는 규칙 글",
+    "prompt-submit": "매 턴 한 줄",
+    "stop": "끝 검사",
+    "question-card": "질문 카드 검사",
+}
 CHANGED = (  # 상시 글을 규칙 파일로 읽는 환경에서, 설정으로 바뀐 대목을 알리는 글
     "# clonamic 하네스 설정\n\n"
     "사용자가 설정을 바꿨다. 공통 규칙에서 아래의 원래 대목은 따르지 않고, 그 자리에 바뀐 대목을 따른다."
@@ -70,7 +79,24 @@ def always_on(host, swaps):
     return text
 
 
+def check(host, home):
+    """세션을 시작할 때, 다른 모드가 쓸 파일을 미리 읽어 본다. 설정의 모든 조합으로 상시 글을 조립해 본다."""
+    try:
+        always_on(host, [])
+    except OSError:
+        host.missing(host.facts.get("always-on") or "always-on.md", "공통 규칙이 이 세션에 들어가지 않았습니다.")
+        return
+    try:
+        for values in itertools.product(*home.CHOICES.values()):
+            always_on(host, chosen_pieces(dict(zip(home.CHOICES, values)), home.DEFAULTS)[0])
+    except Exception:
+        changed = home.chosen() != home.DEFAULTS
+        lost = "설정으로 바꾼 대목 대신 기본값의 규칙이 들어갔습니다." if changed else "지금은 기본값이라 빠진 것이 없지만, 설정을 바꾸면 기본값으로 돕니다."
+        host.missing("choices.md", lost)
+
+
 def session_start(host, home):
+    check(host, home)
     try:
         swaps = chosen_pieces(home.chosen(), home.DEFAULTS)[0]
         always_on(host, swaps)
@@ -90,10 +116,11 @@ def after(text, block):
     return f"{text.rstrip(chr(10))}\n\n{block}" if text else block
 
 
-def turn_line(home):
+def turn_line(host, home):
     try:
         return chosen_pieces(home.chosen(), home.DEFAULTS)[1]
     except Exception:  # choices.md가 깨졌으면 기본값의 한 줄을 넣는다
+        host.missing("choices.md", "설정으로 바꾼 매 턴 한 줄 대신 기본값의 한 줄이 들어갔습니다.")
         return TURN_LINE
 
 
@@ -132,12 +159,17 @@ def korean():
 def run(host):
     if not host.active():
         return host.idle()
-    import home
-
+    try:
+        import home
+    except Exception:
+        host.missing("hooks/home.py", "설정과 개인 규칙을 읽지 못해 이번 훅의 일이 빠졌습니다.")
+        return host.idle()
+    for problem in home.problems():
+        host.warn(problem)
     if host.mode == "session-start":
         return session_start(host, home)
     if host.mode == "prompt-submit":
-        return host.inject(turn_line(home))
+        return host.inject(turn_line(host, home))
     if host.mode == "stop":
         return stop(host)
     if host.mode == "question-card":
@@ -148,9 +180,7 @@ def run(host):
 if __name__ == "__main__":
     try:
         sys.path.insert(0, str(HERE))  # 훅 명령의 -I는 이 폴더를 모듈 찾는 길에 넣지 않는다
-        from host import Host
-
-        code = run(Host(sys.argv[1] if len(sys.argv) > 1 else ""))
-    except Exception:
-        code = 0
-    sys.exit(code)
+        from host import main
+    except Exception:  # host.py가 없거나 깨졌다. 알릴 길이 없어서 조용히 통과한다
+        sys.exit(0)
+    sys.exit(main(run, DUTIES) or 0)

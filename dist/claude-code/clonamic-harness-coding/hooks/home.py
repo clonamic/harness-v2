@@ -6,7 +6,8 @@
     agent_config.md   사용자의 개인 규칙. 공통 훅이 세션을 시작할 때 상시 글 뒤에 넣는다.
     agent_coding.md   사용자의 개인 코딩 규칙. 코딩 훅이 clonamic-mode가 켜지는 턴에 넣는다.
 
-읽지 못하면 없는 것으로 친다. 사용자의 작업을 막지 않는다.
+읽지 못하면 없는 것으로 친다. 사용자의 작업을 막지 않는다. 설정 파일을 읽지 못했거나 못 쓰는 값이 있으면
+problems()가 그 까닭을 돌려주고, 훅이 사용자에게 세션에 한 번 알린다.
 """
 import json
 import os
@@ -38,12 +39,31 @@ def choices(data):
     return chosen, ignored
 
 
+def read():
+    """설정 파일 → (고른 값, 기본값으로 돈 까닭마다 한 줄). 파일이 없으면 까닭 없이 기본값이다."""
+    try:
+        data = json.loads(SETTINGS.read_bytes())
+    except FileNotFoundError:
+        return dict(DEFAULTS), []
+    except (OSError, ValueError):
+        data = None
+    if not isinstance(data, dict):
+        return dict(DEFAULTS), [f"설정 파일을 읽지 못해 답의 언어, 말투, 시작 확인을 기본값으로 썼습니다({SETTINGS}). 파일을 고치거나 지워 주세요."]
+    picked, ignored = choices(data)
+    return picked, [
+        f"설정 파일의 {key} 값 {json.dumps(value, ensure_ascii=False)}은 쓸 수 없어 기본값({DEFAULTS[key]})으로 썼습니다({SETTINGS}). 쓸 수 있는 값: {', '.join(CHOICES[key])}."
+        for key, value in ignored
+    ]
+
+
 def chosen():
     """설정 파일에서 고른 값. 파일이 없거나 읽지 못하면 기본값이다."""
-    try:
-        return choices(json.loads(SETTINGS.read_bytes()))[0]
-    except (OSError, ValueError):
-        return dict(DEFAULTS)
+    return read()[0]
+
+
+def problems():
+    """설정 파일 때문에 기본값으로 돈 까닭. 훅이 사용자에게 한 번 알린다."""
+    return read()[1]
 
 
 def personal(name, header, room):
