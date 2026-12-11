@@ -1096,6 +1096,17 @@ class Checks(unittest.TestCase):
             "Que fait ce projet ?": "매 턴(그 밖)",
             "ok": "매 턴(그 밖)",
             "```\nprint(1)\n```": "매 턴(그 밖)",
+            # 다른 라틴 글자 언어. 영어와 겹치는 짧은 낱말(was, is, me, a, in, to, for)이 있어도 영어로 보지 않는다.
+            "Was ist das für ein Projekt?": "매 턴(그 밖)",
+            "Peux-tu me montrer un exemple ?": "매 턴(그 밖)",
+            "Dame a mí un ejemplo pequeño.": "매 턴(그 밖)",
+            "Wat is dit project?": "매 턴(그 밖)",
+            "Puoi mostrarmi il file in questa cartella?": "매 턴(그 밖)",
+            "Co to jest?": "매 턴(그 밖)",
+            "Hva er dette for noe?": "매 턴(그 밖)",
+            "What does this do?": "매 턴(영어)",
+            "Fix the bug": "매 턴(영어)",
+            "commit and push": "매 턴(영어)",
         }
         file = self.home / "harness.json"
         for host in HOSTS:

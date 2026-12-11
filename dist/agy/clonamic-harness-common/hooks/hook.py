@@ -37,7 +37,12 @@ SECTION = re.compile(r"^## (.+)$", re.M)  # choices.md의 절 제목. 열쇠=값
 PIECE = re.compile(r"^(상시 글|매 턴(?:\([^)\n]+\))?):\n\n~~~~text\n(.*?)\n~~~~$", re.M | re.S)  # 절 안의 대목
 # 사용자의 글에서 글자를 셀 때 더 빼는 것: 점이나 밑줄로 이은 이름(ledger.py, by_category)
 NAMES = re.compile(r"\S*\w[._]\w\S*")
-ENGLISH = frozenset("the a an is are was were be to of in on at and or for with what how why which does do did can could would you it this that me my i please show tell".split())
+# 영어로 볼 때 하나라도 있어야 하는 낱말. 다른 라틴 글자 언어에도 흔한 낱말(a, in, is, was, me, to, for 같은 것)은 넣지 않았다.
+# 그런 낱말로 가리면 독일어("Was ist das?"), 네덜란드어("Wat is dit?"), 노르웨이어("for noe")를 영어로 본다
+ENGLISH = frozenset(
+    "the this that these those what which why how when where who does did would could should "
+    "you your please show tell with and are were there here have has just about from".split()
+)
 PERSONAL = "# 사용자의 개인 규칙\n\n아래는 사용자가 `{path}`에 적어 둔 개인 규칙이다. 사용자의 지시와 똑같이 따른다."
 DUTIES = {  # 모드마다 이 훅이 하는 일. 제 일을 못 했다고 알릴 때 빠진 것으로 적는다
     "session-start": "세션을 시작할 때 넣는 규칙 글",
