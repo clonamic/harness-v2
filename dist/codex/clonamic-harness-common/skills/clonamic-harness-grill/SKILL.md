@@ -29,7 +29,7 @@ Map the open decisions as a tree: each decision branches into the ones that hang
 
 | The decision is | Do |
 |---|---|
-| Already stated by the user | Take it as settled. Do not ask it back |
+| Already stated by the user | Take it as settled. Do not ask it back, and let no later decision break it: a command line, a file shape, or a name the user spelled out works exactly as written when you finish. A later decision may add to it only as an option that can be left out |
 | A fact about the project, a tool, or the world | Find it yourself. Never ask the user for what you could look up |
 | Something a run would show | Try it with the smallest throwaway that answers it, outside the project's source |
 | Cheap to change later | Take your recommended value and log it |
@@ -43,8 +43,9 @@ Only the last row reaches the user, and both of its conditions must hold. Decisi
 2. Finish the lookups and trials first, so no question rests on a fact you could have found.
 3. A round is the frontier: every decision to ask whose prerequisites are settled. Ask all of them at once, numbered. A question whose answer depends on another one still open waits for a later round.
 4. Each question says what it decides and what changing it later would cost, then gives your recommended answer. Word it so "승인" accepts the recommendation.
-5. Wait for the answer. "승인" or any other clear yes takes every recommendation. An answer to some numbers takes the recommendation for the rest. So does "몰라" or "알아서 해". Never ask a settled question again.
-6. Redraw the tree. Answers settle branches and can open new ones. Sort the new ones as in section 2.
+5. Under the questions, show the defaults you have taken so far, as the list in section 4 describes it, so the same answer can correct them. One wait covers both.
+6. Wait for the answer. "승인" or any other clear yes takes every recommendation. An answer to some numbers takes the recommendation for the rest. So does "몰라" or "알아서 해". Never ask a settled question again.
+7. Redraw the tree. Answers settle branches and can open new ones. Sort the new ones as in section 2. A default you showed and the user left alone stands: they read it and let it stand. If the answers lead you to change one, do not build on the changed line. Show the old line and the new one, say which answer moved it, and wait once more.
 
 Use the question-card tool when the environment has one, with the recommended option first. Otherwise write plain text:
 
@@ -61,6 +62,12 @@ Use the question-card tool when the environment has one, with the recommended op
 3. 뽑아낸 할 일이 틀렸을 때 무엇으로 확인하게 할까요? 근거 문장을 함께 저장할지에 따라 데이터 모양이 달라집니다.
    추천은 항목마다 원문 문장을 붙이는 쪽입니다.
 
+묻지 않고 정한 것도 아래에 적었습니다. 틀린 줄이 있으면 그 줄만 고쳐 주세요.
+- 회의록 하나에 결과 파일 하나를 만든다. 같은 이름의 파일이 있으면 덮어쓴다.
+- 담당자가 적히지 않은 할 일은 빼지 않고 "담당자 없음"으로 적는다.
+- 할 일이 하나도 없으면 빈 파일을 만들지 않고 그렇다고 알린 뒤 정상으로 끝낸다.
+- 읽지 못하는 파일은 건너뛰지 않고 오류로 멈춘다(종료 코드 1).
+
 정한 것은 `local_docs/`에 적어 두겠습니다. 다른 폴더가 좋으면 말해 주세요.
 ```
 
@@ -72,13 +79,15 @@ Close when the answer in step 1 is no. Do not wait until every branch has been v
 
 ```text
 이제 뒤엎을 만한 결정은 남지 않았습니다. 남은 것은 되돌릴 수 있어서 추천값으로 정했습니다.
+- 결과는 마크다운 파일 하나로 낸다. 같은 이름의 파일이 있으면 덮어쓴다.
+- 담당자가 적히지 않은 할 일은 빼지 않고 "담당자 없음"으로 적는다.
+- 읽지 못하는 파일은 건너뛰지 않고 오류로 멈춘다(종료 코드 1).
 - 파이썬으로 만들고 외부 라이브러리는 쓰지 않는다.
-- 결과는 마크다운 파일 하나로 낸다.
 - 설정은 명령줄 옵션으로만 받는다.
 ```
 
-- The list is how the user catches a close that came too early. Put every default that shapes the work in it. Do not turn it into questions.
-- The user waits once. After an answered round, the list opens your reply and the work starts in the same turn. That answer was the start confirmation. Do not ask again.
+- The list is how the user catches a close that came too early. Put every default that shapes the work in it. Start with what the user will meet when they use the result: what each odd case you found in the sample or the data does (a repeated key, a blank value, an entry on one side only), what the result shows and where it goes, and what a failure does, down to the exit status of a command. One line each, with the value you chose. Do not turn it into questions.
+- The user waits once. After an answered round, the list opens your reply and the work starts in the same turn. That answer was the start confirmation. Do not ask again. One more wait is allowed for one thing only: a shown default that the answers made you change (section 3).
 - When you close without having asked a round, nothing is confirmed yet. Put the list under the 의도 줄 and end with the confirmation line.
 - When the user only wanted the thinking tested, the list is the end.
 - If the user corrects a line, apply it and go on. Go back to rounds only when the correction reopens a decision that is costly to reverse.
