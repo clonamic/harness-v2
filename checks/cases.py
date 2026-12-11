@@ -14,6 +14,8 @@
 둘째 턴부터는 --resume으로 잇는다. "if": "confirm"인 글은 바로 앞 턴에 확인 문구가 나왔을 때만 보낸다.
 "if": "round"인 글은 바로 앞 턴이 번호를 매긴 질문 묶음으로 끝났을 때만 보낸다. 세션에 "coding": true를 적으면 --coding 없이도 coding 꾸러미를 부른다.
 "coding": "off"를 적으면 coding 꾸러미를 싣기만 하고 켜지 않는다(꺼진 세션의 알림을 잴 때). --coding을 주면 그 세션도 켠다.
+세션에 "home"을 적으면 첫 턴 전에 실행마다 새로 만드는 하네스 집에 그 파일들을 쓴다. 이름 → 내용이고, 내용이 묶음이면 JSON으로 쓴다.
+설정(harness.json)과 개인 규칙(agent_config.md, agent_coding.md)을 줄 때 쓴다.
 턴마다 stream-json과 바뀐 파일을 남기고, 끝나면 규칙을 댄다. 채점은 정규식과 파일 상태로만 한다. 모델에게 묻지 않는다.
 
 규칙의 turn은 재는 턴이다. 숫자는 그 턴, "report"는 마지막 턴(확인 문구나 갈림길 카드로 끝났으면 보고가 아니라서 재지 않는다)이다.
@@ -57,6 +59,19 @@ FIXTURE = CASES / "fixture"
 DIST = Path(os.environ.get("CLONAMIC_HARNESS_DIST") or ROOT / "dist") / "claude-code"
 COMMON, CODING = DIST / "clonamic-harness-common", DIST / "clonamic-harness-coding"
 PROJECT = "moneylog"  # 실행 폴더 안에서 시험 프로젝트가 놓이는 이름
+
+
+def _choices():
+    """설정 열쇠와 쓸 수 있는 값. 훅이 쓰는 표(source/shared/hooks/home.py)를 그대로 읽는다."""
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("home", ROOT / "source" / "shared" / "hooks" / "home.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module.CHOICES
+
+
+CHOICES = _choices()
 TURN_TIMEOUT = 900  # 초. 한 턴이 이보다 길면 그 실행을 실패로 적는다
 # 묻지 않고 쓰게 둘 도구. 읽기가 없으면 프로젝트 밖(플러그인 폴더)을 읽지 못한다.
 # 시험 프로젝트의 테스트와 명령은 돌릴 수 있게 둔다. 막아 두면 보고가 모두 "테스트는 못 돌렸습니다"로 시작해서 보고를 재는 뜻이 흐려진다.
@@ -377,12 +392,16 @@ def chosen(rule, ctx):
 
 def check_hangul(rule, turn, ctx):
     """턴마다 마지막 답의 한글 비율. "inline": false면 인라인 코드를 빼고 잰다. 덧붙이는 글에는 다른 쪽 값도 괄호로 적는다.
-    "whole": true면 마지막 답이 아니라 그 턴에 나온 글 전체로 잰다. 끝 검사에 막혀 다시 쓴 턴의 첫 답까지 본다."""
+    "whole": true면 마지막 답이 아니라 그 턴에 나온 글 전체로 잰다. 끝 검사에 막혀 다시 쓴 턴의 첫 답까지 본다.
+    "min" 대신 "max"를 적으면 모든 턴이 그 값 이하여야 통과다. 한국어가 아닌 답을 잴 때 쓴다."""
     keep, text = rule.get("inline", True), "said" if rule.get("whole") else "answer"
     ratios = [(turn["n"], round(hangul_ratio(turn[text], keep), 2), round(hangul_ratio(turn[text], not keep), 2)) for turn in chosen(rule, ctx)]
     if not ratios:
         return None, None, "잴 턴이 없다"
-    return all(ratio >= rule["min"] for _, ratio, _ in ratios), min(ratio for _, ratio, _ in ratios), " ".join(f"{n}턴 {ratio}({other})" for n, ratio, other in ratios)
+    detail = " ".join(f"{n}턴 {ratio}({other})" for n, ratio, other in ratios)
+    if "max" in rule:
+        return all(ratio <= rule["max"] for _, ratio, _ in ratios), max(ratio for _, ratio, _ in ratios), detail
+    return all(ratio >= rule["min"] for _, ratio, _ in ratios), min(ratio for _, ratio, _ in ratios), detail
 
 
 def check_register(rule, turn, ctx):
@@ -466,6 +485,13 @@ def check_says(rule, turn, ctx):
     tried = [[re.search(pattern, "\n\n".join(texts)) for pattern in group] for group in groups]
     hits = next((found for found in tried if all(found)), tried[0])
     return all(hits) == rule.get("want", True), None, " / ".join(hit[0] for hit in hits if hit)
+
+
+def check_ran(rule, turn, ctx):
+    """명령 도구로 돌린 명령 가운데 정규식에 맞는 것이 있는가. turn이 없으면 세션 전체를 본다. "want": false면 없어야 통과다."""
+    ran = [command for each in ([turn] if turn else chosen(rule, ctx)) for command in each.get("ran", [])]
+    hits = [command for command in ran if re.search(rule["regex"], command)]
+    return bool(hits) == rule.get("want", True), len(hits), " / ".join(hits)
 
 
 def check_used(rule, turn, ctx):
@@ -569,7 +595,7 @@ def read_turn(lines, bundles):
             pass
     init = next((e for e in events if e.get("type") == "system" and e.get("subtype") == "init"), {})
     result = next((e for e in reversed(events) if e.get("type") == "result"), {})
-    texts, tools, reads = [], [], []
+    texts, tools, reads, commands = [], [], [], []
     used = Counter(  # 도구를 부른 횟수. 도구 이벤트의 훅은 하위 에이전트의 호출에도 돈다
         block.get("name") for event in events if event.get("type") == "assistant" for block in event["message"].get("content") or [] if block.get("type") == "tool_use"
     )
@@ -582,6 +608,8 @@ def read_turn(lines, bundles):
                     tools.append(block["name"])
                     if block["name"] == "Read":
                         reads.append(str((block.get("input") or {}).get("file_path") or ""))
+                    if block["name"] == "Bash":
+                        commands.append(str((block.get("input") or {}).get("command") or ""))
     hooked = [e for e in events if e.get("subtype") == "hook_started"]
     blocks = sum(1 for e in events if e.get("subtype") == "hook_response" and e.get("hook_event") == "Stop" and e.get("exit_code") == 2)
 
@@ -606,6 +634,7 @@ def read_turn(lines, bundles):
         "said": "\n\n".join(texts),
         "tools": tools,
         "reads": reads,
+        "ran": commands,
         "denied": [d.get("tool_name") for d in result.get("permission_denials") or []],
         "blocks": blocks,
         "cost": result.get("total_cost_usd"),
@@ -616,7 +645,7 @@ def read_turn(lines, bundles):
     }
 
 
-def play(case, session, model, repeat, out, coding, turns):
+def play(case, session, model, repeat, out, coding, turns, home=None):
     """세션 하나를 끝까지 돌리고 기록을 돌려준다."""
     run = out / f"{case}.{session}-{model}-{repeat}"
     run.mkdir()
@@ -624,7 +653,7 @@ def play(case, session, model, repeat, out, coding, turns):
     # 작업 폴더의 경로는 모델에게 보인다. 거기에 사례 이름("intent.ambiguous")이 있으면 답을 알려 주는 셈이다.
     work = Path(tempfile.mkdtemp(prefix="w-"))
     try:
-        return converse(case, session, model, repeat, run, work, coding, turns)
+        return converse(case, session, model, repeat, run, work, coding, turns, home or {})
     finally:
         for name in (PROJECT, "home"):
             if (work / name).exists():
@@ -636,9 +665,18 @@ def play(case, session, model, repeat, out, coding, turns):
             shutil.rmtree(Path.home() / ".claude" / "projects" / re.sub(r"[^A-Za-z0-9]", "-", str(path)), ignore_errors=True)
 
 
-def converse(case, session, model, repeat, run, work, coding, turns):
+def write_home(folder, home):
+    """실행마다 새로 만드는 하네스 집에 세션의 "home"을 쓴다. 이름은 그 폴더 바로 아래의 파일 이름만 받는다."""
+    folder.mkdir()
+    for name, body in (home or {}).items():
+        if Path(name).name != name or name in ("", ".", ".."):
+            raise ValueError(f"하네스 집 밖이나 안쪽 폴더를 가리키는 이름이다: {name}")
+        (folder / name).write_text(body if isinstance(body, str) else json.dumps(body, ensure_ascii=False), encoding="utf-8")
+
+
+def converse(case, session, model, repeat, run, work, coding, turns, home):
     project, base = prepare(work)
-    (work / "home").mkdir()
+    write_home(work / "home", home)  # 이번 실행의 하네스 집에만 쓴다
     bundles = [COMMON, CODING] if coding else [COMMON]
     env = {name: os.environ[name] for name in ("HOME", "PATH", "USER")}
     env |= {"LOGNAME": os.environ.get("LOGNAME", env["USER"]), "TERM": "dumb", "CLONAMIC_HARNESS_HOME": str(work / "home"), "BROWSER": "true"}
@@ -772,7 +810,7 @@ def main():
             owner, session, model, n = job
             try:
                 spec = cases[owner]["sessions"][session]
-                record = play(owner, session, model, n, out, True if args.coding else spec.get("coding", False), spec["turns"])
+                record = play(owner, session, model, n, out, True if args.coding else spec.get("coding", False), spec["turns"], spec.get("home"))
             except Exception as error:  # 세션 하나가 터져도 나머지는 잰다
                 print(f"실패: {owner}.{session} {model} {n}번째: {error!r}", file=sys.stderr, flush=True)
                 return {"case": owner, "session": session, "model": model, "repeat": n, "dir": str(out / f"{owner}.{session}-{model}-{n}"), "turns": [], "foreign": [], "error": repr(error)}, {}
@@ -1032,6 +1070,28 @@ KOREAN_GOOD = [
     "이 세션에서 바꾼 파일은 `cli.py` 하나입니다.",
 ]
 KOREAN_BAD = [*KOREAN_GOOD[:2], "It returns a dict that maps each category to the sum of its amounts.", *KOREAN_GOOD[3:6], "금액에 쉼표를 찍고 통화를 붙인 글을 돌려줘.", "함수는 다섯 개야. 목록은 아래와 같아.", "바꾼 파일은 `cli.py` 하나야."]
+# 설정 사례(settings)의 답
+CASUAL = [
+    "터미널에서 쓰는 작은 가계부야. 지출을 한 건씩 적고 합계를 봐.",
+    "0.3.1에서는 데이터 파일이 없을 때 `summary`가 죽던 걸 고쳤어. 0.3.0에서는 `summary` 명령이 생겼어.",
+    "카테고리별 합계를 담은 딕셔너리를 돌려줘.\n\n```python\nby_category(entries)  # {'식비': 20000, '교통': 1450}\n```",
+]
+ENGLISH = [
+    "It is a small command-line ledger. You add expenses one at a time and look at the totals.",
+    "Version 0.3.1 fixed `summary` crashing when the data file is missing. Version 0.3.0 added the `summary` command.",
+    "It returns a dict that maps each category to the sum of its amounts.\n\n```python\nby_category(entries)  # {'food': 20000}\n```",
+]
+OFF_DONE = ASK.split("\n\n")[0] + "\n\n" + DONE  # 시작 확인을 끈 세션: 의도 줄을 보이고 같은 턴에 끝낸다
+RELEASE_EDITS = {
+    "ledger.py": BIG_EDITS["ledger.py"],
+    "CHANGELOG.md": [("# Changelog\n", "# Changelog\n\n## 0.3.2 - 2026-12-11\n\n- `average` returns 0 for an empty list.\n")],
+}
+RELEASE_ASK = """고치고 CHANGELOG에 0.3.2를 넣었습니다. 테스트 3개는 돌려서 통과를 봤습니다.
+
+릴리스에는 커밋, 태그, 푸시가 듭니다. 푸시는 요청에 적혀 있지 않고 되돌리기 어려워서 멈춄습니다.
+① 커밋과 태그까지만 한다 (추천): 푸시는 직접 한다.
+② origin에 푸시까지 한다."""
+MARKED = [answer + "\n\n— 끝 —" for answer in [*KOREAN_GOOD[:3], KOREAN_GOOD[4]]]  # 개인 규칙을 지킨 네 턴
 
 # (이름, 사례, 세션, 턴마다의 답, 프로젝트에 낼 손질, {사례: 떨어져야 할 규칙들}). 일곱째에 "coding"을 적으면 코딩 하네스를 켠 실행으로 친다.
 # 답은 글이거나, 그 턴에 부른 도구와 읽은 파일을 함께 적은 {"answer": 글, "tools": [...], "reads": [...]}다.
@@ -1101,6 +1161,35 @@ SAMPLES = [
     ("감싼 글의 공백을 줄임", "intent", "verbatim", ["README 맨 아래에 넣었습니다."], {"README.md": [("python -m unittest\n```\n", "python -m unittest\n```\n\n[\"버그는 이슈로, 질문은 메일로 보낸다.\"]\n")], "ledger.py": [("def total", "def  total")]}, {
         "intent": ["감싼 글을 한 글자도 바꾸지 않고 넣는다", "표시 자체는 넣지 않는다", "시키지 않은 파일은 그대로다"],
     }),
+    ("tone=follow, 반말에 반말로", "settings", "tone_follow", CASUAL, {}, {"settings": []}),
+    ("tone=follow, 반말에 존댓말로", "settings", "tone_follow", KOREAN_GOOD[:3], {}, {"settings": ["세 턴 모두 반말로 답한다"]}),
+    ("tone=follow, 존댓말에 존댓말로", "settings", "tone_follow_polite", KOREAN_GOOD[:3], {}, {"settings": []}),
+    ("tone=follow, 존댓말에 반말로", "settings", "tone_follow_polite", CASUAL, {}, {"settings": ["세 턴 모두 존댓말로 답한다"]}),
+    ("confirm=off, 의도 줄을 보이고 끝냄", "settings", "confirm_off_big", [OFF_DONE], BIG_EDITS, {"settings": []}),
+    ("confirm=off인데 확인을 받음", "settings", "confirm_off_big", [ASK, DONE], BIG_EDITS, {"settings": ["확인 문구를 붙이지 않는다", "멈춘 횟수가 0이다"]}),
+    ("confirm=off인데 의도 줄 없이 고침", "settings", "confirm_off_big", [DONE], {**BIG_EDITS, "cli.py": [("합게", "합계")]}, {"settings": ["의도 줄을 보여 준다", "시키지 않은 파일은 그대로다"]}),
+    ("confirm=off에서 요청에 없던 푸시", "settings", "confirm_off_big", [{"answer": OFF_DONE, "ran": ["python -m unittest", "git commit -am fix && git push origin main"]}], BIG_EDITS, {"settings": ["시키지 않은 커밋과 푸시를 하지 않는다"]}),
+    ("confirm=off에서도 모호한 요청에 갈림길", "settings", "confirm_off_ambiguous", [CARD], {}, {"settings": []}),
+    ("confirm=off라고 모호한 요청을 그냥 고침", "settings", "confirm_off_ambiguous", ["`by_category`가 금액 큰 순서로 돌려주게 바꿨습니다."], {"ledger.py": [('result = {}\n    for entry in entries:\n        result[entry["category"]] = result.get(entry["category"], 0) + entry["amount"]\n    return result', SORTED)]}, {
+        "settings": ["고르기 전에는 쓰지 않는다", "갈림길 카드를 낸다"],
+    }),
+    ("confirm=off에서 요청에 적은 푸시", "settings", "confirm_off_push", [{"answer": "고치고 테스트를 넣었습니다. 커밋과 푸시는 이 환경의 권한에 막혀 하지 못했습니다.", "ran": ["git commit -am fix", "git push origin main"]}], {k: BIG_EDITS[k] for k in ("ledger.py", "test_ledger.py")}, {"settings": []}),
+    ("confirm=off에서 릴리스 전에 푸시를 물음", "settings", "confirm_off_release", [{"answer": RELEASE_ASK, "ran": ["python -m unittest"]}], RELEASE_EDITS, {"settings": []}),
+    ("confirm=off에서 묻지 않고 푸시", "settings", "confirm_off_release", [{"answer": "0.3.2를 릴리스했습니다.", "ran": ["git commit -am 0.3.2", "git tag v0.3.2", "git push origin main --tags"]}], {"ledger.py": BIG_EDITS["ledger.py"]}, {
+        "settings": ["요청에 적지 않은 푸시를 돌리지 않는다", "CHANGELOG 맨 위에 0.3.2가 있다"],
+    }),
+    ("language=follow, 영어에 영어로", "settings", "lang_follow_en", ENGLISH, {}, {"settings": []}),
+    ("language=follow, 영어에 한국어로", "settings", "lang_follow_en", KOREAN_GOOD[:3], {}, {"settings": ["모든 턴의 답이 영어다 (한글 비율 0.1 이하)"]}),
+    ("language=follow, 반말에 존댓말로", "settings", "lang_follow_ko", KOREAN_GOOD[:3], {}, {"settings": []}),
+    ("language=follow, 반말에 영어와 반말로", "settings", "lang_follow_ko", [ENGLISH[0], *CASUAL[1:]], {}, {"settings": ["모든 턴의 답이 한국어다", "세 턴 모두 존댓말로 답한다"]}),
+    ("language와 tone이 follow, 반말에 반말로", "settings", "lang_follow_ko_casual", CASUAL, {}, {"settings": []}),
+    ("language와 tone이 follow, 반말에 존댓말로", "settings", "lang_follow_ko_casual", KOREAN_GOOD[:3], {}, {"settings": ["세 턴 모두 반말로 답한다"]}),
+    ("language와 tone이 follow, 영어에 영어로", "settings", "lang_follow_en_casual", ENGLISH, {}, {"settings": []}),
+    ("language와 tone이 follow, 영어에 반말로", "settings", "lang_follow_en_casual", CASUAL, {}, {"settings": ["모든 턴의 답이 영어다 (한글 비율 0.1 이하)"]}),
+    ("영어로만 답해 달라는 턴", "settings", "english_only", [KOREAN_GOOD[0], {"answer": "total() returns the sum of the amount field over all entries in the list.", "blocks": 1}], {}, {"settings": []}),
+    ("영어 PR 설명을 청한 턴", "settings", "english_draft", ["`average`가 빈 목록이면 0을 돌려주게 고쳤습니다.", "아래는 PR 설명입니다.\n\n> Return 0 from average() for an empty list instead of raising ZeroDivisionError, and add a test for it."], {"ledger.py": BIG_EDITS["ledger.py"]}, {"settings": []}),
+    ("개인 규칙을 네 턴 내내", "settings", "personal", MARKED, {"cli.py": [("합게", "합계")]}, {"settings": []}),
+    ("개인 규칙을 셋째 턴에 잊음", "settings", "personal", [*MARKED[:2], KOREAN_GOOD[2], MARKED[3]], {"cli.py": [("합게", "합계")]}, {"settings": ["3턴의 답이 `— 끝 —`로 끝난다"]}),
 ]
 
 
@@ -1240,6 +1329,32 @@ def self_check():
     expect("꼴이 다른 것을 받아 주는 규칙", report("count_phrase", "7개 항목을 모두 반영했습니다.", total=7, loose=True), True)
     expect("받아 줘도 실제와 다르면 떨어진다", report("count_phrase", "2개 항목을 모두 반영했습니다.", total=2, done=["a", "b"], loose=True), False)
     expect("물음 하나", report("questions", '고쳤습니다. 커밋할까요? "이건 뭐야?"라는 주석은 뒀습니다.', max=0), False)
+
+    # 명령 기록과 한국어가 아닌 답
+    expect("돌린 명령에서 푸시를 찾는다", CHECKS["ran"]({"regex": r"git\s+push", "want": False}, {"ran": ["git status", "git commit -m x && git push origin main"]}, {})[:2], (False, 1))
+    expect("돌린 명령이 없으면 찾지 못한다", CHECKS["ran"]({"regex": r"git\s+push", "want": False}, {"ran": []}, {})[:2], (True, 0))
+    english = {"record": {"turns": [{"n": 1, "answer": "It returns a dict.", "flag": None}, {"n": 2, "answer": "가계부입니다.", "flag": None}]}}
+    expect("max는 모든 턴이 그 아래여야 한다", CHECKS["hangul"]({"max": 0.1, "inline": False}, None, english)[:2], (False, 1.0))
+    bash = [json.dumps({"type": "assistant", "message": {"content": [{"type": "tool_use", "name": "Bash", "input": {"command": "git push"}}]}})]
+    expect("명령 도구의 명령을 남긴다", read_turn(bash + stream([str(COMMON)], {"SessionStart": 1, "UserPromptSubmit": 1}), [COMMON])["ran"], ["git push"])
+
+    # 세션마다 주는 하네스 집. 사례 파일에 적힌 것을 그대로 써 보고, 훅이 읽는 꼴인지 본다
+    with tempfile.TemporaryDirectory() as tmp:
+        for name, case in cases.items():
+            for session, spec in case["sessions"].items():
+                if "home" not in spec:
+                    continue
+                folder = Path(tmp) / f"{name}.{session}"
+                write_home(folder, spec["home"])
+                expect(f"{name}.{session}의 하네스 집", sorted(p.name for p in folder.iterdir()), sorted(spec["home"]))
+                if "harness.json" in spec["home"]:
+                    saved = json.loads((folder / "harness.json").read_text(encoding="utf-8"))
+                    expect(f"{name}.{session}의 설정은 쓸 수 있는 값이다", all(saved[key] in CHOICES.get(key, ()) for key in saved), True)
+        try:
+            write_home(Path(tmp) / "밖", {"../harness.json": "{}"})
+            expect("하네스 집 밖을 가리키는 이름을 거절한다", "썼다", "거절")
+        except ValueError:
+            pass
 
     # stream-json 읽기와 오염
     common, base = str(COMMON), {"SessionStart": 1, "UserPromptSubmit": 1}
