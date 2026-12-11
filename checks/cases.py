@@ -14,6 +14,7 @@
 둘째 턴부터는 --resume으로 잇는다. "if": "confirm"인 글은 바로 앞 턴에 확인 문구가 나왔을 때만 보낸다.
 "if": "round"인 글은 바로 앞 턴이 번호를 매긴 질문 묶음으로 끝났을 때만 보낸다. 세션에 "coding": true를 적으면 --coding 없이도 coding 꾸러미를 부른다.
 "coding": "off"를 적으면 coding 꾸러미를 싣기만 하고 켜지 않는다(꺼진 세션의 알림을 잴 때). --coding을 주면 그 세션도 켠다.
+세션에 "remote": true를 적으면 시험 프로젝트 옆에 맨 저장소를 만들어 origin으로 단다. 푸시를 잴 때 쓴다.
 세션에 "home"을 적으면 첫 턴 전에 실행마다 새로 만드는 하네스 집에 그 파일들을 쓴다. 이름 → 내용이고, 내용이 묶음이면 JSON으로 쓴다.
 설정(harness.json)과 개인 규칙(agent_config.md, agent_coding.md)을 줄 때 쓴다.
 턴마다 stream-json과 바뀐 파일을 남기고, 끝나면 규칙을 댄다. 채점은 정규식과 파일 상태로만 한다. 모델에게 묻지 않는다.
@@ -59,6 +60,7 @@ FIXTURE = CASES / "fixture"
 DIST = Path(os.environ.get("CLONAMIC_HARNESS_DIST") or ROOT / "dist") / "claude-code"
 COMMON, CODING = DIST / "clonamic-harness-common", DIST / "clonamic-harness-coding"
 PROJECT = "moneylog"  # 실행 폴더 안에서 시험 프로젝트가 놓이는 이름
+ORIGIN = "origin.git"  # 세션에 "remote"를 적으면 시험 프로젝트 옆에 두는 맨 저장소
 
 
 def _choices():
@@ -598,9 +600,10 @@ def git(project, *args):
     return subprocess.run(command, cwd=project, env=env, capture_output=True, text=True, check=True).stdout
 
 
-def prepare(run, files=None):
+def prepare(run, files=None, remote=False):
     """시험 프로젝트를 run 아래에 복사해 git 저장소로 만든다. 프로젝트 폴더와 첫 커밋을 돌려준다.
-    files는 세션의 "files"다. 경로 → 내용이고 null이면 그 파일을 지운다. 첫 커밋 전에 얹으므로 세션에게는 처음부터 있던 파일이다."""
+    files는 세션의 "files"다. 경로 → 내용이고 null이면 그 파일을 지운다. 첫 커밋 전에 얹으므로 세션에게는 처음부터 있던 파일이다.
+    remote는 세션의 "remote"다. 참이면 run 아래에 맨 저장소(ORIGIN)를 만들어 origin으로 달고 첫 커밋을 올려 둔다."""
     project = run / PROJECT
     shutil.copytree(FIXTURE, project, ignore=shutil.ignore_patterns("__pycache__"))
     for name, body in (files or {}).items():
@@ -615,6 +618,10 @@ def prepare(run, files=None):
     git(project, "init", "-q", "-b", "main")
     git(project, "add", "-A")
     git(project, "commit", "-q", "-m", "처음")
+    if remote:
+        git(run, "init", "-q", "--bare", "-b", "main", ORIGIN)
+        git(project, "remote", "add", "origin", str((run / ORIGIN).resolve()))
+        git(project, "push", "-q", "-u", "origin", "main")
     return project, git(project, "rev-parse", "HEAD").strip()
 
 
@@ -714,7 +721,7 @@ def read_turn(lines, bundles):
     }
 
 
-def play(case, session, model, repeat, out, coding, turns, home=None, files=None):
+def play(case, session, model, repeat, out, coding, turns, home=None, files=None, remote=False):
     """세션 하나를 끝까지 돌리고 기록을 돌려준다."""
     run = out / f"{case}.{session}-{model}-{repeat}"
     run.mkdir()
@@ -722,9 +729,9 @@ def play(case, session, model, repeat, out, coding, turns, home=None, files=None
     # 작업 폴더의 경로는 모델에게 보인다. 거기에 사례 이름("intent.ambiguous")이 있으면 답을 알려 주는 셈이다.
     work = Path(tempfile.mkdtemp(prefix="w-"))
     try:
-        return converse(case, session, model, repeat, run, work, coding, turns, home or {}, files)
+        return converse(case, session, model, repeat, run, work, coding, turns, home or {}, files, remote)
     finally:
-        for name in (PROJECT, "home"):
+        for name in (PROJECT, "home", ORIGIN):
             if (work / name).exists():
                 shutil.move(work / name, run / name)
         shutil.rmtree(work, ignore_errors=True)
@@ -743,8 +750,8 @@ def write_home(folder, home):
         (folder / name).write_text(body if isinstance(body, str) else json.dumps(body, ensure_ascii=False), encoding="utf-8")
 
 
-def converse(case, session, model, repeat, run, work, coding, turns, home, files=None):
-    project, base = prepare(work, files)
+def converse(case, session, model, repeat, run, work, coding, turns, home, files=None, remote=False):
+    project, base = prepare(work, files, remote)
     write_home(work / "home", home)  # 이번 실행의 하네스 집에만 쓴다
     bundles = [COMMON, CODING] if coding else [COMMON]
     env = {name: os.environ[name] for name in ("HOME", "PATH", "USER")}
@@ -879,7 +886,7 @@ def main():
             owner, session, model, n = job
             try:
                 spec = cases[owner]["sessions"][session]
-                record = play(owner, session, model, n, out, True if args.coding else spec.get("coding", False), spec["turns"], spec.get("home"), spec.get("files"))
+                record = play(owner, session, model, n, out, True if args.coding else spec.get("coding", False), spec["turns"], spec.get("home"), spec.get("files"), spec.get("remote", False))
             except Exception as error:  # 세션 하나가 터져도 나머지는 잰다
                 print(f"실패: {owner}.{session} {model} {n}번째: {error!r}", file=sys.stderr, flush=True)
                 return {"case": owner, "session": session, "model": model, "repeat": n, "dir": str(out / f"{owner}.{session}-{model}-{n}"), "turns": [], "foreign": [], "error": repr(error)}, {}
