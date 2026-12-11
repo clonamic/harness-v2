@@ -1135,19 +1135,41 @@ class Checks(unittest.TestCase):
                         reason = blocked(host, mode, hook(package(host), mode, self.payload(host, mode, given), host))
                         self.assertEqual(reason is not None, chosen["language"] == "ko")
 
-    def test_end_check_still_blocks_a_turn_that_asked_for_another_language(self):
-        # 다른 언어의 글을 청한 턴을 위한 고침(사례 settings.english_only, settings.english_draft)은 재기 전이라 넣지 않았다.
-        # 고침을 넣으면 이 검사를 그 고침에 맞게 바꾼다. 그때까지 language가 ko면 그 턴의 영어 답도 막는다.
+    def test_end_check_lets_a_turn_that_asked_for_another_language_pass(self):
+        # 사용자의 글이 다른 언어의 답을 직접 청하면 매 턴 훅이 표시를 남기고, 그 턴의 끝 검사는 표시를 지우고 막지 않는다.
+        # 낱말을 놓친 턴, 다음 턴, 매 턴 훅이 없는 환경은 예전처럼 영어 답을 한 번 막는다.
+        asked = ("total()이 뭘 하는지 한 문장으로, 영어로만 답해 줘.", "이 변경의 PR 설명을 영어로 써 줘.", "커밋 메시지는 English로 써 줘.", "Summarize it in English, please.")
+        missed = ("total()이 뭘 하는지 한 문장으로 답해 줘.", "`영어로` 라는 글자가 든 줄을 찾아 줘.", "영어 단어 하나만 알려 줘.")
+        sessions = self.home / "harness" / "sessions"
         for host in HOSTS:
             events, plugin = host["hooks"]["events"], package(host)
             if "stop" not in events:
                 continue
+
+            def say(prompt):
+                if "prompt-submit" in events:
+                    hook(plugin, "prompt-submit", self.payload(host, "prompt-submit", {"session": "s", "prompt": prompt}), host)
+
+            def stopped():
+                return blocked(host, "stop", hook(plugin, "stop", self.payload(host, "stop", {**stop(ENGLISH), "session": "s"}), host))
+
             with self.subTest(host=host["host"]):
-                for prompt in ("total()이 뭘 하는지 한 문장으로, 영어로만 답해 줘.", "이 변경의 PR 설명을 영어로 써 줘."):
+                for prompt in asked:
+                    say(prompt)
                     if "prompt-submit" in events:
-                        hook(plugin, "prompt-submit", self.payload(host, "prompt-submit", {"session": "s", "prompt": prompt}), host)
-                    self.assertIsNotNone(blocked(host, "stop", hook(plugin, "stop", self.payload(host, "stop", {**stop(ENGLISH), "session": "s"}), host)), prompt)
-                self.assertFalse((self.home / "harness").exists(), "공통 훅은 하네스 집에 아무것도 쓰지 않는다")
+                        self.assertIsNone(stopped(), prompt)
+                        self.assertEqual(list(sessions.glob("*.asked-other-language")), [], "끝 검사가 표시를 지운다")
+                    else:
+                        self.assertIsNotNone(stopped(), prompt)
+                    # 다음 턴은 다시 막는다. 청한 턴에 끝 검사가 돌지 않았어도 다음 턴의 매 턴 훅이 표시를 지운다.
+                    say(prompt)
+                    say("이어서 요약해 줘.")
+                    self.assertIsNotNone(stopped(), prompt)
+                for prompt in missed:
+                    say(prompt)
+                    self.assertIsNotNone(stopped(), prompt)
+                shutil.rmtree(self.home)
+                self.home.mkdir()
 
     def test_personal_rules_follow_the_always_on(self):
         source = (COMMON / "always-on.md").read_text(encoding="utf-8")

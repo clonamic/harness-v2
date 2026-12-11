@@ -4,9 +4,11 @@ session-start  상시 글을 컨텍스트에 넣는다. 하네스 집에 개인 
                상시 글을 규칙 파일로 읽는 환경(host.json의 always-on)에서는 상시 글 대신 설정으로 바뀐 대목만 넣는다.
 prompt-submit  매 턴 한 줄을 넣는다. 기본값이면 "답은 한국어 존댓말로 쓴다."다.
                language가 follow면 사용자가 방금 쓴 글의 글자를 세어(코드, 경로, 이름은 빼고) 한국어, 영어, 그 밖의 한 줄 가운데 고른다.
+               사용자의 글이 다른 언어의 답을 직접 청하면("영어로", "in English") 세션 상태 폴더에 표시를 남기고, 아니면 지난 표시를 지운다.
 stop           마지막 답에서 코드, 링크 주소, 경로를 뺀 글자가 20자 이상인데 한글이 그 30%에 못 미치면 다시 쓰게 한다.
                영어 문장에 한국어 낱말 몇 개가 섞인 답도 걸린다.
                그렇게 다시 쓴 답은 통과시켜서 끝없이 돌지 않게 한다.
+               그 턴에 사용자가 다른 언어의 답을 청했다는 표시가 있으면 지우고 막지 않는다. 표시를 놓친 턴은 예전처럼 한 번 막는다.
 question-card  질문 카드의 질문과 선택지에 한글이 없으면 막는다. 선택지는 글 하나이거나 제목과 설명의 묶음이다.
 
 설정(하네스 집의 harness.json)의 language, tone, confirm이 기본값이 아니면 옆의 choices.md를 읽어 상시 글의 대목을 바꾸고
@@ -43,6 +45,13 @@ ENGLISH = frozenset(
     "the this that these those what which why how when where who does did would could should "
     "you your please show tell with and are were there here have has just about from".split()
 )
+# 사용자가 이 턴에 다른 언어의 답을 직접 청했다. 그 턴은 끝 검사를 건너뛴다. 놓치면 예전처럼 끝 검사가 한 번 막는다
+OTHER_LANGUAGE = re.compile(
+    r"(?:영어|영문|일본어|일어|중국어|독일어|프랑스어|스페인어|러시아어|베트남어|English|Japanese|Chinese)\s*(?:으로|로)"
+    r"|\bin (?:English|Japanese|Chinese|German|French|Spanish)\b",
+    re.I,
+)
+ASKED = ".asked-other-language"  # 그 표시. 세션 상태 폴더에 <세션 id>.asked-other-language로 둔다
 PERSONAL = "# 사용자의 개인 규칙\n\n아래는 사용자가 `{path}`에 적어 둔 개인 규칙이다. 사용자의 지시와 똑같이 따른다."
 DUTIES = {  # 모드마다 이 훅이 하는 일. 제 일을 못 했다고 알릴 때 빠진 것으로 적는다
     "session-start": "세션을 시작할 때 넣는 규칙 글",
@@ -152,8 +161,37 @@ def written_in(prompt):
     return "그 밖"
 
 
+def asked_mark(host):
+    """이 세션의 표시 파일. 세션 id를 파일 이름으로 쓸 수 없으면 None이다."""
+    from host import SESSIONS
+
+    session = host.read("session") or ""
+    return SESSIONS / f"{session}{ASKED}" if re.fullmatch(r"[\w-]{1,128}", session) else None
+
+
+def remember_request(host):
+    """사용자의 글이 다른 언어의 답을 청하면 표시를 남기고, 아니면 지난 턴의 표시를 지운다."""
+    mark = asked_mark(host)
+    if mark is None:
+        return
+    if OTHER_LANGUAGE.search(NOT_PROSE.sub("", FENCE.sub("", host.read("prompt") or ""))):
+        mark.parent.mkdir(parents=True, exist_ok=True)
+        mark.touch()
+    elif mark.exists():
+        mark.unlink()
+
+
+def asked_other(host):
+    """이 턴에 다른 언어의 답을 청했는가. 표시가 있으면 지우고 참을 돌려준다."""
+    mark = asked_mark(host)
+    if mark is None or not mark.exists():
+        return False
+    mark.unlink()
+    return True
+
+
 def stop(host):
-    if host.read("already-blocked") or not korean():
+    if host.read("already-blocked") or not korean() or asked_other(host):
         return host.idle()
     prose = NOT_PROSE.sub("", FENCE.sub("", host.read("last-answer") or ""))
     hangul, latin = len(HANGUL.findall(prose)), len(LATIN.findall(prose))
@@ -197,6 +235,10 @@ def run(host):
     if host.mode == "session-start":
         return session_start(host, home)
     if host.mode == "prompt-submit":
+        try:
+            remember_request(host)
+        except Exception:
+            host.missing("hooks/hook.py", "다른 언어로 청한 턴을 알아보지 못해 끝 검사가 그 답을 한 번 막을 수 있습니다.")
         return host.inject(turn_line(host, home))
     if host.mode == "stop":
         return stop(host)
