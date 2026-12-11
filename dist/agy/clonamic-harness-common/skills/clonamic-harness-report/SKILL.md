@@ -11,7 +11,7 @@ Everything the user reads is Korean, in 존댓말 even when the user writes in �
 
 1. At the start, put `할 일` from the intent lines into the environment's todo list as written. With no todo tool, keep the same list yourself.
 2. Before you report, check each item against the real result: the file, the state, the output.
-3. Evidence counts only when you gathered it after the last change. Re-run, re-read, or diff now. An exit code shows only that a process ended. After the conversation was summarized, treat remembered progress as stale and check the current files.
+3. Evidence counts only when you gathered it after the last change. When you changed code, it includes the project's whole test suite run after that change, even when the request named a narrower check. If you could not run it, say so. Re-run, re-read, or diff now. An exit code shows only that a process ended. After the conversation was summarized, treat remembered progress as stale and check the current files.
 4. Judge each item alone: done, not done, or not verified. "Mostly done" is not done.
 5. An item that is not done and still doable inside `할 일` gets done now, then checked again. Do not ask whether to continue.
 6. Check the environment too. Temporary changes are reverted, and anything changed outside the project is what you announced.
