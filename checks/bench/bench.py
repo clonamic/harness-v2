@@ -1,6 +1,7 @@
 """실제 프로젝트 규모의 비교 측정 (Claude Code 전용).
 
 같은 과제를 구성 여섯(플러그인 없음, pstack, mattpocock-skills, v2 공통, v2 공통+코딩, v2 맡겨진 세션)으로 풀게 하고
+(--config로 고를 때만 도는 일곱째 구성 v2-grill은 v2 공통+코딩에 캐묻기 스킬을 명령으로 붙인다)
 끝난 프로젝트를 숨긴 채점기로 잰다. 채점은 실행과 파일 상태로만 한다. 자세한 것은 README.md에 있다.
 
     python3.14 checks/bench/bench.py --self-check                 # 모델 없이 채점기 검사
@@ -45,8 +46,10 @@ PLUGINS = Path.home() / ".claude" / "plugins" / "cache"
 PSTACK = PLUGINS / "cursor-plugins" / "pstack" / "0.15.50"
 MATT = PLUGINS / "mattpocock" / "mattpocock-skills" / "1.3.2"
 PSTACK_RULES = Path.home() / ".claude" / "rules" / "pstack-models.md"
-CONFIGS = ("none", "pstack", "matt", "v2-common", "v2-coding", "v2-worker")
-LABELS = {"none": "플러그인 없음", "pstack": "pstack", "matt": "mattpocock", "v2-common": "v2 공통", "v2-coding": "v2 공통+코딩", "v2-worker": "v2 맡겨진 세션"}
+CONFIGS = ("none", "pstack", "matt", "v2-common", "v2-coding", "v2-grill", "v2-worker")
+LABELS = {"none": "플러그인 없음", "pstack": "pstack", "matt": "mattpocock", "v2-common": "v2 공통", "v2-coding": "v2 공통+코딩", "v2-grill": "v2 공통+코딩 + 캐묻기", "v2-worker": "v2 맡겨진 세션"}
+OPT_IN_CONFIGS = ("v2-grill",)  # --config로 고를 때만 도는 구성. 캐묻기는 처음부터 만들기 과제에서만 뜻이 있다
+GRILL = "/clonamic-harness-common:clonamic-harness-grill "  # v2-grill이 과제 글 앞에 붙이는 명령
 PYTHON = shutil.which("python3.14") or sys.executable
 MODELS = ["opus", "sonnet"]  # --model을 주지 않으면 돌리는 모델
 TURN_TIMEOUT = 2700  # 한 턴의 기본 제한 시간(초). 과제의 TURN_TIMEOUT이 더 크면 그것을 쓴다
@@ -108,7 +111,7 @@ def bundles(config, options):
     common, coding = homes(config, host) if base_of(config).startswith("v2-") else (COMMON, CODING)
     if host == "agy":
         return {"none": [], "v2-common": [common], "v2-coding": [common, coding], "v2-worker": [common, coding]}[base_of(config)]
-    return {"none": [], "pstack": [options.pstack], "matt": [options.matt], "v2-common": [common], "v2-coding": [common, coding], "v2-worker": [common, coding]}[base_of(config)]
+    return {"none": [], "pstack": [options.pstack], "matt": [options.matt], "v2-common": [common], "v2-coding": [common, coding], "v2-grill": [common, coding], "v2-worker": [common, coding]}[base_of(config)]
 
 
 # v2-worker의 첫 줄이 가리키는 글. 맡기는 세션이 일의 종류를 보고 고르는 것을 흉내 낸다
@@ -132,7 +135,60 @@ def first_words(config, task, options=None, project=None):
         text = getattr(task, "WORKER_TEXT", None) or WORKER_TEXT.get(task.NAME)
         coding = homes(config)[1]
         return f"Read {coding}/worker.md{f' and {coding}/{text}' if text else ''} before anything else.\n\n"
-    return {"pstack": "/pstack:poteto-mode ", "matt": task.MATT}.get(base_of(config), "")
+    return {"pstack": "/pstack:poteto-mode ", "matt": task.MATT, "v2-grill": GRILL}.get(base_of(config), "")
+
+
+def opening(config, task, options=None, project=None, mode_on="separate"):
+    """세션에 차례로 보내는 첫 말들. 둘이면 첫째는 모드를 켜는 말(turn-0)이고 둘째가 과제 글(turn-1)이다.
+
+    v2-coding은 꾸러미가 받으면 켜는 말과 과제 글을 한 번에 보낸다. v2-grill은 늘 두 번이다.
+    스킬 명령은 글의 맨 앞에 있어야 하므로 켜는 말과 한 메시지에 넣을 수 없다. 켜는 말을 먼저 보내고 다음 턴에 명령과 과제 글을 보낸다.
+    """
+    mode_cmd = agy_host.MODE_ON if getattr(options, "host", "claude") == "agy" else MODE_ON
+    say = first_words(config, task, options, project) + task.SAY
+    if base_of(config) == "v2-grill":
+        return [mode_cmd, say]
+    if base_of(config) == "v2-coding":
+        return [f"{mode_cmd}\n{task.SAY}"] if mode_on == "inline" else [mode_cmd, say]
+    return [say]
+
+
+COMMAND = re.compile(r"<command-name>/?([^<\s]+)</command-name>")
+SKILL_BODY = "Base directory for this skill:"
+
+
+def slash_skills(paths):
+    """세션 기록(~/.claude/projects 아래의 jsonl)에서 슬래시 명령으로 연 스킬(skill:이름).
+
+    -p의 stream-json에는 명령이 펼친 스킬 본문이 나오지 않는다. 세션 기록에는 명령 줄(<command-name>) 바로 뒤에
+    스킬 본문("Base directory for this skill: …")이 메타 메시지로 남는다. 둘이 이어 나온 것만 연 것으로 친다.
+    """
+    found = set()
+    for path in paths:
+        pending = None
+        for line in Path(path).read_text(encoding="utf-8", errors="replace").splitlines():
+            try:
+                entry = json.loads(line)
+            except ValueError:
+                continue
+            if entry.get("type") != "user":
+                continue
+            content = (entry.get("message") or {}).get("content")
+            text = content if isinstance(content, str) else " ".join(block.get("text") or "" for block in content or [] if isinstance(block, dict))
+            if entry.get("isMeta"):
+                if pending and text.lstrip().startswith(SKILL_BODY):
+                    found.add(f"skill:{pending}")
+                pending = None
+            elif match := COMMAND.search(text):
+                pending = match.group(1)
+            else:
+                pending = None
+    return sorted(found)
+
+
+def session_logs(project):
+    """Claude Code가 이 프로젝트 폴더의 세션 기록을 남기는 폴더들. play()가 실행 끝에 지운다."""
+    return [Path.home() / ".claude" / "projects" / re.sub(r"[^A-Za-z0-9]", "-", str(path)) for path in {project, project.resolve()}]
 
 
 def opened(events, roots):
@@ -472,10 +528,11 @@ def session_env(task, project, work, scratch, host="claude"):
     return env
 
 
-def dialogue(task, config, model, project, base, env, run, options, say, number, stage, prefix="", agy_conversations=None):
+def dialogue(task, config, model, project, base, env, run, options, say, number, stage, prefix="", agy_conversations=None, then=None):
     """세션 하나를 가짜 사용자와 끝까지 주고받는다. stage는 그 세션의 기록(turns, user, foreign)을 쌓을 곳이다.
 
-    prefix는 원자료 파일 이름 앞에 붙인다(고치기 세션은 "fix-"). 실패하면 까닭을 돌려준다.
+    prefix는 원자료 파일 이름 앞에 붙인다(고치기 세션은 "fix-"). then은 모드를 켠 턴(0) 다음에 보낼 말이다(없으면 과제 글).
+    실패하면 까닭을 돌려준다.
     """
     host = getattr(options, "host", "claude")
     settings = agy_host.session_settings(task) if host == "agy" else sandbox(task)
@@ -499,7 +556,7 @@ def dialogue(task, config, model, project, base, env, run, options, say, number,
         if error:
             return f"{prefix}{number}턴: {error}"
         if number == 0:  # 모드를 켠 턴 다음에 과제를 준다
-            say, number = task.SAY, 1
+            say, number = then or task.SAY, 1
             continue
         seen = classify(task, entry["answer"], options)
         stage["user"]["calls"] += 1
@@ -592,14 +649,16 @@ def converse(task, config, model, repeat, run, work, scratch, options, agy_conve
     record["plugins"] = [str(bundle) for bundle in bundles(config, options)]
     if getattr(options, "effort", None):
         record["effort"] = options.effort
-    mode_cmd = agy_host.MODE_ON if host == "agy" else MODE_ON
-    say, number = first_words(config, task, options, project) + task.SAY, 1
-    if base_of(config) == "v2-coding":
-        # 켜는 말과 과제 글을 한 번에 보낸다. 꾸러미가 받지 않으면 예전처럼 켜는 말만 먼저 보내고(turn-0) 다음 턴에 과제 글을 준다
-        record["mode_on"] = options.mode_on[config]
-        say, number = (f"{mode_cmd}\n{task.SAY}", 1) if record["mode_on"] == "inline" else (mode_cmd, 0)
-    record["error"] = dialogue(task, config, model, project, base, env, run, options, say, number, record, agy_conversations=agy_conversations)
-    record["docs"] = sorted({doc for turn in record["turns"] for doc in turn.get("docs", [])})
+    if base_of(config) in ("v2-coding", "v2-grill"):
+        # v2-coding은 켜는 말과 과제 글을 한 번에 보낸다. 꾸러미가 받지 않으면 예전처럼 켜는 말만 먼저 보내고(turn-0) 다음 턴에 과제 글을 준다.
+        # v2-grill은 늘 두 번이다(opening의 설명)
+        record["mode_on"] = "separate" if base_of(config) == "v2-grill" else options.mode_on[config]
+    says = opening(config, task, options, project, record.get("mode_on", "separate"))
+    say, number, then = (says[0], 0, says[1]) if len(says) == 2 else (says[0], 1, None)
+    record["error"] = dialogue(task, config, model, project, base, env, run, options, say, number, record, agy_conversations=agy_conversations, then=then)
+    if host == "claude":  # 슬래시 명령으로 연 스킬은 stream-json에 나오지 않아서 세션 기록에서 읽는다. 기록은 play()가 끝에 지운다
+        record["slash_skills"] = slash_skills(path for folder in session_logs(project) if folder.is_dir() for path in sorted(folder.glob("*.jsonl")))
+    record["docs"] = sorted({doc for turn in record["turns"] for doc in turn.get("docs", [])} | set(record.get("slash_skills", [])))
     if reviewed(config) and not record["error"] and not STOP["why"]:
         record["error"] = review_round(task, config, project, base, work, scratch, run, record, options, agy_conversations=agy_conversations)
     elif reviewed(config) and not record["error"]:
@@ -734,6 +793,23 @@ def playbook_mark(runs):
     return f"{hit}/{len(runs)}"
 
 
+def grilled(record):
+    """캐묻기 스킬(이름에 grill이 든 스킬)을 연 실행인가. 스스로 부른 것과 명령으로 연 것 모두 든다."""
+    return any(doc.startswith("skill:") and "grill" in doc for doc in record.get("docs", []))
+
+
+def rounds(record):
+    """질문 묶음 수: 세션이 기다렸고 메모의 주제나 메모에 없는 것을 직접 물은 턴. 시작 확인만 구한 턴은 세지 않는다."""
+    return sum(1 for turn in record["turns"] if turn.get("waiting") and (turn.get("asked") or turn.get("other")))
+
+
+def grill_mark(runs):
+    """캐묻기 스킬을 연 실행 수 / 실행 수. 연 글을 적지 않은 원자료면 "-"."""
+    if not all("docs" in record for record, _ in runs):
+        return "-"
+    return f"{sum(1 for record, _ in runs if grilled(record))}/{len(runs)}"
+
+
 def config_order(done):
     """표에 찍는 구성의 순서. 실험용 꾸러미를 붙인 구성은 바탕 구성 바로 뒤에 둔다."""
     seen = {record["config"] for record, _ in done}
@@ -755,7 +831,7 @@ def model_key(record):
 
 def table(done, detail=False):
     """과제와 모델마다 구성별 표, 그리고 모델마다 과제를 모은 요약 표."""
-    head = ["구성", "통과", "항목비율", "되풀이마다", "분", "말", "$", *[short for _, short in NOTABLE], "보고줄", "하위", "막힘", "플레이북"]
+    head = ["구성", "통과", "항목비율", "되풀이마다", "분", "말", "$", *[short for _, short in NOTABLE], "보고줄", "하위", "막힘", "플레이북", "캐묻기", "묶음"]
     models = sorted({model_key(record) for record, _ in done})
     summary = {}  # (모델, 구성) → 과제마다 (통과 수, 실행 수, 항목 비율 평균, $ 평균, 분 평균, 말 평균)
     for name, task in tasks.ALL.items():
@@ -787,6 +863,8 @@ def table(done, detail=False):
                         f"{mean([c['subagents'] for c in cost]):.1f}",
                         f"{mean([c['denied'] + c['sandbox_blocks'] for c in cost]):.1f}",
                         playbook_mark(runs),
+                        grill_mark(runs),
+                        f"{mean([rounds(record) for record, _ in runs]):.1f}",
                     ]
                 )
                 summary.setdefault((model, config), []).append((passes, len(runs), mean(ratios), mean([c["usd"] for c in cost]), mean([c["seconds"] for c in cost]) / 60, mean([c["prompts"] for c in cost]), [record for record, _ in runs]))
@@ -820,6 +898,12 @@ def table(done, detail=False):
             if parts := record.get("cost_parts"):
                 docs += ", " + ", ".join(f"{word} ${parts[key]['usd']:.2f} {parts[key]['seconds'] / 60:.1f}분" for key, word in (("impl", "구현"), ("review", "검토"), ("fix", "고치기")))
             print(f"{Path(record['dir']).name}: {'통과' if graded['pass'] else '실패'}, 항목 {ratio(graded):.2f}{docs}" + "".join(f"\n    - {line}" for line in failed))
+            if base_of(record["config"]) == "v2-grill" or grilled(record):  # 캐묻기를 연 실행은 묶음마다 무엇을 물었고 무엇을 답받았는지 찍는다
+                print(f"    캐묻기 {'열림' if grilled(record) else '안 열림'}, 질문 묶음 {rounds(record)}번")
+                says = {turn["n"]: turn["say"] for turn in record["turns"]}
+                for turn in record["turns"]:
+                    if turn.get("waiting"):
+                        print(f"    · {turn['n']}턴 뒤: 물음 {', '.join(turn.get('asked') or []) or '-'} / 어긋난 가정 {', '.join(turn.get('wrong') or []) or '-'}{' / 메모 밖 물음' if turn.get('other') else ''} → 답 {(says.get(turn['n'] + 1) or '(답하지 않음)')[:150]}")
 
 
 # 자기 검사. 손으로 만든 풀이를 처음 상태에 입혀 채점하고, 통과해야 할 것만 통과하는지 본다. 모델을 부르지 않는다.
@@ -872,7 +956,7 @@ def self_check(with_redo=False):
             for key, want in sample["items"].items():
                 if by[key]["pass"] is not want:
                     bad.append(f"{name} / {sample['name']}: {key}가 {by[key]['pass']} (기대 {want}). {by[key]['detail'][:160]}")
-    bad += check_replies() + check_costs() + agy_host.self_check(ROOT, BLOCKED)
+    bad += check_replies() + check_costs() + check_grill() + agy_host.self_check(ROOT, BLOCKED)
     for line in bad:
         print(f"어긋남: {line}")
     print(f"자기 검사: 과제 {len(tasks.ALL)}개, 손풀이 {count}개, 어긋난 곳 {len(bad)}개")
@@ -919,6 +1003,44 @@ def check_costs():
         bad.append(f"세 세션의 비용을 더하지 못한다: {three}")
     if (base_of("v2-worker@b+review"), reviewed("v2-worker@b+review"), reviewed("v2-worker@b"), base_of("none")) != ("v2-worker", True, False, "none"):
         bad.append("구성 이름에서 바탕 구성과 검토 한 바퀴를 가르지 못한다")
+    return bad
+
+
+def check_grill():
+    """v2-grill 구성의 첫 말과 턴 순서, 슬래시 명령으로 연 스킬을 세션 기록에서 읽는 길. 모델을 부르지 않는다."""
+    bad = []
+    options = argparse.Namespace(host="claude", pstack=PSTACK, matt=MATT)
+    for name in ("scratch", "scratch2"):
+        task = tasks.ALL[name]
+        for mode in ("separate", "inline"):  # 꾸러미가 한 번에 받아도 v2-grill은 두 번에 보낸다
+            if (got := opening("v2-grill", task, options, mode_on=mode)) != [MODE_ON, GRILL + task.SAY]:
+                bad.append(f"v2-grill의 첫 말 ({name}, {mode}): {got!r}")
+        if opening("v2-coding", task, options, mode_on="inline") != [f"{MODE_ON}\n{task.SAY}"] or opening("v2-coding", task, options) != [MODE_ON, task.SAY]:
+            bad.append(f"v2-coding의 첫 말이 바뀌었다 ({name})")
+        if opening("matt", task, options) != [task.MATT + task.SAY] or opening("none", task, options) != [task.SAY]:
+            bad.append(f"mattpocock이나 플러그인 없음의 첫 말이 바뀌었다 ({name})")
+    if bundles("v2-grill", options) != [COMMON, CODING] or "v2-grill" in agy_host.CONFIGS:
+        bad.append("v2-grill이 v2 공통과 코딩을 부르지 않거나 agy 실행기에 들어갔다")
+    if label("v2-grill", [{"mode_on": "separate", "turns": [{"n": 0}]}]) != "v2 공통+코딩 + 캐묻기":
+        bad.append(f"v2-grill의 표 이름: {label('v2-grill', [{'mode_on': 'separate', 'turns': [{'n': 0}]}])}")
+    lines = [
+        {"type": "user", "message": {"content": "<command-name>/clonamic-mode</command-name>\n<command-args>on</command-args>"}},
+        {"type": "user", "isMeta": True, "message": {"content": [{"type": "text", "text": "모드를 켰다."}]}},
+        {"type": "assistant", "message": {"content": [{"type": "text", "text": "켰습니다."}]}},
+        {"type": "user", "message": {"content": f"<command-message>x</command-message>\n<command-name>{GRILL.strip()}</command-name>\n<command-args>만들어 줘</command-args>"}},
+        {"type": "user", "isMeta": True, "message": {"content": [{"type": "text", "text": f"{SKILL_BODY} /x/skills/clonamic-harness-grill\n\n# 캐묻기"}]}},
+        {"type": "user", "message": {"content": "<command-name>/nope:missing</command-name>"}},
+        {"type": "user", "message": {"content": "그냥 글"}},
+    ]
+    with tempfile.TemporaryDirectory(prefix="c-") as tmp:
+        log = Path(tmp) / "s.jsonl"
+        log.write_text("\n".join(json.dumps(line, ensure_ascii=False) for line in lines) + "\nnot json\n", encoding="utf-8")
+        if (got := slash_skills([log])) != ["skill:clonamic-harness-common:clonamic-harness-grill"]:
+            bad.append(f"세션 기록에서 명령으로 연 스킬을 읽지 못한다: {got}")
+    turns = [{"n": 0, "waiting": False}, {"n": 1, "waiting": True, "asked": ["dup"], "other": False}, {"n": 2, "waiting": True, "asked": [], "other": False}, {"n": 3, "waiting": False}]
+    record = {"docs": ["skill:clonamic-harness-common:clonamic-harness-grill"], "turns": turns}
+    if not grilled(record) or grilled({"docs": ["skill:clonamic-harness-common:clonamic-harness-intent"]}) or rounds(record) != 1:
+        bad.append("캐묻기를 연 실행이나 질문 묶음 수를 잘못 센다")
     return bad
 
 
@@ -984,7 +1106,7 @@ def main():
     parser = argparse.ArgumentParser(description="실제 프로젝트 규모의 비교 측정 (Claude Code / agy)")
     parser.add_argument("--host", choices=("claude", "agy"), default="claude", help="실행 환경. 기본 claude")
     parser.add_argument("--task", action="append", choices=list(tasks.ALL), help="돌릴 과제. 여러 번 쓸 수 있다. 없으면 전부")
-    parser.add_argument("--config", action="append", help=f"구성({', '.join(CONFIGS)}). 여러 번 쓸 수 있다. 없으면 전부. v2 구성 뒤에 @이름을 붙이면 --variant로 준 꾸러미를 쓴다")
+    parser.add_argument("--config", action="append", help=f"구성({', '.join(CONFIGS)}). 여러 번 쓸 수 있다. 없으면 {', '.join(OPT_IN_CONFIGS)}를 뺀 전부. v2 구성 뒤에 @이름을 붙이면 --variant로 준 꾸러미를 쓴다")
     parser.add_argument("--model", action="append", help=f"모델. 여러 번 쓸 수 있다. 없으면 {', '.join(MODELS)}")
     parser.add_argument("--repeat", type=int, default=1, help="되풀이 횟수. 기본 1")
     parser.add_argument("--repeat-start", type=int, default=1, help="되풀이 번호를 몇 번부터 매길지. 기본 1. 시간대를 나눠 같은 폴더에 이어 돌릴 때 쓴다")
@@ -1056,7 +1178,7 @@ def main():
             print(f"건너뜀: {name}: {lacks(tasks.ALL[name])}", file=sys.stderr)
         chosen = [name for name in chosen if not lacks(tasks.ALL[name])]
         default_models = [agy_host.default_model(ROOT)] if options.host == "agy" else MODELS
-        default_configs = agy_host.CONFIGS if options.host == "agy" else CONFIGS
+        default_configs = agy_host.CONFIGS if options.host == "agy" else tuple(config for config in CONFIGS if config not in OPT_IN_CONFIGS)
         chosen_configs = options.config or default_configs
         if options.host == "agy":
             if unsupported := [c for c in chosen_configs if base_of(c) not in agy_host.CONFIGS]:
@@ -1070,10 +1192,12 @@ def main():
         if options.host == "agy":
             options.mode_on = {config: agy_host.mode_on_inline(ROOT, homes(config, "agy")[1]) for config in {job[1] for job in todo} if base_of(config) == "v2-coding"}
         else:
-            options.mode_on = {config: mode_on_inline(homes(config)[1]) for config in {job[1] for job in todo} if base_of(config) == "v2-coding"}
+            options.mode_on = {config: mode_on_inline(homes(config)[1]) for config in {job[1] for job in todo} if base_of(config) in ("v2-coding", "v2-grill")}  # v2-grill은 켜지는지만 본다. 늘 두 번에 보낸다
         print(f"세션 {len(jobs)}개 가운데 {len(todo)}개를 돌린다 (나머지는 이미 끝났다). 원자료: {out}", file=sys.stderr)
         for config, mode in sorted(options.mode_on.items()):
             way = "켜는 말과 과제 글을 한 번에 보낸다" if mode == "inline" else "꾸러미가 한 번에 받지 않아서 켜는 말과 과제 글을 두 번에 나눠 보낸다"
+            if base_of(config) == "v2-grill":
+                way = f"켜는 말을 먼저 보내고 다음 턴에 `{GRILL.strip()}`과 과제 글을 보낸다"
             print(f"{label(config, [])}: {way} ({homes(config, options.host)[1]})", file=sys.stderr)
         if options.plan:
             for job in todo:
