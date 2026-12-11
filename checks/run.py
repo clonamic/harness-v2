@@ -481,6 +481,10 @@ class Checks(unittest.TestCase):
             ("stop", stop("OK, done."), False),
             ("stop", stop(FENCED), False),
             ("stop", stop(FENCED + "\n" + ENGLISH), True),
+            # 영어 문장에 한국어 낱말 몇 개가 섞인 답은 막는다. 실제로 이런 답이 한글 비율 0.01과 0.02로 나왔다.
+            ("stop", stop("I fixed it. `report monthly` now shows 27 for 11월, and the snapshot job closes at KST midnight."), True),
+            # 코드, 링크 주소, 경로가 많은 한국어 답은 막지 않는다. 링크 주소를 세면 한글 비율이 0.27까지 내려갔다.
+            ("stop", stop("고쳤습니다. 원인은 [timeutil.py](file:///tmp/run/gogan/util/timeutil.py#L72-L74)의 `_local_midnight`였고, gogan/cli/commands_stock.py의 보정도 지웠습니다. https://example.com/docs/timezones 를 따랐습니다."), False),
             ("question-card", card("어느 쪽으로 할까요?", ("복사", "원래 폴더를 둔다")), False),
             ("question-card", card("Which one?", ("복사", "원래 폴더를 둔다")), True),
             ("question-card", card("어느 쪽으로 할까요?", ("Copy", "원래 폴더를 둔다")), True),
@@ -697,6 +701,15 @@ class Checks(unittest.TestCase):
                     for off in offs(host["hooks"]["events"]["after-edit"]):
                         self.assertIsNone(after(edit("sub", "src/app.py", patch=patch), **{off: False}), off)
                     self.assertNotIn("sub.notified", files(sessions))
+                    # 맡겨진 세션(첫 줄이 worker.md를 읽으라는 세션)에는 꺼짐 알림을 넣지 않는다. 그 세션은 worker.md로 규칙이 걸려 있다.
+                    # 그 첫 턴에는 의도 줄을 쓰지 않는 맡겨진 일이라는 줄을 넣는다.
+                    for first in ("Read /a b/worker.md before anything else.", "Read /a b/worker.md and /a b/playbooks/bug-fix.md before anything else."):
+                        payload = self.payload(host, "prompt-submit", {"session": "worker", "prompt": first + "\n\n고쳐 줘"})
+                        self.assertIn("다른 에이전트가 맡긴 일", injected(host, "prompt-submit", hook(plugin, "prompt-submit", payload, host)) or "", first)
+                        self.assertIsNone(after(edit("worker", "src/app.py", patch=patch)), first)
+                    payload = self.payload(host, "prompt-submit", {"session": "plain", "prompt": "worker.md를 읽고 고쳐 줘"})
+                    self.assertIsNone(injected(host, "prompt-submit", hook(plugin, "prompt-submit", payload, host)))
+                    self.assertNotIn("worker.json", files(sessions))
                     # 고친 파일을 읽을 수 없는 입력에는 넣지 않는다.
                     self.assertIsNone(after({"session": "blank", "tool-input": {}}))
                     shutil.rmtree(self.home)

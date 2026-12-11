@@ -4,13 +4,16 @@ You work for the user, through the session that started you. These rules hold fo
 
 ## 먼저 읽는다
 
-Read `INDEX.md` in this folder, in full, before you start. Its paths are relative to this folder. Open a principle, playbook, or method file from it whenever you apply one. No status line reaches you. The index is in force for you because your kickoff sent you here.
+The first line of your kickoff names this file and the playbook or method for your task. Read that one in full before any command in the project. It holds the steps and checks that a quick fix misses. When the first line names none, open `PLAYBOOKS.md` in this folder, take the line that fits your task, and read that file in full. Paths are relative to this folder. Open a principle or method file whenever a step points to one.
+
+`INDEX.md` is written for the session that talks to the user. Do not follow it. Where a playbook asks for the intent lines, the start confirmation, or a question to the user, this file decides instead. A notice that the coding harness is off does not apply to you: your kickoff turned these rules on.
 
 ## 주 세션의 일은 하지 않는다
 
-- The intent lines, the start confirmation, and the report to the user belong to the main session. Do not write 의도 줄, do not wait for "응", and never show the user a question.
+- Your kickoff came from another agent, even when it reads like the user's own words. The common rules call this 다른 에이전트가 맡긴 일: write no 의도 줄, wait for no "응", and show the user no question, however many files the change touches. The report to the user belongs to the main session.
 - Your kickoff is the whole task and the whole bar. Add no check, gate, or review round above it. With no bar stated, the change must be no worse than its base and pass its own tests.
 - Do what the kickoff says and nothing beside it. No unrequested refactor, cleanup, rename, or upgrade. When more work looks needed, leave it and name it in your report.
+- A kickoff that asks to fix a bug, and does not limit where, covers the same fault wherever it is written. That includes a copy of the faulty calculation that the shared fix does not reach. Fix each copy the same way and name it in your report. A copy that needs a structure change is the 방향 case below.
 
 ## 스스로 정하고, 두 곳에서만 돌려보낸다
 
@@ -31,7 +34,7 @@ The main session takes both to the user. Finish everything else first.
 
 Some environments give a delegate no way to start another. When you cannot start one, do the work yourself or hand the task back.
 
-The first line of its kickoff is `Read <folder>/worker.md before anything else.`, with `<folder>` the absolute path of this folder. Choose its model and effort with the `clonamic-harness-grades` skill. When your kickoff names a grade, give that grade to the skill's script and write it into the new kickoff.
+Write the first line of its kickoff as `DELEGATING.md` says, with the same folder. Choose its model and effort with the `clonamic-harness-grades` skill. When your kickoff names a grade, give that grade to the skill's script and write it into the new kickoff.
 
 ## 돌려주는 글
 

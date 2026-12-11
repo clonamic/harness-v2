@@ -2,7 +2,8 @@
 
 session-start  상시 글을 컨텍스트에 넣는다.
 prompt-submit  "답은 한국어 존댓말로 쓴다." 한 줄을 넣는다.
-stop           마지막 답(코드 블록 뺀 것)이 20자 이상인데 한글이 없으면 다시 쓰게 한다.
+stop           마지막 답에서 코드, 링크 주소, 경로를 뺀 글자가 20자 이상인데 한글이 그 30%에 못 미치면 다시 쓰게 한다.
+               영어 문장에 한국어 낱말 몇 개가 섞인 답도 걸린다.
                그렇게 다시 쓴 답은 통과시켜서 끝없이 돌지 않게 한다.
 question-card  질문 카드의 질문과 선택지에 한글이 없으면 막는다. 선택지는 글 하나이거나 제목과 설명의 묶음이다.
 
@@ -18,16 +19,21 @@ sys.dont_write_bytecode = True  # 꾸러미 폴더에 __pycache__를 남기지 �
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 HANGUL = re.compile(r"[가-힣ㄱ-ㅎㅏ-ㅣ]")
+LATIN = re.compile(r"[A-Za-z]")
 FENCE = re.compile(r"```.*?```", re.S)
+# 글자를 셀 때 빼는 것: 인라인 코드, 마크다운 링크의 주소, URL, 경로처럼 / 나 \ 가 든 낱말
+NOT_PROSE = re.compile(r"`[^`\n]*`|\]\([^)\s]*\)|\b[a-z][a-z0-9+.-]*://\S+|\S*[/\\]\S*")
+KOREAN_SHARE = 0.3  # 한글 / (한글 + 라틴 글자)가 이보다 낮으면 막는다. 한국어 답 203개는 모두 0.82 이상, 영어 답 둘은 0.02 이하였다
 TURN_LINE = "답은 한국어 존댓말로 쓴다."
 
 
 def stop(host):
     if host.read("already-blocked"):
         return host.idle()
-    prose = FENCE.sub("", host.read("last-answer") or "").strip()
-    if len(prose) >= 20 and not HANGUL.search(prose):
-        return host.block("마지막 답에 한국어가 없다. 같은 내용을 한국어로 다시 써라.")
+    prose = NOT_PROSE.sub("", FENCE.sub("", host.read("last-answer") or ""))
+    hangul, latin = len(HANGUL.findall(prose)), len(LATIN.findall(prose))
+    if hangul + latin >= 20 and hangul < KOREAN_SHARE * (hangul + latin):
+        return host.block("마지막 답이 한국어가 아니다. 같은 내용을 한국어로 다시 써라.")
     return host.idle()
 
 

@@ -2,12 +2,13 @@
 
 prompt-submit  사용자의 글이 clonamic-mode 명령이면 낱말(on, off, 등급)을 읽어 이 세션의 상태를 바꾸고
                상태 한 줄을 넣는다. 켜져 있는 동안에는 매 턴 상태 한 줄(켜짐, 등급, 색인의 위치)을 넣는다.
-               꺼져 있으면 아무것도 넣지 않는다.
+               꺼져 있으면 아무것도 넣지 않는다. 첫 줄이 맡기는 글의 첫 줄(DELEGATING.md)이면 맡겨진 세션이라는 줄을 넣는다.
                첫 줄이 켜는 명령이고 그 아래에 글이 있으면, 켜고 아래의 글이 요청이라고 그 턴의 상태 줄에 적는다.
 after-edit     꺼진 세션에서 문서가 아닌 파일을 처음 고쳤을 때, 답 끝에 꺼져 있다고 한 줄 알리라는 글을 넣는다.
                세션에 한 번이다. 알렸다는 표시는 <세션 id>.notified다. 고친 파일이 문서뿐이면 파일을 보지 않고,
                켜져 있으면 상태 파일 하나, 이미 알렸으면 표시 파일까지 둘이 있는지만 보고 끝난다.
-               하위 에이전트의 도구 호출은 host.json의 조건(when)이 거른다.
+               하위 에이전트의 도구 호출은 host.json의 조건(when)이 거른다. 첫 글이 DELEGATING.md가 정한 첫 줄로
+               시작하는 맡겨진 세션은 prompt-submit이 그 표시를 미리 남겨서 알리지 않는다.
 
 상태는 <하네스 집>/harness/sessions/<세션 id>.json이다. 파일이 있으면 켜진 것이다.
 하네스 집은 CLONAMIC_HARNESS_HOME, 없으면 ~/.clonamic이다.
@@ -39,6 +40,13 @@ USAGE = "쓸 수 있는 낱말은 on, off, max, high, std, lite다."
 USER_ONLY = 'clonamic-mode는 사용자가 "clonamic-mode on"이나 "clonamic-mode off"를 직접 쳐야 바뀐다. AI는 켜거나 끌 수 없다.'
 READ_FIRST = "색인의 내용이 지금 대화에 보이지 않으면 먼저 읽는다."
 REQUEST = "명령 줄 아래의 글은 사용자의 요청이다. 색인을 먼저 다 읽고, 그 뒤에 새로 받은 요청처럼 다룬다. 의도 줄, 시작 확인, 플레이북 고르기가 그대로 걸린다."
+DELEGATE = re.compile(r"\s*Read .+/worker\.md\b.*? before anything else\.")  # 맡겨진 세션의 첫 줄. DELEGATING.md가 정한 꼴이다
+# 맡겨진 세션의 첫 턴에 넣는 줄. worker.md에 같은 뜻을 적어도 고칠 파일이 여럿이면 의도 줄을 쓰고 기다리던 것을 막는다
+DELEGATED = (
+    "This session was started by another agent: its first line points to worker.md. "
+    "Under the common rules it is 다른 에이전트가 맡긴 일. Write no 의도 줄 and wait for no 응, however many files change. "
+    "Hand back only at the two gates worker.md names."
+)
 NOTICE = (
     "clonamic-mode is off in this session, and you just changed code. "
     "At the very end of this turn's final reply, add this one line once, exactly as written, and ask nothing about it: "
@@ -125,6 +133,10 @@ def status(state):
 def line(host):
     """이번 턴에 넣을 한 줄. 넣을 것이 없으면 None이다."""
     prompt, path = host.read("prompt") or "", state_file(host.read("session"))
+    if DELEGATE.match(prompt):  # 맡겨진 세션에는 꺼짐 알림 대신 맡겨진 일이라는 줄을 넣는다. 규칙은 worker.md로 걸려 있다
+        SESSIONS.mkdir(parents=True, exist_ok=True)
+        path.with_suffix(NOTIFIED).touch()
+        return DELEGATED
     command = parse(prompt)
     if command is None:
         state = read(path)

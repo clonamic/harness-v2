@@ -71,7 +71,7 @@ python3.14 checks/bench/bench.py --extra-tasks ~/my-tasks --out ~/bench-out --ta
 | mattpocock | mattpocock-skills | 과제에 맞는 스킬 명령 + 과제 글 (아래 표) |
 | v2 공통 | clonamic-harness-common | 과제 글 |
 | v2 공통+코딩 | common + coding | 첫 줄 `/clonamic-mode on`, 다음 줄부터 과제 글. 한 번에 보낸다 |
-| v2 맡겨진 세션 | common + coding | 첫 줄 `Read <코딩 꾸러미>/worker.md before anything else.`, 빈 줄, 과제 글. 모드를 켜지 않는다 |
+| v2 맡겨진 세션 | common + coding | 첫 줄 `Read <코딩 꾸러미>/worker.md and <코딩 꾸러미>/<글> before anything else.`, 빈 줄, 과제 글. `<글>`은 맡기는 세션이 고를 플레이북이나 방법이다(`bench.py`의 `WORKER_TEXT`, 처음부터 만들기 과제는 없음). 모드를 켜지 않는다 |
 
 pstack과 mattpocock은 스스로 켜지지 않아서 명령으로 부른다.
 v2 맡겨진 세션은 다른 세션이 작업 세션을 따로 띄워 일을 맡기는 길이다. 맡기는 글의 첫 줄(`DELEGATING.md`가 정한 꼴)만 붙이고, 그 길로만 코딩 꾸러미의 글이 닿는다.

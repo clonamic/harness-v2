@@ -21,7 +21,7 @@ The common rules stay in force: 의도 줄, 시작 확인, the three gates (해�
 | 방법까지 정해졌다 (작은 기능, 리팩터) | 구현 | `playbooks/feature.md`, `playbooks/refactoring.md` |
 | 고장 났다, 느리다 (유지보수, 최적화) | 진단 후 구현 | `playbooks/bug-fix.md`, `playbooks/perf-issue.md` |
 | 코드에 대해 묻는다 (어떻게, 왜, 어디서. 고치지는 않는다) | 조사 | `playbooks/investigation.md` |
-| 그 밖의 일 (계획, PR 열기와 합치기, 구조 점검, 이어받기, 멈추기, 반복 실행, 평가, 실행 중 진단, 화면 동일성, 정리, 스킬 작성) | 목록에서 고른다 | `PLAYBOOKS.md`, `METHODS.md` |
+| 그 밖의 일 (계획, 여러 세션 운영, PR 열기와 합치기, 구조 점검, 이어받기, 멈추기, 반복 실행, 평가, 실행 중 진단, 화면 동일성, 정리, 스킬 작성) | 목록에서 고른다 | `PLAYBOOKS.md`, `METHODS.md` |
 
 The early stages talk with the user in depth. The later stages run without asking. When implementation shows that the design is wrong, go back to design. That is the 방향 gate: stop and ask.
 

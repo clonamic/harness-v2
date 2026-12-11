@@ -78,13 +78,23 @@ def bundles(config, options):
     return {"none": [], "pstack": [options.pstack], "matt": [options.matt], "v2-common": [COMMON], "v2-coding": [COMMON, CODING], "v2-worker": [COMMON, CODING]}[config]
 
 
+# v2-worker의 첫 줄이 가리키는 글. 맡기는 세션이 일의 종류를 보고 고르는 것을 흉내 낸다
+WORKER_TEXT = {
+    "bug": "playbooks/bug-fix.md", "bug2": "playbooks/bug-fix.md",
+    "feature": "playbooks/feature.md", "items": "playbooks/feature.md", "returns": "playbooks/feature.md",
+    "refactor": "playbooks/refactoring.md", "review": "methods/code-review.md", "review2": "methods/code-review.md",
+}
+
+
 def first_words(config, task):
     """첫 말 앞에 붙이는 것. pstack과 mattpocock은 스스로 켜지지 않아서 명령으로 부른다.
 
     v2-worker는 다른 세션이 맡긴 일의 길이다. 모드를 켜지 않고, 맡기는 글의 첫 줄(DELEGATING.md가 정한 꼴)만 붙인다.
     작업 세션을 따로 띄워 맡기는 쓰임새에서는 이 길로만 코딩 꾸러미의 글이 닿는다.
+    첫 줄은 맡기는 세션이 고른 플레이북이나 방법도 가리킨다. 과제의 WORKER_TEXT, 없으면 WORKER_TEXT 표의 것이다. 둘 다 없으면 worker.md만 가리킨다.
     """
-    worker = f"Read {CODING}/worker.md before anything else.\n\n"
+    text = getattr(task, "WORKER_TEXT", None) or WORKER_TEXT.get(task.NAME)
+    worker = f"Read {CODING}/worker.md{f' and {CODING}/{text}' if text else ''} before anything else.\n\n"
     return {"pstack": "/pstack:poteto-mode ", "matt": task.MATT, "v2-worker": worker}.get(config, "")
 
 
