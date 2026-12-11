@@ -18,5 +18,8 @@
     "after-edit": {
       "agent_id": null
     }
+  },
+  "inject-limit": {
+    "chars": 10000
   }
 }

@@ -1,11 +1,15 @@
 """clonamic-harness-common의 훅. 첫 인자로 네 가지 일 가운데 하나를 고른다.
 
-session-start  상시 글을 컨텍스트에 넣는다.
-prompt-submit  "답은 한국어 존댓말로 쓴다." 한 줄을 넣는다.
+session-start  상시 글을 컨텍스트에 넣는다. 하네스 집에 개인 규칙(agent_config.md)이 있으면 그 뒤에 붙인다.
+               상시 글을 규칙 파일로 읽는 환경(host.json의 always-on)에서는 상시 글 대신 설정으로 바뀐 대목만 넣는다.
+prompt-submit  매 턴 한 줄을 넣는다. 기본값이면 "답은 한국어 존댓말로 쓴다."다.
 stop           마지막 답에서 코드, 링크 주소, 경로를 뺀 글자가 20자 이상인데 한글이 그 30%에 못 미치면 다시 쓰게 한다.
                영어 문장에 한국어 낱말 몇 개가 섞인 답도 걸린다.
                그렇게 다시 쓴 답은 통과시켜서 끝없이 돌지 않게 한다.
 question-card  질문 카드의 질문과 선택지에 한글이 없으면 막는다. 선택지는 글 하나이거나 제목과 설명의 묶음이다.
+
+설정(하네스 집의 harness.json)의 language, tone, confirm이 기본값이 아니면 옆의 choices.md를 읽어 상시 글의 대목을 바꾸고
+매 턴 한 줄을 고른다. language가 ko가 아니면 끝 검사와 질문 카드 검사는 아무것도 하지 않는다. 설정을 읽는 일은 옆의 home.py가 한다.
 
 입력의 필드 이름, 글을 넣는 모양, 막는 방법은 환경마다 다르다. 그 약속은 옆의 host.py가 꾸러미의 host.json에서 읽는다.
 환경이 늘어도 이 파일은 그대로다.
@@ -24,11 +28,77 @@ FENCE = re.compile(r"```.*?```", re.S)
 # 글자를 셀 때 빼는 것: 인라인 코드, 마크다운 링크의 주소, URL, 경로처럼 / 나 \ 가 든 낱말
 NOT_PROSE = re.compile(r"`[^`\n]*`|\]\([^)\s]*\)|\b[a-z][a-z0-9+.-]*://\S+|\S*[/\\]\S*")
 KOREAN_SHARE = 0.3  # 한글 / (한글 + 라틴 글자)가 이보다 낮으면 막는다. 한국어 답 203개는 모두 0.82 이상, 영어 답 둘은 0.02 이하였다
-TURN_LINE = "답은 한국어 존댓말로 쓴다."
+TURN_LINE = "답은 한국어 존댓말로 쓴다."  # 기본값의 매 턴 한 줄. choices.md의 language=ko tone=polite 절과 같다
+SECTION = re.compile(r"^## (.+)$", re.M)  # choices.md의 절 제목. 열쇠=값을 공백으로 잇는다
+PIECE = re.compile(r"^(상시 글|매 턴):\n\n~~~~text\n(.*?)\n~~~~$", re.M | re.S)  # 절 안의 대목
+PERSONAL = "# 사용자의 개인 규칙\n\n아래는 사용자가 `{path}`에 적어 둔 개인 규칙이다. 사용자의 지시와 똑같이 따른다."
+CHANGED = (  # 상시 글을 규칙 파일로 읽는 환경에서, 설정으로 바뀐 대목을 알리는 글
+    "# clonamic 하네스 설정\n\n"
+    "사용자가 설정을 바꿨다. 공통 규칙에서 아래의 원래 대목은 따르지 않고, 그 자리에 바뀐 대목을 따른다."
+)
+
+
+def sections():
+    """choices.md를 [(조건, {"상시 글": 대목, "매 턴": 한 줄})]로 읽는다."""
+    parts = SECTION.split((ROOT / "choices.md").read_text(encoding="utf-8"))[1:]
+    return [(dict(word.split("=", 1) for word in head.split()), dict(PIECE.findall(body))) for head, body in zip(parts[::2], parts[1::2])]
+
+
+def chosen_pieces(chosen, defaults):
+    """고른 값 → (상시 글에서 바꿀 [(원래 대목, 바뀐 대목)], 매 턴 한 줄). 기본값이면 choices.md를 읽지 않는다."""
+    if chosen == defaults:
+        return [], TURN_LINE
+    found = sections()
+    base = {frozenset(when): piece for when, piece in found if all(defaults[key] == value for key, value in when.items())}
+    swaps, line = [], TURN_LINE
+    for when, piece in found:
+        if all(chosen[key] == value for key, value in when.items()):
+            old = base[frozenset(when)]
+            if piece is not old:
+                swaps.append((old["상시 글"], piece["상시 글"]))
+            line = piece.get("매 턴", line)
+    return swaps, line
+
+
+def always_on(host, swaps):
+    """설정대로 바꾼 상시 글. 규칙 파일로 읽는 환경에서는 그 파일이 원본이다."""
+    text = (ROOT / (host.facts.get("always-on") or "always-on.md")).read_text(encoding="utf-8")
+    for old, new in swaps:
+        if text.count(old) != 1:
+            raise ValueError("choices.md의 기본값 대목이 상시 글과 다르다")
+        text = text.replace(old, new)
+    return text
+
+
+def session_start(host, home):
+    try:
+        swaps = chosen_pieces(home.chosen(), home.DEFAULTS)[0]
+        always_on(host, swaps)
+    except Exception:  # choices.md가 깨졌으면 설정을 버리고 기본값의 상시 글이라도 넣는다
+        swaps = []
+    if host.facts.get("always-on"):  # 상시 글은 규칙 파일로 이미 들어갔다. 바뀐 대목만 알린다
+        text = "\n\n".join([CHANGED] + [f"원래 대목:\n\n~~~~text\n{old}\n~~~~\n\n바뀐 대목:\n\n~~~~text\n{new}\n~~~~" for old, new in swaps]) if swaps else ""
+    else:
+        text = always_on(host, swaps)
+    block = home.personal("agent_config.md", PERSONAL, lambda block: host.fits(after(text, block)))
+    text = after(text, block) if block else text
+    return host.inject(text) if text else host.idle()
+
+
+def after(text, block):
+    """text 뒤에 빈 줄 하나를 두고 block을 붙인다."""
+    return f"{text.rstrip(chr(10))}\n\n{block}" if text else block
+
+
+def turn_line(home):
+    try:
+        return chosen_pieces(home.chosen(), home.DEFAULTS)[1]
+    except Exception:  # choices.md가 깨졌으면 기본값의 한 줄을 넣는다
+        return TURN_LINE
 
 
 def stop(host):
-    if host.read("already-blocked"):
+    if host.read("already-blocked") or not korean():
         return host.idle()
     prose = NOT_PROSE.sub("", FENCE.sub("", host.read("last-answer") or ""))
     hangul, latin = len(HANGUL.findall(prose)), len(LATIN.findall(prose))
@@ -38,6 +108,8 @@ def stop(host):
 
 
 def question_card(host):
+    if not korean():
+        return host.idle()
     bad = []
     for i, question in enumerate(host.read("tool-input").get("questions") or [], 1):
         if not HANGUL.search(question.get("question") or ""):
@@ -50,13 +122,22 @@ def question_card(host):
     return host.idle()
 
 
+def korean():
+    """답을 한국어로 고정한 설정인가. 끝 검사와 질문 카드 검사는 그때만 돈다."""
+    import home
+
+    return home.chosen()["language"] == "ko"
+
+
 def run(host):
     if not host.active():
         return host.idle()
+    import home
+
     if host.mode == "session-start":
-        return host.inject((ROOT / "always-on.md").read_text(encoding="utf-8"))
+        return session_start(host, home)
     if host.mode == "prompt-submit":
-        return host.inject(TURN_LINE)
+        return host.inject(turn_line(home))
     if host.mode == "stop":
         return stop(host)
     if host.mode == "question-card":

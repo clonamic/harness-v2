@@ -59,6 +59,7 @@
       "tool-input": "toolCall.args"
     },
     "events": {
+      "session-start": {"event": "SessionStart", "idle": {}},
       "prompt-submit": {
         "event": "PreInvocation",
         "when": {"invocationNum": 0},

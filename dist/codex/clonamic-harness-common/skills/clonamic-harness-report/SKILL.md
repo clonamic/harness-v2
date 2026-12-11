@@ -5,7 +5,7 @@ description: Check every 할 일 item against evidence gathered after the last c
 
 # 항목 대조와 보고
 
-Everything the user reads is Korean. Copy the Korean formats below as written. Write in 존댓말 even when the user writes in 반말.
+Everything the user reads is Korean, in 존댓말 even when the user writes in 반말. Copy the Korean formats below as written. When the always-on rules set another language or tone from the user's settings, follow that instead and translate the formats.
 
 ## 1. 항목 대조
 

@@ -38,6 +38,7 @@ dist/를 건드리지 않고 돌리려면 꾸러미를 다른 폴더에 만들�
 import filecmp
 import http.client
 import importlib.util
+import itertools
 import json
 import os
 import re
@@ -86,6 +87,7 @@ def load(path):
 
 BUILD = load(ROOT / "tools" / "build.py")
 INPUT = load(ROOT / "source" / "shared" / "hooks" / "host.py").INPUT  # 훅이 입력을 읽는 공통 이름과, 환경이 적지 않았을 때의 필드
+HOME = load(ROOT / "source" / "shared" / "hooks" / "home.py")  # 설정 열쇠와 쓸 수 있는 값, 개인 규칙의 상한
 
 
 def package(host, source=COMMON):
@@ -218,7 +220,8 @@ def shown(result, host=None):
     lines = out.splitlines()
     first = next(line for line in lines if line.startswith("등급: "))
     table = next(part for part in out.split("환경: ") if part.startswith(f"{host}\n")) if host else out
-    return first, [line for line in table.splitlines() if line.startswith("| ")][1:], [line[2:] for line in lines if line.startswith("- ")]
+    ignored = out.partition("무시한 설정 (기본값을 썼다):\n")[2].partition("\n\n")[0]
+    return first, [line for line in table.splitlines() if line.startswith("| ")][1:], [line[2:] for line in ignored.splitlines() if line.startswith("- ")]
 
 
 class Page:
@@ -438,8 +441,10 @@ class Checks(unittest.TestCase):
                 if "always-on" not in host:
                     self.assertEqual((plugin / "always-on.md").read_text(encoding="utf-8"), text)
                     continue
-                self.assertNotIn("session-start", host["hooks"]["events"], "규칙 파일로 넣는 환경은 세션 시작 훅을 걸지 않는다")
                 self.assertEqual((plugin / host["always-on"]["path"]).read_text(encoding="utf-8"), text)
+                # 규칙 파일로 넣는 환경의 세션 시작 훅은 설정과 개인 규칙만 넣는다. 기본값에서는 아무것도 넣지 않는다.
+                if "session-start" in host["hooks"]["events"]:
+                    self.assertIsNone(injected(host, "session-start", hook(plugin, "session-start", self.payload(host, "session-start"), host)))
                 self.assertFalse((plugin / "always-on.md").exists(), "상시 글이 두 벌이다")
                 self.assertFalse((package(host, CODING) / host["always-on"]["path"]).exists(), "상시 글이 없는 꾸러미다")
 
@@ -465,7 +470,7 @@ class Checks(unittest.TestCase):
             with self.subTest(host=host["host"]):
                 if "session-start" in events:
                     result = hook(plugin, "session-start", self.payload(host, "session-start"), host)
-                    self.assertEqual(injected(host, "session-start", result), always_on)
+                    self.assertEqual(injected(host, "session-start", result), None if "always-on" in host else always_on)
                 if "prompt-submit" in events:
                     result = hook(plugin, "prompt-submit", self.payload(host, "prompt-submit"), host)
                     self.assertRegex(injected(host, "prompt-submit", result), r"\A[^\n]*한국어[^\n]*\Z", "매 턴 글은 한 줄이다")
@@ -731,6 +736,212 @@ class Checks(unittest.TestCase):
         if not ran:
             self.skipTest("도구 뒤 훅을 거는 환경이 없다")
 
+    def choices(self):
+        """choices.md를 {묶음의 열쇠들: {값들: {"상시 글": 대목, "매 턴": 한 줄}}}로 읽는다. 훅과 따로 읽는다."""
+        text = (COMMON / "choices.md").read_text(encoding="utf-8")
+        groups = {}
+        for head, body in re.findall(r"^## ([^\n]+)\n(.*?)(?=^## |\Z)", text, re.M | re.S):
+            when = dict(word.split("=") for word in head.split())
+            pieces = dict(re.findall(r"^(상시 글|매 턴):\n\n~~~~text\n(.*?)\n~~~~$", body, re.M | re.S))
+            groups.setdefault(tuple(when), {})[tuple(when.values())] = pieces
+        return groups
+
+    def combinations(self):
+        """설정 열쇠마다 쓸 수 있는 값의 모든 조합. 첫 조합이 기본값이다."""
+        values = HOME.CHOICES
+        return [dict(zip(values, combo)) for combo in itertools.product(*values.values())]
+
+    def test_choices_cover_every_value_and_anchor_in_the_always_on(self):
+        always_on = (COMMON / "always-on.md").read_text(encoding="utf-8")
+        groups = self.choices()
+        self.assertEqual(sorted(key for keys in groups for key in keys), sorted(HOME.CHOICES), "열쇠마다 묶음 하나에 든다")
+        for keys, sections in groups.items():
+            with self.subTest(keys=keys):
+                # 묶음마다 값의 모든 조합이 하나씩 있다. 기본값의 대목은 상시 글에 한 번만 있다.
+                self.assertEqual(sorted(sections), sorted(itertools.product(*(HOME.CHOICES[key] for key in keys))))
+                default = sections[tuple(HOME.DEFAULTS[key] for key in keys)]
+                self.assertEqual(always_on.count(default["상시 글"]), 1, "기본값의 대목이 상시 글과 다르다")
+                for values, pieces in sections.items():
+                    self.assertIn("상시 글", pieces, values)
+                    self.assertEqual("매 턴" in pieces, "language" in keys, values)
+                    if "매 턴" in pieces:
+                        self.assertNotIn("\n", pieces["매 턴"], "매 턴 글은 한 줄이다")
+        turn = groups[("language", "tone")]
+        self.assertEqual(turn[("ko", "polite")]["매 턴"], "답은 한국어 존댓말로 쓴다.")
+        # 2026-12-09에 sonnet 20번 중 20번으로 잰 문장이다. 바꾸려면 다시 잰다.
+        self.assertEqual(turn[("ko", "follow")]["매 턴"], "답은 한국어로 쓴다. 사용자가 반말이면 반말로 답한다.")
+        # language가 follow인 두 조합의 한 줄은 재지 않은 임시값이라 문장을 못 박지 않는다. 후보는 choices.md의 그 절에 있다.
+
+    def test_settings_choose_the_always_on_and_the_turn_line(self):
+        source = (COMMON / "always-on.md").read_text(encoding="utf-8")
+        groups = self.choices()
+        file = self.home / "harness.json"
+        for host in HOSTS:
+            events, plugin = host["hooks"]["events"], package(host)
+            for chosen in self.combinations():
+                with self.subTest(host=host["host"], chosen=chosen):
+                    # 기본값은 파일이 없을 때, 기본값을 적었을 때, 파일을 읽지 못할 때가 모두 같다.
+                    saved = [chosen] if chosen != HOME.DEFAULTS else [None, chosen, "{깨진 파일", {"language": "en", "tone": 3, "confirm": ["off"]}]
+                    for data in saved:
+                        file.unlink(missing_ok=True)
+                        if data is not None:
+                            file.write_text(data if isinstance(data, str) else json.dumps(data), encoding="utf-8")
+                        want, swaps, line = source, [], None
+                        for keys, sections in groups.items():
+                            pick = sections[tuple(chosen[key] for key in keys)]
+                            default = sections[tuple(HOME.DEFAULTS[key] for key in keys)]
+                            if pick is not default:
+                                swaps.append((default["상시 글"], pick["상시 글"]))
+                                want = want.replace(default["상시 글"], pick["상시 글"])
+                            line = pick.get("매 턴", line)
+                        self.assertLessEqual(len(want), ALWAYS_ON_LIMIT)
+                        self.assertLessEqual(len(want.encode("utf-8")), ALWAYS_ON_BYTES)
+                        if "session-start" in events:
+                            got = injected(host, "session-start", hook(plugin, "session-start", self.payload(host, "session-start"), host))
+                            if "always-on" not in host:
+                                self.assertEqual(got, want)
+                                if chosen == HOME.DEFAULTS:
+                                    self.assertEqual(got.encode("utf-8"), source.encode("utf-8"), "기본값의 상시 글은 바이트까지 같다")
+                            elif not swaps:
+                                self.assertIsNone(got)
+                            else:
+                                # 규칙 파일은 그대로이고, 바뀐 대목만 원래 대목과 함께 알린다.
+                                self.assertTrue(got.startswith("# clonamic 하네스 설정\n"), got)
+                                for old, new in swaps:
+                                    self.assertIn(f"원래 대목:\n\n~~~~text\n{old}\n~~~~\n\n바뀐 대목:\n\n~~~~text\n{new}\n~~~~", got)
+                        if "prompt-submit" in events:
+                            got = injected(host, "prompt-submit", hook(package(host), "prompt-submit", self.payload(host, "prompt-submit", {"prompt": "고쳐 줘"}), host))
+                            self.assertEqual(got, line)
+            file.unlink(missing_ok=True)
+
+    def test_end_checks_run_only_when_answers_are_korean(self):
+        file = self.home / "harness.json"
+        said = {"stop": stop(ENGLISH), "question-card": card("Which one?", ("Copy", "Keep the folder"))}
+        for host in HOSTS:
+            for chosen in self.combinations():
+                file.write_text(json.dumps(chosen), encoding="utf-8")
+                for mode, given in said.items():
+                    if mode not in host["hooks"]["events"]:
+                        continue
+                    with self.subTest(host=host["host"], chosen=chosen, mode=mode):
+                        reason = blocked(host, mode, hook(package(host), mode, self.payload(host, mode, given), host))
+                        self.assertEqual(reason is not None, chosen["language"] == "ko")
+
+    def test_end_check_still_blocks_a_turn_that_asked_for_another_language(self):
+        # 다른 언어의 글을 청한 턴을 위한 고침(사례 settings.english_only, settings.english_draft)은 재기 전이라 넣지 않았다.
+        # 고침을 넣으면 이 검사를 그 고침에 맞게 바꾼다. 그때까지 language가 ko면 그 턴의 영어 답도 막는다.
+        for host in HOSTS:
+            events, plugin = host["hooks"]["events"], package(host)
+            if "stop" not in events:
+                continue
+            with self.subTest(host=host["host"]):
+                for prompt in ("total()이 뭘 하는지 한 문장으로, 영어로만 답해 줘.", "이 변경의 PR 설명을 영어로 써 줘."):
+                    if "prompt-submit" in events:
+                        hook(plugin, "prompt-submit", self.payload(host, "prompt-submit", {"session": "s", "prompt": prompt}), host)
+                    self.assertIsNotNone(blocked(host, "stop", hook(plugin, "stop", self.payload(host, "stop", {**stop(ENGLISH), "session": "s"}), host)), prompt)
+                self.assertFalse((self.home / "harness").exists(), "공통 훅은 하네스 집에 아무것도 쓰지 않는다")
+
+    def test_personal_rules_follow_the_always_on(self):
+        source = (COMMON / "always-on.md").read_text(encoding="utf-8")
+        rules = self.home / "agent_config.md"
+        head = f"# 사용자의 개인 규칙\n\n아래는 사용자가 `{rules}`에 적어 둔 개인 규칙이다. 사용자의 지시와 똑같이 따른다."
+        mine = "# 내 규칙\n\n- 답의 맨 끝에 귤 이모지를 붙인다.\n"
+        for host in HOSTS:
+            if "session-start" not in host["hooks"]["events"]:
+                continue  # 세션을 시작할 때 글을 넣을 길이 없는 환경이다
+            plugin = package(host)
+            base = "" if "always-on" in host else source
+
+            def start():
+                return injected(host, "session-start", hook(plugin, "session-start", self.payload(host, "session-start"), host))
+
+            def size(text):
+                unit, most = next(iter(host["hooks"].get("inject-limit", {"bytes": 10000}).items()))
+                return (len(text.encode("utf-8")) if unit == "bytes" else len(text)), most
+
+            with self.subTest(host=host["host"]):
+                # 없거나 비었거나 읽지 못하면 아무것도 붙이지 않는다.
+                for body in (None, "", "  \n", b"\xff\xfe\x00", "dir"):
+                    rules.unlink(missing_ok=True)
+                    shutil.rmtree(rules, ignore_errors=True)
+                    if body == "dir":
+                        rules.mkdir()
+                    elif isinstance(body, bytes):
+                        rules.write_bytes(body)
+                    elif body is not None:
+                        rules.write_text(body, encoding="utf-8")
+                    self.assertEqual(start(), base or None, repr(body))
+                shutil.rmtree(rules)
+                # 있으면 상시 글 뒤에 머리 줄과 함께 붙인다. 파일의 앞뒤 빈 줄은 뺀다.
+                rules.write_text("\n" + mine, encoding="utf-8")
+                want = f"{head}\n\n{mine.strip()}"
+                self.assertEqual(start(), f"{base.rstrip()}\n\n{want}" if base else want)
+                # 길면 상한(8,000자)과 이 환경의 한도 가운데 작은 쪽까지 넣고, 잘렸다는 줄을 붙인다.
+                for long in ("가" * 30000, "a" * 30000):
+                    rules.write_text(long, encoding="utf-8")
+                    got = start()
+                    used, most = size(got)
+                    self.assertLessEqual(used, most)
+                    kept = re.fullmatch(r"(.+)\n\n\(파일이 길어 앞의 (\d+)자까지만 넣었다\. 나머지는 이 파일에 있다\.\)", got.partition(head + "\n\n")[2], re.S)
+                    self.assertTrue(kept, got[-200:])
+                    self.assertEqual(kept[1], long[: int(kept[2])])
+                    self.assertLessEqual(int(kept[2]), HOME.PERSONAL_MAX)
+                    self.assertGreater(int(kept[2]), 1000, "자리가 있는데 너무 많이 잘랐다")
+                    if base:
+                        self.assertTrue(got.startswith(base.rstrip() + "\n\n# 사용자의 개인 규칙"))
+                rules.unlink()
+
+    def test_personal_coding_rules_come_when_the_mode_turns_on(self):
+        rules = self.home / "agent_coding.md"
+        mine = "# 내 코딩 규칙\n\n- 테스트 이름은 한국어로 짓는다."
+        for host in HOSTS:
+            plugin, spec = package(host, CODING), host["hooks"]["events"].get("prompt-submit")
+            if spec is None:
+                continue  # 사용자의 글을 훅으로 받지 못하는 환경이다
+
+            def say(session, prompt):
+                payload = self.payload(host, "prompt-submit", {"session": session, "prompt": prompt})
+                return injected(host, "prompt-submit", hook(plugin, "prompt-submit", payload, host))
+
+            index = re.escape(str(plugin / "INDEX.md"))
+            with self.subTest(host=host["host"]):
+                rules.write_text(mine + "\n", encoding="utf-8")
+                block = f"# 사용자의 개인 코딩 규칙\n\n아래는 사용자가 `{rules}`에 적어 둔 코딩 규칙이다. 코딩 하네스로 일하는 동안 사용자의 지시와 똑같이 따른다.\n\n{mine}"
+                status = rf"\Aclonamic-mode: 켜짐 · 등급 기본값 · 색인 {index} · 개인 코딩 규칙 {re.escape(str(rules))} · 색인과 개인 코딩 규칙의 내용이 지금 대화에 보이지 않으면 먼저 읽는다\."
+                # 꺼져 있으면 넣지 않는다. 켜는 턴에는 상태 줄 뒤에 붙인다.
+                self.assertIsNone(say("a", "버그 하나 고쳐 줘"))
+                got = say("a", "/clonamic-mode on")
+                self.assertRegex(got, status + r"\n\n")
+                self.assertTrue(got.endswith("\n\n" + block), got)
+                # 켜져 있는 동안의 턴에는 글은 넣지 않고 파일의 경로를 적는다. 요약 뒤에 대화에서 사라졌으면 다시 읽는다.
+                self.assertRegex(say("a", "이어서 해 줘"), status + r"\Z")
+                # 요청이 딸린 켜는 명령도 켜는 턴이다.
+                self.assertTrue(say("b", "/clonamic-mode on\nconfig.py 고쳐 줘").endswith("\n\n" + block))
+                # 맡겨진 세션의 첫 턴에도 붙인다.
+                got = say("w", "Read /a b/worker.md before anything else.\n\n고쳐 줘")
+                self.assertTrue(got.startswith("This session was started by another agent") and got.endswith("\n\n" + block), got)
+                # 끄면 넣지 않는다. 파일이 없으면 상태 줄은 예전 그대로다.
+                self.assertEqual(say("a", "/clonamic-mode off"), "clonamic-mode: 꺼짐")
+                rules.unlink()
+                self.assertRegex(say("b", "이어서 해 줘"), rf"\Aclonamic-mode: 켜짐 · 등급 기본값 · 색인 {index} · 색인의 내용이 지금 대화에 보이지 않으면 먼저 읽는다\.\Z")
+                # 길면 줄이고 이 환경의 한도를 넘지 않는다.
+                rules.write_text("가" * 30000, encoding="utf-8")
+                got = say("c", "/clonamic-mode on")
+                unit, most = next(iter(host["hooks"].get("inject-limit", {"bytes": 10000}).items()))
+                self.assertLessEqual(len(got.encode("utf-8")) if unit == "bytes" else len(got), most)
+                self.assertRegex(got, r"\(파일이 길어 앞의 \d+자까지만 넣었다\. 나머지는 이 파일에 있다\.\)\Z")
+                shutil.rmtree(self.home)
+                self.home.mkdir()
+
+    def test_every_package_carries_the_choices_and_the_home_reader(self):
+        for host in HOSTS:
+            for source in (COMMON, CODING):
+                plugin = package(host, source)
+                with self.subTest(host=host["host"], plugin=plugin.name):
+                    self.assertTrue(filecmp.cmp(plugin / "hooks" / "home.py", ROOT / "source" / "shared" / "hooks" / "home.py", shallow=False))
+                    if source == COMMON:
+                        self.assertTrue(filecmp.cmp(plugin / "choices.md", COMMON / "choices.md", shallow=False))
+
     def test_mode_words_are_grades(self):
         table = json.loads((COMMON / "grades.json").read_text(encoding="utf-8"))
         words = load(CODING / "hooks" / "hook.py").GRADES
@@ -933,7 +1144,7 @@ class Checks(unittest.TestCase):
             skill = package(host) / "skills" / "clonamic-harness-grades"
             # 스킬에 적힌 명령 그대로 돌린다. 낱말은 명령에서 읽는다.
             do = {command.split()[3]: command for command in written(skill) if "settings.py" in command}
-            self.assertEqual(sorted(do), ["cell", "grade", "model", "reset"])
+            self.assertEqual(sorted(do), ["cell", "confirm", "grade", "language", "model", "reset", "tone"])
             grade = do["grade"].split()[4]
             cell_grade, slot, cell_model, cell_effort = re.search(r'cell (\S+) "(.+)" (\S+) (\S+)$', do["cell"]).groups()
             model, model_name = do["model"].split()[4:]
@@ -1096,6 +1307,13 @@ class Checks(unittest.TestCase):
             self.assertEqual(page.ask("POST", "/save", {})[0], 200)
             self.assertTrue(page.gone(5))
             self.assertEqual(json.loads(file.read_text(encoding="utf-8")), mine)
+            # 화면에 없는 답과 시작 확인은 파일에 적힌 쓸 수 있는 값만 남는다. 못 쓰는 값 때문에 저장이 막히지 않는다.
+            file.write_text(json.dumps(mine | {"tone": "follow", "language": "klingon"}, ensure_ascii=False), encoding="utf-8")
+            page = self.open_page(package(host))
+            self.assertEqual(page.ask("POST", "/save", draft)[0], 200)
+            self.assertTrue(page.gone(5))
+            self.assertEqual(json.loads(file.read_text(encoding="utf-8")), {"grade": "harness-max", "models": draft["models"], "tone": "follow"} | mine)
+            file.write_text(json.dumps(mine, ensure_ascii=False), encoding="utf-8")
 
     def test_page_exits_when_the_tab_closes_and_when_nobody_uses_it(self):
         for host in HOSTS:

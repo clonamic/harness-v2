@@ -9,6 +9,8 @@
     idle[모드]       아무것도 하지 않을 때 표준 출력에 내는 것. 없으면 아무것도 내지 않는다.
     when[모드]       입력의 이 필드들이 이 값일 때만 동작한다. 없으면 늘 동작한다.
     main-only[모드]  입력의 이 두 필드가 같을 때만 동작한다. 하위 에이전트의 대화에서 도는 훅을 거른다.
+    always-on        상시 글을 훅이 아니라 규칙 파일로 읽는 환경에서, 그 파일의 꾸러미 안 경로. 없으면 훅이 always-on.md를 넣는다.
+    inject-limit     훅이 한 번에 넣는 글의 한도. {"chars": 수}나 {"bytes": 수}다. 없으면 1만 바이트로 본다.
     input            입력에서 읽을 필드의 이름. 점으로 이으면 안쪽 필드다. 없는 이름은 INPUT의 것을 쓴다.
                      값이 묶음이면 대화 기록 파일(한 줄이 JSON 하나)에서 읽는다. transcript 필드가 가리키는 파일에서
                      where와 같은 값을 갖고 text 필드가 비지 않은 마지막 줄의 text다.
@@ -83,6 +85,11 @@ class Host:
 
     def inject(self, text):
         return self.write(self.facts["context"][self.mode], text)
+
+    def fits(self, text):
+        """그 글을 넣어도 이 환경의 한도 안인가."""
+        (unit, most), = (self.facts.get("inject-limit") or {"bytes": 10000}).items()
+        return (len(text.encode("utf-8")) if unit == "bytes" else len(text)) <= most
 
     def block(self, reason):
         shape = self.fact("block")

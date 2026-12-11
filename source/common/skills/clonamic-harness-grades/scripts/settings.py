@@ -4,27 +4,36 @@
     python3 -I scripts/settings.py grade harness-high                            기본 등급
     python3 -I scripts/settings.py cell harness-custom "깊은 작업" model-max 최고    한 등급의 한 칸
     python3 -I scripts/settings.py model model-high 이름 [--host 환경]             환경이 부르는 모델 이름
+    python3 -I scripts/settings.py language follow                               답의 언어 (ko, follow)
+    python3 -I scripts/settings.py tone follow                                   답의 말투 (polite, follow)
+    python3 -I scripts/settings.py confirm off                                   시작 확인 (big, off)
     python3 -I scripts/settings.py reset                                         기본값으로
 
 설정 파일은 <하네스 집>/harness.json이다. 하네스 집은 CLONAMIC_HARNESS_HOME, 없으면 ~/.clonamic이다.
-손으로 고쳐도 된다. 열쇠는 셋이고 모두 없어도 된다.
+손으로 고쳐도 된다. 열쇠는 여섯이고 모두 없어도 된다.
 
     {
       "grade": "harness-custom",
       "cells": {"harness-custom": {"깊은 설계": {"model": "model-max", "effort": "최고"}}},
-      "models": {"<환경>": {"model-max": "<그 환경에서 부르는 이름>"}}
+      "models": {"<환경>": {"model-max": "<그 환경에서 부르는 이름>"}},
+      "language": "follow",
+      "tone": "follow",
+      "confirm": "off"
     }
 
     grade   기본 등급. 등급 표의 넷과 harness-custom 가운데 하나다.
     cells   등급 → 자리 → 그 칸의 model과 effort. 어느 등급이든 칸 하나만 바꿀 수 있다.
             harness-custom에서 비운 칸은 기본 등급의 칸이다.
     models  환경 → 모델의 공통 이름 → 그 환경에서 부르는 이름. 적힌 그대로 쓴다.
+    language, tone, confirm
+            답의 언어, 말투, 시작 확인. 쓸 수 있는 값과 기본값은 꾸러미의 hooks/home.py에 있다.
+            훅이 이 값으로 상시 글과 매 턴 한 줄을 고르고, 끝 검사를 켜거나 끈다.
 
 - 없는 열쇠는 기본값이다. 기본값은 꾸러미의 grades.json(등급 표와 자리)과 hosts.json(환경별 대응)에 있다.
 - hosts.json에는 그 환경이 하위 에이전트를 띄울 때 호출마다 받는 것(subagent-accepts, 없으면 모델과 강도 둘 다)과
   주 세션에 권하는 모델(session-models)도 있다. 받지 않는 것이 있거나 권하는 모델이 있으면 매핑의 표 아래에 한 줄씩 적는다.
 - 못 쓰는 값은 무시하고 기본값을 쓴다. 무엇을 무시했는지는 매핑 아래에 적는다.
-- 쓸 때는 위의 세 열쇠만 바꾸고 다른 열쇠는 그대로 둔다. 기본값과 같은 값은 적지 않는다.
+- 쓸 때는 위의 여섯 열쇠만 바꾸고 다른 열쇠는 그대로 둔다. 기본값과 같은 값은 적지 않는다.
 - show는 읽기만 한다.
 """
 import argparse
@@ -34,10 +43,20 @@ import sys
 import tempfile
 from pathlib import Path
 
+sys.dont_write_bytecode = True  # 꾸러미 폴더에 __pycache__를 남기지 않는다
 ROOT = Path(__file__).resolve().parents[3]  # 꾸러미 폴더
-HOME = Path(os.environ.get("CLONAMIC_HARNESS_HOME") or Path.home() / ".clonamic")
-FILE = HOME / "harness.json"
-KEYS = ("grade", "cells", "models")  # 이 파일이 맡는 열쇠
+sys.path.insert(0, str(ROOT / "hooks"))  # 훅과 같은 표로 따진다. 명령의 -I는 이 폴더를 모듈 찾는 길에 넣지 않는다
+import home  # noqa: E402
+
+HOME = home.HOME
+FILE = home.SETTINGS
+CHOICES = home.CHOICES  # 열쇠 → 쓸 수 있는 값. 첫 값이 기본값이다
+KEYS = ("grade", "cells", "models", *CHOICES)  # 이 파일이 맡는 열쇠
+MEANS = {  # 값마다 하는 일. 보여 줄 때 쓴다
+    "language": {"ko": "답을 한국어로 쓴다", "follow": "답을 사용자가 쓴 언어로 쓴다. 끝 검사와 질문 카드 검사를 하지 않는다"},
+    "tone": {"polite": "존댓말로 쓴다", "follow": "사용자가 반말이면 반말로 쓴다"},
+    "confirm": {"big": "큰 쓰기 작업은 시작 확인을 받는다", "off": "의도 줄을 보여 주고 기다리지 않고 시작한다. 멈추는 문 셋은 그대로다"},
+}
 
 
 def read(path, default):
@@ -98,6 +117,10 @@ def valid(data):
                     settings["cells"].setdefault(grade, {}).setdefault(slot, {})[key] = value
                 else:
                     ignore(f"cells.{grade}.{slot}.{key}", value, "모르는 이름이다")
+    chosen, wrong = home.choices(data)
+    settings |= {key: value for key, value in chosen.items() if key in data}
+    for key, value in wrong:
+        ignore(key, value, f"쓸 수 있는 값은 {', '.join(CHOICES[key])}이다")
     for host, names in known("models", data.get("models", {}), HOSTS, "모르는 환경이다"):
         for model, value in known(f"models.{host}", names, CELL["model"], "모르는 모델 이름이다"):
             if is_name(value):
@@ -196,6 +219,7 @@ def tidy(settings):
         "grade": settings.get("grade"),
         "cells": {grade: row for grade, row in cells.items() if row},
         "models": {host: names for host, names in models.items() if names},
+        **{key: settings[key] for key in CHOICES if settings.get(key, home.DEFAULTS[key]) != home.DEFAULTS[key]},
     }
     return {key: value for key, value in out.items() if value}
 
@@ -237,6 +261,21 @@ def save(settings):
     return done
 
 
+def manners(settings):
+    """답의 언어, 말투, 시작 확인을 글로 돌려준다."""
+    lines = ["답과 시작 확인:"]
+    for key in CHOICES:
+        value = settings.get(key, home.DEFAULTS[key])
+        lines.append(f"- {key}: {value} — {MEANS[key][value]}" + (" (기본값)" if value == home.DEFAULTS[key] else " (설정 파일)"))
+    return "\n".join(lines) + "\n"
+
+
+def everything():
+    """show가 찍는 글. 모든 환경의 지금 매핑과, 답과 시작 확인."""
+    loaded = load()
+    return mapping(hosts=list(HOSTS) or [None], loaded=loaded) + "\n" + manners(loaded[0])
+
+
 def merge(into, piece):
     for key, value in piece.items():
         if isinstance(value, dict):
@@ -272,11 +311,19 @@ def main():
     model.add_argument("model", help="공통 이름")
     model.add_argument("name", help="그 환경에서 부르는 이름")
     model.add_argument("--host", default=THIS, help="환경. 빼면 이 환경이다")
-    commands.add_parser("reset", help="등급, 칸, 모델 이름을 기본값으로 되돌린다")
+    for key, values in CHOICES.items():
+        choice = commands.add_parser(key, help=f"{key}를 정한다. 쓸 수 있는 값: {', '.join(values)}")
+        choice.add_argument("value")
+    commands.add_parser("reset", help="등급, 칸, 모델 이름, 답과 시작 확인을 기본값으로 되돌린다")
     args = parser.parse_args()
 
     if args.command == "show":
-        return print(mapping(hosts=list(HOSTS) or [None]), end="")
+        return print(everything(), end="")
+    if args.command in CHOICES:
+        if args.value not in CHOICES[args.command]:
+            raise SystemExit(f"바꾸지 않았다. {args.command}: {args.value}\n쓸 수 있는 값: {', '.join(CHOICES[args.command])}")
+        done = change({args.command: args.value})
+        return print("\n".join(done) + "\n\n" + manners(load()[0]), end="")
     host = THIS
     if args.command == "reset":
         done = save(valid({})[0])

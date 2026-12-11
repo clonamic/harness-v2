@@ -25,5 +25,8 @@
         "additionalContext": "{text}"
       }
     }
+  },
+  "inject-limit": {
+    "chars": 10000
   }
 }

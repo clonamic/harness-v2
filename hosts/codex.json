@@ -42,6 +42,7 @@
       "hookSpecificOutput": {"hookEventName": "{event}", "additionalContext": "{text}"}
     },
     "block": "exit-2-stderr",
+    "inject-limit": {"bytes": 10000},
     "events": {
       "session-start": {"event": "SessionStart"},
       "prompt-submit": {"event": "UserPromptSubmit"},

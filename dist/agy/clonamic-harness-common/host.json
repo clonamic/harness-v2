@@ -1,6 +1,15 @@
 {
   "host": "agy",
   "context": {
+    "session-start": {
+      "injectSteps": [
+        {
+          "systemMessage": {
+            "systemMessage": "{text}"
+          }
+        }
+      ]
+    },
     "prompt-submit": {
       "injectSteps": [
         {
@@ -45,6 +54,7 @@
     ]
   },
   "idle": {
+    "session-start": {},
     "prompt-submit": {},
     "stop": {}
   },
@@ -70,5 +80,6 @@
       "text": "content"
     },
     "tool-input": "toolCall.args"
-  }
+  },
+  "always-on": "rules/AGENTS.md"
 }

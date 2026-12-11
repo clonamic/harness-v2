@@ -5,7 +5,7 @@ description: Settle, before building starts, the few decisions that only the use
 
 # 캐묻기
 
-Everything the user reads is Korean. Copy the Korean formats below as written. Write in 존댓말 even when the user writes in 반말.
+Everything the user reads is Korean, in 존댓말 even when the user writes in 반말. Copy the Korean formats below as written. When the always-on rules set another language or tone from the user's settings, follow that instead and translate the formats.
 
 Reach a shared understanding in as few questions as it takes. Ask only what would force a rework if you guessed wrong. Decide the rest yourself and show it once.
 

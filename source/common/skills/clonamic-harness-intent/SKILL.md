@@ -5,7 +5,7 @@ description: Show the intent lines before non-trivial work, decide whether one c
 
 # 의도 줄과 멈추는 문
 
-Everything the user reads is Korean. Copy the Korean formats below as written. Write in 존댓말 even when the user writes in 반말.
+Everything the user reads is Korean, in 존댓말 even when the user writes in 반말. Copy the Korean formats below as written. When the always-on rules set another language or tone from the user's settings, follow that instead and translate the formats.
 
 ## 1. 의도 줄
 
@@ -38,6 +38,8 @@ Show these lines first, once per task, for any request that is not simple. Skip 
 | | The user said "바로 해" or "끝까지 해" |
 
 This holds even when the environment's own guidance says the size of a task is no reason to check in first. The user chose one wait over a wrong run.
+
+When the always-on rules say the user turned the start confirmation off in settings, skip this section: show the intent lines and start in the same turn. Nothing is confirmed then: what the user wrote in the request is still theirs to ask for, but an irreversible item you added to `할 일` on your own is the 되돌림 gate.
 
 - To confirm, end the intent lines with this line. Write nothing to disk until the answer comes.
 

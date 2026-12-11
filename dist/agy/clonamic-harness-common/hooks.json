@@ -1,5 +1,11 @@
 {
   "clonamic-harness-common": {
+    "SessionStart": [
+      {
+        "type": "command",
+        "command": "python3 -I ./hooks/hook.py session-start"
+      }
+    ],
     "PreInvocation": [
       {
         "type": "command",

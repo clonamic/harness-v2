@@ -181,7 +181,9 @@ class Page(BaseHTTPRequestHandler):
         self.reply(200, resolve(self.draft()))
 
     def save(self):
-        chosen, wrong = settings.valid(self.draft())
+        # 화면은 등급, 칸, 모델 이름만 다룬다. 답과 시작 확인은 파일에 적힌 쓸 수 있는 값을 그대로 둔다.
+        kept = {key: value for key, value in (settings.on_disk() or {}).items() if value in settings.CHOICES.get(key, ())}
+        chosen, wrong = settings.valid({**self.draft(), **kept})
         if wrong:
             raise ValueError("저장하지 않았다. " + " / ".join(wrong))
         self.reply(200, {"done": settings.save(chosen)})
@@ -238,7 +240,7 @@ def main():
     if args.serve:
         return serve(args)
     if args.text or not screen():
-        print(settings.mapping(hosts=list(settings.HOSTS) or [None]) + "\n" + TEXT_ONLY)
+        print(settings.everything() + "\n" + TEXT_ONLY)
         return 0
     # 서버는 새 세션에서 따로 돈다. 주소 한 줄만 받고 놓아 주므로 부른 쪽은 기다리지 않는다.
     server = subprocess.Popen(

@@ -4,6 +4,8 @@ prompt-submit  사용자의 글이 clonamic-mode 명령이면 낱말(on, off, �
                상태 한 줄을 넣는다. 켜져 있는 동안에는 매 턴 상태 한 줄(켜짐, 등급, 색인의 위치)을 넣는다.
                꺼져 있으면 아무것도 넣지 않는다. 첫 줄이 맡기는 글의 첫 줄(DELEGATING.md)이면 맡겨진 세션이라는 줄을 넣는다.
                첫 줄이 켜는 명령이고 그 아래에 글이 있으면, 켜고 아래의 글이 요청이라고 그 턴의 상태 줄에 적는다.
+               하네스 집에 개인 코딩 규칙(agent_coding.md)이 있으면 켜는 턴과 맡겨진 세션의 첫 턴에 그 글을 붙이고,
+               켜져 있는 동안의 상태 줄에 그 파일의 경로를 적는다. 요약 뒤에 대화에서 사라졌으면 다시 읽게 하는 길이다.
 after-edit     꺼진 세션에서 문서가 아닌 파일을 처음 고쳤을 때, 답 끝에 꺼져 있다고 한 줄 알리라는 글을 넣는다.
                세션에 한 번이다. 알렸다는 표시는 <세션 id>.notified다. 고친 파일이 문서뿐이면 파일을 보지 않고,
                켜져 있으면 상태 파일 하나, 이미 알렸으면 표시 파일까지 둘이 있는지만 보고 끝난다.
@@ -39,6 +41,9 @@ COMMAND = re.compile(r"\s*[/$]?(?:[\w-]+:)?clonamic-mode(?:\s+(.*))?", re.S | re
 USAGE = "쓸 수 있는 낱말은 on, off, max, high, std, lite다."
 USER_ONLY = 'clonamic-mode는 사용자가 "clonamic-mode on"이나 "clonamic-mode off"를 직접 쳐야 바뀐다. AI는 켜거나 끌 수 없다.'
 READ_FIRST = "색인의 내용이 지금 대화에 보이지 않으면 먼저 읽는다."
+READ_BOTH = "색인과 개인 코딩 규칙의 내용이 지금 대화에 보이지 않으면 먼저 읽는다."  # 개인 코딩 규칙이 있을 때
+OWN = "agent_coding.md"  # 하네스 집에 사용자가 두는 개인 코딩 규칙
+OWN_HEAD = "# 사용자의 개인 코딩 규칙\n\n아래는 사용자가 `{path}`에 적어 둔 코딩 규칙이다. 코딩 하네스로 일하는 동안 사용자의 지시와 똑같이 따른다."
 REQUEST = "명령 줄 아래의 글은 사용자의 요청이다. 색인을 먼저 다 읽고, 그 뒤에 새로 받은 요청처럼 다룬다. 의도 줄, 시작 확인, 플레이북 고르기가 그대로 걸린다."
 DELEGATE = re.compile(r"\s*Read .+/worker\.md\b.*? before anything else\.")  # 맡겨진 세션의 첫 줄. DELEGATING.md가 정한 꼴이다
 # 맡겨진 세션의 첫 턴에 넣는 줄. worker.md에 같은 뜻을 적어도 고칠 파일이 여럿이면 의도 줄을 쓰고 기다리던 것을 막는다
@@ -123,11 +128,29 @@ def turn_on(path, grade):
     tidy()
 
 
+def own():
+    """개인 코딩 규칙 파일. 없으면 None이다."""
+    path = HOME / OWN
+    return path if path.is_file() else None
+
+
 def status(state):
     if state is None:
         return "clonamic-mode: 꺼짐"
     grade = f"harness-{state['grade']}" if state.get("grade") else "기본값"
-    return f"clonamic-mode: 켜짐 · 등급 {grade} · 색인 {ROOT / 'INDEX.md'}"
+    return f"clonamic-mode: 켜짐 · 등급 {grade} · 색인 {ROOT / 'INDEX.md'}" + (f" · 개인 코딩 규칙 {own()}" if own() else "")
+
+
+def read_first():
+    return READ_BOTH if own() else READ_FIRST
+
+
+def with_own(host, text):
+    """개인 코딩 규칙이 있으면 그 글을 text 뒤에 붙인다. 이 환경의 한도를 넘지 않게 줄인다."""
+    import home
+
+    block = home.personal(OWN, OWN_HEAD, lambda block: host.fits(f"{text}\n\n{block}"))
+    return f"{text}\n\n{block}" if block else text
 
 
 def line(host):
@@ -136,13 +159,13 @@ def line(host):
     if DELEGATE.match(prompt):  # 맡겨진 세션에는 꺼짐 알림 대신 맡겨진 일이라는 줄을 넣는다. 규칙은 worker.md로 걸려 있다
         SESSIONS.mkdir(parents=True, exist_ok=True)
         path.with_suffix(NOTIFIED).touch()
-        return DELEGATED
+        return with_own(host, DELEGATED)
     command = parse(prompt)
     if command is None:
         state = read(path)
         if MENTION.search(prompt):
             return f"{status(state)}. {USER_ONLY}"
-        return f"{status(state)} · {READ_FIRST}" if state else None
+        return f"{status(state)} · {read_first()}" if state else None
     action, grade, request = command
     if action == "on":
         turn_on(path, grade)
@@ -154,7 +177,8 @@ def line(host):
         return f"{text} · 낱말을 읽지 못해 바꾸지 않았다. {USAGE}"
     if state is None:
         return text
-    return f"{text} · {READ_FIRST}" + (f" {REQUEST}" if request else "")
+    text = f"{text} · {read_first()}" + (f" {REQUEST}" if request else "")
+    return with_own(host, text) if action == "on" else text
 
 
 def edited(given):

@@ -15,7 +15,8 @@
   도구 이름 표에 없는 이름(파일을 고치는 도구들)은 matcher에 적는다. 표의 이름은 원본 글에 나오면 안 되는 낱말이 되기 때문이다.
   hooks.wrap이 "matcher-only"면 매처가 없는 항목은 처리기를 바로 적는다.
 - host.json. 그 꾸러미의 훅이 알아야 하는 것이다. 글을 넣는 모양(hooks.context_shape), 막는 모양(hooks.block이 묶음일 때),
-  입력의 필드 이름(hooks.input), 그리고 모드마다 hooks.events에 적은 when, main-only, idle. 뜻은 source/shared/hooks/host.py에 있다.
+  입력의 필드 이름(hooks.input), 훅이 한 번에 넣는 글의 한도(hooks.inject-limit), 상시 글을 규칙 파일로 읽는 환경이면 그 경로,
+  그리고 모드마다 hooks.events에 적은 when, main-only, idle. 뜻은 source/shared/hooks/host.py에 있다.
 - hosts.json. 등급 표(grades.json)가 있는 꾸러미에만 넣는다. 설정이 환경마다 알아야 하는 것을 모든 환경에 대해 담는다.
   hosts/에 파일을 더하면 설정 화면에 그 환경이 나온다.
 - 상시 글. 환경에 always-on.path가 있으면 always-on.md를 그 자리로 옮긴다. 그 환경은 상시 글을 훅이 아니라 그 파일로 읽는다.
@@ -118,6 +119,10 @@ def build_plugin(source, host, hosts, out_root):
         info |= {key: value for key, value in facts.items() if value}
         if "input" in hooks:
             info["input"] = hooks["input"]
+        if "inject-limit" in hooks:
+            info["inject-limit"] = hooks["inject-limit"]
+        if "always-on" in host and (source / "always-on.md").exists():
+            info["always-on"] = host["always-on"]["path"]
     files["host.json"] = info
     if (source / "grades.json").exists():
         files["hosts.json"] = {each["host"]: {key: each[key] for key in HOST_FACTS if key in each} for each in hosts}

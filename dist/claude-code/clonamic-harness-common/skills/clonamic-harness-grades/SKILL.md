@@ -66,13 +66,17 @@ Change the saved settings only when the user asked for that change in this conve
 python3 -I scripts/settings.py grade harness-high
 python3 -I scripts/settings.py cell harness-custom "깊은 작업" model-max 최고
 python3 -I scripts/settings.py model model-high 새-모델-이름
+python3 -I scripts/settings.py language follow
+python3 -I scripts/settings.py tone follow
+python3 -I scripts/settings.py confirm off
 python3 -I scripts/settings.py reset
 ```
 
 - `grade` sets the default grade for every session. `harness-custom` is the user's own row.
 - `cell` sets one slot of one grade: the grade, the slot name as the table shows it, a model common name, an effort name. Any grade takes it.
 - `model` sets the name this environment calls a model by. The name is used as written. Add `--host` and an environment name to set it for another environment.
-- `reset` returns the grade, every cell, and every model name to the defaults.
+- `language` sets the answer language: `ko` (default) answers in Korean, `follow` answers in the language the user wrote in. `tone` sets the register: `polite` (default) answers in 존댓말, `follow` answers in 반말 when the user writes in 반말. `confirm` sets the start confirmation: `big` (default) waits for "승인" before a large write, `off` shows the intent lines and starts. The per-turn line and the end check change from the next message, the always-on rules from the next session.
+- `reset` returns the grade, every cell, every model name, and the three above to the defaults.
 - A value equal to its default is not saved. To undo one change, set that value back to the default.
 - A command that cannot use a word changes nothing and lists the usable names. Fix the word and run it again.
-- `python3 -I scripts/settings.py show` prints the mapping for every environment. It only reads.
+- `python3 -I scripts/settings.py show` prints the mapping for every environment and the three above. It only reads.
