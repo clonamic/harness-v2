@@ -400,7 +400,8 @@ class Checks(unittest.TestCase):
         command = written(skill)[0].split(" --models")[0] + ("" if browser else " --no-browser") + f" --idle 60 {flags}"
         if port is not None:
             command += f" --port {port or free_port()}"
-        result = run(command, skill, **env)
+        # 화면이 있는 곳처럼 돌린다. 화면 변수가 없는 리눅스나 SSH로 들어온 곳에서 검사를 돌려도 글로 보여 주는 길로 빠지지 않는다.
+        result = run(command, skill, **{"DISPLAY": ":0", "SSH_CONNECTION": "", "SSH_TTY": "", **env})
         address = re.search(r"^설정 화면: (http://127\.0\.0\.1:\d+/\?token=\S+)$", result.stdout.decode(), re.M)
         self.assertTrue(result.returncode == 0 and address, result.stdout.decode() + result.stderr.decode())
         page = Page(address[1])
@@ -439,6 +440,8 @@ class Checks(unittest.TestCase):
 
     def test_git_ignores_nothing_in_dist(self):
         """설치는 저장소의 dist/에서 읽는다. 전역 무시 규칙에 걸린 파일은 만들어져도 커밋되지 않는다."""
+        if not shutil.which("git"):
+            self.skipTest("git이 이 컴퓨터에 없다")
         listed = subprocess.run(["git", "ls-files", "--others", "--ignored", "--exclude-standard", "--", "dist"], cwd=ROOT, capture_output=True, text=True)
         if listed.returncode:
             self.skipTest("git 저장소가 아니다")
