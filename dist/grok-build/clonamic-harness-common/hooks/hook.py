@@ -3,6 +3,7 @@
 session-start  상시 글을 컨텍스트에 넣는다. 하네스 집에 개인 규칙(agent_config.md)이 있으면 그 뒤에 붙인다.
                상시 글을 규칙 파일로 읽는 환경(host.json의 always-on)에서는 상시 글 대신 설정으로 바뀐 대목만 넣는다.
 prompt-submit  매 턴 한 줄을 넣는다. 기본값이면 "답은 한국어 존댓말로 쓴다."다.
+               language가 follow면 사용자가 방금 쓴 글의 글자를 세어(코드, 경로, 이름은 빼고) 한국어, 영어, 그 밖의 한 줄 가운데 고른다.
 stop           마지막 답에서 코드, 링크 주소, 경로를 뺀 글자가 20자 이상인데 한글이 그 30%에 못 미치면 다시 쓰게 한다.
                영어 문장에 한국어 낱말 몇 개가 섞인 답도 걸린다.
                그렇게 다시 쓴 답은 통과시켜서 끝없이 돌지 않게 한다.
@@ -33,7 +34,10 @@ NOT_PROSE = re.compile(r"`[^`\n]*`|\]\([^)\s]*\)|\b[a-z][a-z0-9+.-]*://\S+|\S*[/
 KOREAN_SHARE = 0.3  # 한글 / (한글 + 라틴 글자)가 이보다 낮으면 막는다. 한국어 답 203개는 모두 0.82 이상, 영어 답 둘은 0.02 이하였다
 TURN_LINE = "답은 한국어 존댓말로 쓴다."  # 기본값의 매 턴 한 줄. choices.md의 language=ko tone=polite 절과 같다
 SECTION = re.compile(r"^## (.+)$", re.M)  # choices.md의 절 제목. 열쇠=값을 공백으로 잇는다
-PIECE = re.compile(r"^(상시 글|매 턴):\n\n~~~~text\n(.*?)\n~~~~$", re.M | re.S)  # 절 안의 대목
+PIECE = re.compile(r"^(상시 글|매 턴(?:\([^)\n]+\))?):\n\n~~~~text\n(.*?)\n~~~~$", re.M | re.S)  # 절 안의 대목
+# 사용자의 글에서 글자를 셀 때 더 빼는 것: 점이나 밑줄로 이은 이름(ledger.py, by_category)
+NAMES = re.compile(r"\S*\w[._]\w\S*")
+ENGLISH = frozenset("the a an is are was were be to of in on at and or for with what how why which does do did can could would you it this that me my i please show tell".split())
 PERSONAL = "# 사용자의 개인 규칙\n\n아래는 사용자가 `{path}`에 적어 둔 개인 규칙이다. 사용자의 지시와 똑같이 따른다."
 DUTIES = {  # 모드마다 이 훅이 하는 일. 제 일을 못 했다고 알릴 때 빠진 것으로 적는다
     "session-start": "세션을 시작할 때 넣는 규칙 글",
@@ -56,17 +60,18 @@ def sections():
 def chosen_pieces(chosen, defaults):
     """고른 값 → (상시 글에서 바꿀 [(원래 대목, 바뀐 대목)], 매 턴 한 줄). 기본값이면 choices.md를 읽지 않는다."""
     if chosen == defaults:
-        return [], TURN_LINE
+        return [], {"매 턴": TURN_LINE}
     found = sections()
     base = {frozenset(when): piece for when, piece in found if all(defaults[key] == value for key, value in when.items())}
-    swaps, line = [], TURN_LINE
+    swaps, lines = [], {"매 턴": TURN_LINE}
     for when, piece in found:
         if all(chosen[key] == value for key, value in when.items()):
             old = base[frozenset(when)]
             if piece is not old:
                 swaps.append((old["상시 글"], piece["상시 글"]))
-            line = piece.get("매 턴", line)
-    return swaps, line
+            if "매 턴" in piece:
+                lines = {name: text for name, text in piece.items() if name.startswith("매 턴")}
+    return swaps, lines
 
 
 def always_on(host, swaps):
@@ -118,10 +123,28 @@ def after(text, block):
 
 def turn_line(host, home):
     try:
-        return chosen_pieces(home.chosen(), home.DEFAULTS)[1]
+        lines = chosen_pieces(home.chosen(), home.DEFAULTS)[1]
     except Exception:  # choices.md가 깨졌으면 기본값의 한 줄을 넣는다
         host.missing("choices.md", "설정으로 바꾼 매 턴 한 줄 대신 기본값의 한 줄이 들어갔습니다.")
         return TURN_LINE
+    if len(lines) == 1:
+        return lines["매 턴"]
+    script = written_in(host.read("prompt") or "")
+    return lines["매 턴"] if script == "한국어" else lines.get(f"매 턴({script})", lines["매 턴"])
+
+
+def written_in(prompt):
+    """사용자가 방금 쓴 글의 언어: "한국어", "영어", "그 밖". 코드, 경로, 이름은 빼고 글자를 센다."""
+    text = NAMES.sub(" ", NOT_PROSE.sub(" ", FENCE.sub(" ", prompt)))
+    hangul, latin = len(HANGUL.findall(text)), len(LATIN.findall(text))
+    other = sum(char.isalpha() for char in text) - hangul - latin
+    if other > hangul + latin:
+        return "그 밖"
+    if hangul and hangul >= KOREAN_SHARE * (hangul + latin):
+        return "한국어"
+    if latin >= 4 and ENGLISH & set(re.findall(r"[a-z]+", text.lower())):  # "ok" 같은 짧은 글은 가리지 않는다
+        return "영어"
+    return "그 밖"
 
 
 def stop(host):

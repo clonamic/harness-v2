@@ -1075,6 +1075,42 @@ class Checks(unittest.TestCase):
                             self.assertEqual(got, line)
             file.unlink(missing_ok=True)
 
+    def test_language_follow_picks_the_turn_line_by_what_the_user_wrote(self):
+        # language가 follow면 매 턴 훅이 사용자가 방금 쓴 글의 글자를 세어 한 줄을 고른다. 코드, 경로, 점이나 밑줄로 이은 이름은 빼고 센다.
+        # 다른 값에서는 사용자의 글이 무엇이든 그 절의 한 줄 그대로다.
+        text = (COMMON / "choices.md").read_text(encoding="utf-8")
+        lines = {}
+        for head, body in re.findall(r"^## ([^\n]+)\n(.*?)(?=^## |\Z)", text, re.M | re.S):
+            found = dict(re.findall(r"^(매 턴(?:\([^)\n]+\))?):\n\n~~~~text\n(.*?)\n~~~~$", body, re.M | re.S))
+            if found:
+                lines[tuple(sorted(dict(word.split("=") for word in head.split()).items()))] = found
+        said = {
+            "이 프로젝트 뭐 하는 건지 두세 문장으로 알려 줘.": "매 턴",
+            "고쳐 줘": "매 턴",
+            "응": "매 턴",
+            "ledger.py의 by_category가 뭘 돌려주는지 작은 예로 보여 줘.": "매 턴",
+            "이 PR 설명 English로 써 줘": "매 턴",
+            "What does by_category in ledger.py return? Show me a tiny example.": "매 턴(영어)",
+            "Fix the typo in `합계` please.": "매 턴(영어)",
+            "このプロジェクトは何をしますか": "매 턴(그 밖)",
+            "Que fait ce projet ?": "매 턴(그 밖)",
+            "ok": "매 턴(그 밖)",
+            "```\nprint(1)\n```": "매 턴(그 밖)",
+        }
+        file = self.home / "harness.json"
+        for host in HOSTS:
+            if "prompt-submit" not in host["hooks"]["events"]:
+                continue
+            for chosen in self.combinations():
+                file.write_text(json.dumps(chosen), encoding="utf-8")
+                pick = lines[(("language", chosen["language"]), ("tone", chosen["tone"]))]
+                for prompt, name in said.items():
+                    with self.subTest(host=host["host"], chosen=chosen, prompt=prompt):
+                        result = hook(package(host), "prompt-submit", self.payload(host, "prompt-submit", {"prompt": prompt}), host)
+                        got = injected(host, "prompt-submit", subprocess.CompletedProcess([], 0, noticed(host, "prompt-submit", result)[0], b""))
+                        self.assertEqual(got, pick[name if chosen["language"] == "follow" else "매 턴"])
+        file.unlink(missing_ok=True)
+
     def test_end_checks_run_only_when_answers_are_korean(self):
         file = self.home / "harness.json"
         said = {"stop": stop(ENGLISH), "question-card": card("Which one?", ("Copy", "Keep the folder"))}
