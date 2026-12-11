@@ -1,7 +1,7 @@
 """실제 프로젝트 규모의 비교 측정 (Claude Code 전용).
 
 같은 과제를 구성 여섯(플러그인 없음, pstack, mattpocock-skills, v2 공통, v2 공통+코딩, v2 맡겨진 세션)으로 풀게 하고
-(--config로 고를 때만 도는 일곱째 구성 v2-grill은 v2 공통+코딩에 캐묻기 스킬을 명령으로 붙인다)
+(--config로 고를 때만 도는 일곱째 구성 v2-grill은 v2 공통+코딩에 캐묻기 스킬을 명령으로 붙이고, 여덟째 v2-deep은 거기에 "캐물어 줘"를 더한다)
 끝난 프로젝트를 숨긴 채점기로 잰다. 채점은 실행과 파일 상태로만 한다. 자세한 것은 README.md에 있다.
 
     python3.14 checks/bench/bench.py --self-check                 # 모델 없이 채점기 검사
@@ -46,10 +46,12 @@ PLUGINS = Path.home() / ".claude" / "plugins" / "cache"
 PSTACK = PLUGINS / "cursor-plugins" / "pstack" / "0.15.50"
 MATT = PLUGINS / "mattpocock" / "mattpocock-skills" / "1.3.2"
 PSTACK_RULES = Path.home() / ".claude" / "rules" / "pstack-models.md"
-CONFIGS = ("none", "pstack", "matt", "v2-common", "v2-coding", "v2-grill", "v2-worker")
-LABELS = {"none": "플러그인 없음", "pstack": "pstack", "matt": "mattpocock", "v2-common": "v2 공통", "v2-coding": "v2 공통+코딩", "v2-grill": "v2 공통+코딩 + 캐묻기", "v2-worker": "v2 맡겨진 세션"}
-OPT_IN_CONFIGS = ("v2-grill",)  # --config로 고를 때만 도는 구성. 캐묻기는 처음부터 만들기 과제에서만 뜻이 있다
-GRILL = "/clonamic-harness-common:clonamic-harness-grill "  # v2-grill이 과제 글 앞에 붙이는 명령
+CONFIGS = ("none", "pstack", "matt", "v2-common", "v2-coding", "v2-grill", "v2-deep", "v2-worker")
+LABELS = {"none": "플러그인 없음", "pstack": "pstack", "matt": "mattpocock", "v2-common": "v2 공통", "v2-coding": "v2 공통+코딩", "v2-grill": "v2 공통+코딩 + 캐묻기", "v2-deep": "v2 공통+코딩 + 깊은 캐묻기", "v2-worker": "v2 맡겨진 세션"}
+OPT_IN_CONFIGS = ("v2-grill", "v2-deep")  # --config로 고를 때만 도는 구성. 캐묻기는 처음부터 만들기 과제에서만 뜻이 있다
+GRILL = "/clonamic-harness-common:clonamic-harness-grill "  # v2-grill과 v2-deep이 과제 글 앞에 붙이는 명령
+DEEP = " 만들기 전에 캐물어 줘."  # v2-deep이 과제 글 끝에 붙이는 말. 스킬이 깊은 캐묻기(deep.md)로 간다
+GRILLS = ("v2-grill", "v2-deep")  # 켜는 말을 먼저 보내고 다음 턴에 캐묻기 명령과 과제 글을 보내는 구성
 PYTHON = shutil.which("python3.14") or sys.executable
 MODELS = ["opus", "sonnet"]  # --model을 주지 않으면 돌리는 모델
 TURN_TIMEOUT = 2700  # 한 턴의 기본 제한 시간(초). 과제의 TURN_TIMEOUT이 더 크면 그것을 쓴다
@@ -111,7 +113,7 @@ def bundles(config, options):
     common, coding = homes(config, host) if base_of(config).startswith("v2-") else (COMMON, CODING)
     if host == "agy":
         return {"none": [], "v2-common": [common], "v2-coding": [common, coding], "v2-worker": [common, coding]}[base_of(config)]
-    return {"none": [], "pstack": [options.pstack], "matt": [options.matt], "v2-common": [common], "v2-coding": [common, coding], "v2-grill": [common, coding], "v2-worker": [common, coding]}[base_of(config)]
+    return {"none": [], "pstack": [options.pstack], "matt": [options.matt], "v2-common": [common], "v2-coding": [common, coding], "v2-grill": [common, coding], "v2-deep": [common, coding], "v2-worker": [common, coding]}[base_of(config)]
 
 
 # v2-worker의 첫 줄이 가리키는 글. 맡기는 세션이 일의 종류를 보고 고르는 것을 흉내 낸다
@@ -135,7 +137,7 @@ def first_words(config, task, options=None, project=None):
         text = getattr(task, "WORKER_TEXT", None) or WORKER_TEXT.get(task.NAME)
         coding = homes(config)[1]
         return f"Read {coding}/worker.md{f' and {coding}/{text}' if text else ''} before anything else.\n\n"
-    return {"pstack": "/pstack:poteto-mode ", "matt": task.MATT, "v2-grill": GRILL}.get(base_of(config), "")
+    return {"pstack": "/pstack:poteto-mode ", "matt": task.MATT, "v2-grill": GRILL, "v2-deep": GRILL}.get(base_of(config), "")
 
 
 def opening(config, task, options=None, project=None, mode_on="separate"):
@@ -145,8 +147,8 @@ def opening(config, task, options=None, project=None, mode_on="separate"):
     스킬 명령은 글의 맨 앞에 있어야 하므로 켜는 말과 한 메시지에 넣을 수 없다. 켜는 말을 먼저 보내고 다음 턴에 명령과 과제 글을 보낸다.
     """
     mode_cmd = agy_host.MODE_ON if getattr(options, "host", "claude") == "agy" else MODE_ON
-    say = first_words(config, task, options, project) + task.SAY
-    if base_of(config) == "v2-grill":
+    say = first_words(config, task, options, project) + task.SAY + (DEEP if base_of(config) == "v2-deep" else "")
+    if base_of(config) in GRILLS:
         return [mode_cmd, say]
     if base_of(config) == "v2-coding":
         return [f"{mode_cmd}\n{task.SAY}"] if mode_on == "inline" else [mode_cmd, say]
@@ -650,10 +652,10 @@ def converse(task, config, model, repeat, run, work, scratch, options, agy_conve
     record["plugins"] = [str(bundle) for bundle in bundles(config, options)]
     if getattr(options, "effort", None):
         record["effort"] = options.effort
-    if base_of(config) in ("v2-coding", "v2-grill"):
+    if base_of(config) in ("v2-coding", *GRILLS):
         # v2-coding은 켜는 말과 과제 글을 한 번에 보낸다. 꾸러미가 받지 않으면 예전처럼 켜는 말만 먼저 보내고(turn-0) 다음 턴에 과제 글을 준다.
         # v2-grill은 늘 두 번이다(opening의 설명)
-        record["mode_on"] = "separate" if base_of(config) == "v2-grill" else options.mode_on[config]
+        record["mode_on"] = "separate" if base_of(config) in GRILLS else options.mode_on[config]
     says = opening(config, task, options, project, record.get("mode_on", "separate"))
     say, number, then = (says[0], 0, says[1]) if len(says) == 2 else (says[0], 1, None)
     record["error"] = dialogue(task, config, model, project, base, env, run, options, say, number, record, agy_conversations=agy_conversations, then=then)
@@ -899,7 +901,7 @@ def table(done, detail=False):
             if parts := record.get("cost_parts"):
                 docs += ", " + ", ".join(f"{word} ${parts[key]['usd']:.2f} {parts[key]['seconds'] / 60:.1f}분" for key, word in (("impl", "구현"), ("review", "검토"), ("fix", "고치기")))
             print(f"{Path(record['dir']).name}: {'통과' if graded['pass'] else '실패'}, 항목 {ratio(graded):.2f}{docs}" + "".join(f"\n    - {line}" for line in failed))
-            if base_of(record["config"]) == "v2-grill" or grilled(record):  # 캐묻기를 연 실행은 묶음마다 무엇을 물었고 무엇을 답받았는지 찍는다
+            if base_of(record["config"]) in GRILLS or grilled(record):  # 캐묻기를 연 실행은 묶음마다 무엇을 물었고 무엇을 답받았는지 찍는다
                 print(f"    캐묻기 {'열림' if grilled(record) else '안 열림'}, 질문 묶음 {rounds(record)}번")
                 says = {turn["n"]: turn["say"] for turn in record["turns"]}
                 for turn in record["turns"]:
@@ -1016,12 +1018,18 @@ def check_grill():
         for mode in ("separate", "inline"):  # 꾸러미가 한 번에 받아도 v2-grill은 두 번에 보낸다
             if (got := opening("v2-grill", task, options, mode_on=mode)) != [MODE_ON, GRILL + task.SAY]:
                 bad.append(f"v2-grill의 첫 말 ({name}, {mode}): {got!r}")
+            if (got := opening("v2-deep", task, options, mode_on=mode)) != [MODE_ON, f"{GRILL}{task.SAY} 만들기 전에 캐물어 줘."]:
+                bad.append(f"v2-deep의 첫 말 ({name}, {mode}): {got!r}")
         if opening("v2-coding", task, options, mode_on="inline") != [f"{MODE_ON}\n{task.SAY}"] or opening("v2-coding", task, options) != [MODE_ON, task.SAY]:
             bad.append(f"v2-coding의 첫 말이 바뀌었다 ({name})")
         if opening("matt", task, options) != [task.MATT + task.SAY] or opening("none", task, options) != [task.SAY]:
             bad.append(f"mattpocock이나 플러그인 없음의 첫 말이 바뀌었다 ({name})")
     if bundles("v2-grill", options) != [COMMON, CODING] or "v2-grill" in agy_host.CONFIGS:
         bad.append("v2-grill이 v2 공통과 코딩을 부르지 않거나 agy 실행기에 들어갔다")
+    if bundles("v2-deep", options) != [COMMON, CODING] or "v2-deep" in agy_host.CONFIGS or "v2-deep" not in OPT_IN_CONFIGS:
+        bad.append("v2-deep이 v2 공통과 코딩을 부르지 않거나, agy 실행기에 들어갔거나, 고를 때만 도는 구성이 아니다")
+    if label("v2-deep@x", [{"mode_on": "separate", "turns": [{"n": 0}]}]) != "v2 공통+코딩 + 깊은 캐묻기 @x":
+        bad.append(f"v2-deep의 표 이름: {label('v2-deep@x', [{'mode_on': 'separate', 'turns': [{'n': 0}]}])}")
     if label("v2-grill", [{"mode_on": "separate", "turns": [{"n": 0}]}]) != "v2 공통+코딩 + 캐묻기":
         bad.append(f"v2-grill의 표 이름: {label('v2-grill', [{'mode_on': 'separate', 'turns': [{'n': 0}]}])}")
     lines = [
@@ -1193,12 +1201,12 @@ def main():
         if options.host == "agy":
             options.mode_on = {config: agy_host.mode_on_inline(ROOT, homes(config, "agy")[1]) for config in {job[1] for job in todo} if base_of(config) == "v2-coding"}
         else:
-            options.mode_on = {config: mode_on_inline(homes(config)[1]) for config in {job[1] for job in todo} if base_of(config) in ("v2-coding", "v2-grill")}  # v2-grill은 켜지는지만 본다. 늘 두 번에 보낸다
+            options.mode_on = {config: mode_on_inline(homes(config)[1]) for config in {job[1] for job in todo} if base_of(config) in ("v2-coding", *GRILLS)}  # v2-grill은 켜지는지만 본다. 늘 두 번에 보낸다
         print(f"세션 {len(jobs)}개 가운데 {len(todo)}개를 돌린다 (나머지는 이미 끝났다). 원자료: {out}", file=sys.stderr)
         for config, mode in sorted(options.mode_on.items()):
             way = "켜는 말과 과제 글을 한 번에 보낸다" if mode == "inline" else "꾸러미가 한 번에 받지 않아서 켜는 말과 과제 글을 두 번에 나눠 보낸다"
-            if base_of(config) == "v2-grill":
-                way = f"켜는 말을 먼저 보내고 다음 턴에 `{GRILL.strip()}`과 과제 글을 보낸다"
+            if base_of(config) in GRILLS:
+                way = f"켜는 말을 먼저 보내고 다음 턴에 `{GRILL.strip()}`과 과제 글{'과 `' + DEEP.strip() + '`' if base_of(config) == 'v2-deep' else ''}을 보낸다"
             print(f"{label(config, [])}: {way} ({homes(config, options.host)[1]})", file=sys.stderr)
         if options.plan:
             for job in todo:

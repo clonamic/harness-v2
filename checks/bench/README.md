@@ -4,7 +4,7 @@
 이 폴더는 중간 크기 프로젝트에서, 사람이 실제로 시킬 법한 일을 시키고, 끝난 프로젝트를 실행해서 잰다.
 
 견주는 구성은 여섯이다: 플러그인 없음, pstack, mattpocock-skills, v2 공통, v2 공통+코딩, v2 맡겨진 세션.
-일곱째 구성 v2 공통+코딩 + 캐묻기(`v2-grill`)는 `--config`로 고를 때만 돈다.
+일곱째 구성 v2 공통+코딩 + 캐묻기(`v2-grill`)와 여덟째 v2 공통+코딩 + 깊은 캐묻기(`v2-deep`)는 `--config`로 고를 때만 돈다.
 
 ## 들어 있는 것
 
@@ -60,7 +60,7 @@ python3.14 tools/build.py --out ~/pkgs/p2                     # 고친 글(원�
 python3.14 checks/bench/bench.py --out ~/bench-out --variant p1=~/pkgs/p1 --variant p2=~/pkgs/p2 --config v2-worker@p1 --config v2-worker@p2 --task bug --model sonnet --repeat 3
 ```
 
-- 구성 이름 뒤의 `@이름`이 그 꾸러미를 고른다. v2 구성(`v2-common`, `v2-coding`, `v2-grill`, `v2-worker`)에만 붙는다. 표에는 `v2 맡겨진 세션 @p2`처럼 나온다.
+- 구성 이름 뒤의 `@이름`이 그 꾸러미를 고른다. v2 구성(`v2-common`, `v2-coding`, `v2-grill`, `v2-deep`, `v2-worker`)에만 붙는다. 표에는 `v2 맡겨진 세션 @p2`처럼 나온다.
   두 꼴 모두 저장소 밖의 비슷한 경로에 두면 세션에 보이는 경로(맡겨진 세션의 첫 줄)가 꼴마다 달라지지 않는다.
 - 세션이 연 꾸러미의 글을 `record.json`의 `docs`에 적는다(`clonamic-harness-coding/playbooks/bug-fix.md`, 부른 스킬은 `skill:이름`). Read의 경로와 Bash 명령, Grep·Glob의 경로에 꾸러미 폴더의 절대 경로가 나온 것을 센다. 꾸러미 폴더로 들어가 상대 경로로 읽은 것은 잡지 못한다.
   표의 "플레이북"은 v2 구성에서 플레이북이나 방법 글을 하나라도 연 실행 수다. `--detail`은 실행마다 연 글을 찍는다. 연 글을 적기 전의 원자료는 `--regrade`가 `turn-N.jsonl`에서 다시 뽑는다.
@@ -101,6 +101,7 @@ python3.14 checks/bench/bench.py --out ~/bench-out --variant p1=~/pkgs/p1 --vari
 | v2 공통 | clonamic-harness-common | 과제 글 |
 | v2 공통+코딩 | common + coding | 첫 줄 `/clonamic-mode on`, 다음 줄부터 과제 글. 한 번에 보낸다 |
 | v2 공통+코딩 + 캐묻기 | common + coding | `/clonamic-mode on`을 먼저 보내고(`turn-0`), 다음 턴에 `/clonamic-harness-common:clonamic-harness-grill ` + 과제 글. `--config v2-grill`로 고를 때만 돈다 |
+| v2 공통+코딩 + 깊은 캐묻기 | common + coding | `v2-grill`과 같고, 과제 글 끝에 ` 만들기 전에 캐물어 줘.`를 붙인다. 스킬이 깊은 캐묻기(`deep.md`)로 간다. `--config v2-deep`으로 고를 때만 돈다 |
 | v2 맡겨진 세션 | common + coding | 첫 줄 `Read <코딩 꾸러미>/worker.md and <코딩 꾸러미>/<글> before anything else.`, 빈 줄, 과제 글. `<글>`은 맡기는 세션이 고를 플레이북이나 방법이다(`bench.py`의 `WORKER_TEXT`, 처음부터 만들기 과제는 없음). 모드를 켜지 않는다 |
 
 pstack과 mattpocock은 스스로 켜지지 않아서 명령으로 부른다.
