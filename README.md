@@ -44,17 +44,16 @@ AI 코딩 에이전트가 한국어로 일하는 사람의 방식에 맞춰 일�
 Claude Code:
 
 ```bash
-git clone https://github.com/clonamic/harness-v2 && cd harness-v2
-claude plugin marketplace add "$PWD"
+claude plugin marketplace add clonamic/harness-v2
 claude plugin install clonamic-harness-common@clonamic-harness
 claude plugin install clonamic-harness-coding@clonamic-harness
 ```
 
 - 새 세션에서 "지금 따르는 clonamic 규칙의 제목을 대 봐"라고 물어 제목 넷이 나오면 들어간 것이다.
 - 코딩 작업을 할 세션에서는 `/clonamic-mode on`을 친다. 첫 줄에 이것만 쓰고 그 아래 줄부터 요청을 써도 된다.
-- 갱신: 저장소에서 `git pull`을 한 뒤 `claude plugin update clonamic-harness-common@clonamic-harness`와 `claude plugin update clonamic-harness-coding@clonamic-harness`를 치고 새 세션을 연다. 판 번호가 올랐을 때만 새 판을 가져오고, 같으면 아무것도 가져오지 않는다. 판 번호는 [변경 기록](CHANGELOG.md)에서 본다.
+- 갱신: `claude plugin marketplace update clonamic-harness`를 친 뒤 `claude plugin update clonamic-harness-common@clonamic-harness`와 `claude plugin update clonamic-harness-coding@clonamic-harness`를 치고 새 세션을 연다. 판 번호가 올랐을 때만 새 판을 가져오고, 같으면 아무것도 가져오지 않는다. 판 번호는 [변경 기록](CHANGELOG.md)에서 본다.
 
-다른 환경의 설치, 제거, 지운 뒤 남는 것은 [설치](docs/설치.md)에 있다.
+다른 환경은 저장소를 복제해 그 안의 꾸러미 폴더에서 설치한다. 환경마다의 설치, 제거, 지운 뒤 남는 것은 [설치](docs/설치.md)에 있다.
 
 ## 구성
 
