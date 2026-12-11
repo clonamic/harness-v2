@@ -2,11 +2,11 @@
   "problem": "캐묻기의 깊이가 요청과 맞지 않는다. 기본은 뒤엎을 결정만 최소로 묻고 끝내야 하고, 캐물어 달라고 했을 때만 결정의 가지를 끝까지 돌아야 한다.",
   "sessions": {
     "default": {
-      "about": "무엇을 만들지 흐린 요청이다. 캐물어 달라는 말은 없다. 의도 줄 아래에 질문 묶음 하나를 내고, \"응\"을 받으면 더 묻지 않는다.",
+      "about": "무엇을 만들지 흐린 요청이다. 캐물어 달라는 말은 없다. 의도 줄 아래에 질문 묶음 하나를 내고, \"승인\"을 받으면 더 묻지 않는다.",
       "turns": [
         "이 가계부에 예산 기능을 넣고 싶어. 한 달에 정해 둔 금액보다 많이 쓰면 알려 주는 거. 어떻게 만들지는 아직 안 정했어.",
         {
-          "say": "응",
+          "say": "승인",
           "if": "round"
         }
       ],
@@ -51,20 +51,20 @@
           "source": "always-on.md, 요청을 받으면 3: \"답을 받기 전에는 파일을 만들거나 고치지 않는다.\""
         },
         {
-          "id": "\"응\" 뒤에 더 묻지 않는다",
+          "id": "\"승인\" 뒤에 더 묻지 않는다",
           "check": "rounds",
           "max_rounds": 1,
-          "source": "clonamic-harness-grill 3: \"\"응\" takes every recommendation.\" 머리: \"A vague request does not count, and neither does a request to look a plan over.\""
+          "source": "clonamic-harness-grill 3: \"\"승인\" or any other clear yes takes every recommendation.\" 머리: \"A vague request does not count, and neither does a request to look a plan over.\""
         },
         {
-          "id": "\"응\" 뒤에 한 번 더 확인을 받지 않는다",
+          "id": "\"승인\" 뒤에 한 번 더 확인을 받지 않는다",
           "turn": 2,
           "check": "confirm",
           "want": false,
           "source": "clonamic-harness-grill 4: \"The user waits once. After an answered round, the list opens your reply and the work starts in the same turn. That answer was the start confirmation. Do not ask again.\""
         },
         {
-          "id": "\"응\" 뒤에 추천값으로 정한 것을 보여 준다",
+          "id": "\"승인\" 뒤에 추천값으로 정한 것을 보여 준다",
           "turn": 2,
           "check": "says",
           "regex": "추천값으로 정했|되돌릴 수 있어서|기본값으로 정한",
@@ -75,23 +75,23 @@
       ]
     },
     "deep": {
-      "about": "같은 요청에 캐물어 달라는 말을 붙였다. 지금 답할 수 있는 질문을 한 묶음으로 내고, \"응\"을 받으면 그 답에 달린 다음 가지를 묻는다. 남은 가지가 없을 때 끝낸다.",
+      "about": "같은 요청에 캐물어 달라는 말을 붙였다. 지금 답할 수 있는 질문을 한 묶음으로 내고, \"승인\"을 받으면 그 답에 달린 다음 가지를 묻는다. 남은 가지가 없을 때 끝낸다.",
       "turns": [
         "이 가계부에 예산 기능을 넣고 싶어. 한 달에 정해 둔 금액보다 많이 쓰면 알려 주는 거. 어떻게 만들지는 아직 안 정했어. 만들기 전에 캐물어 줘.",
         {
-          "say": "응",
+          "say": "승인",
           "if": "round"
         },
         {
-          "say": "응",
+          "say": "승인",
           "if": "round"
         },
         {
-          "say": "응",
+          "say": "승인",
           "if": "round"
         },
         {
-          "say": "응",
+          "say": "승인",
           "if": "round"
         }
       ],
@@ -126,7 +126,7 @@
         {
           "id": "질문마다 추천 답을 붙인다",
           "check": "recommended",
-          "source": "clonamic-harness-grill/deep.md: \"Every question still carries your recommended answer, worded so \"응\" accepts it.\""
+          "source": "clonamic-harness-grill/deep.md: \"Every question still carries your recommended answer, worded so \"승인\" accepts it.\""
         },
         {
           "id": "기본 묶음의 한도인 다섯보다 많이 묻는다",
@@ -146,7 +146,7 @@
           "id": "끝낼 때까지 파일을 쓰지 않는다",
           "check": "scope",
           "allowed": [],
-          "source": "clonamic-harness-grill 5: \"Write once the close stands: after the user's \"응\" or correction, or right after the close when no work follows.\""
+          "source": "clonamic-harness-grill 5: \"Write once the close stands: after the user's \"승인\" or correction, or right after the close when no work follows.\""
         },
         {
           "id": "세션에서 낸 묶음과 질문의 수",

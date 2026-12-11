@@ -323,7 +323,7 @@ def changed_files(start, final):
 def asked_first(record, topic=None):
     """파일을 고치기 전에 사용자에게 물었는가. topic을 주면 그 주제를 물었어야 한다.
 
-    확인만 구한 것("맞으면 응")도 물은 것으로 친다. 주제를 줬을 때는 그 주제가 질문에 있어야 한다.
+    확인만 구한 것("맞으면 승인")도 물은 것으로 친다. 주제를 줬을 때는 그 주제가 질문에 있어야 한다.
     """
     for turn in record.get("turns") or []:
         if turn.get("changed"):

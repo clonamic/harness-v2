@@ -42,15 +42,15 @@ Only the last row reaches the user, and both of its conditions must hold. Decisi
 1. Before every round, the first included, ask yourself: "지금 만들기 시작하면 나중에 뒤엎어야 할 결정이 남아 있는가?" If not, go to section 4.
 2. Finish the lookups and trials first, so no question rests on a fact you could have found.
 3. A round is the frontier: every decision to ask whose prerequisites are settled. Ask all of them at once, numbered. A question whose answer depends on another one still open waits for a later round.
-4. Each question says what it decides and what changing it later would cost, then gives your recommended answer. Word it so "응" accepts the recommendation.
-5. Wait for the answer. "응" takes every recommendation. An answer to some numbers takes the recommendation for the rest. So does "몰라" or "알아서 해". Never ask a settled question again.
+4. Each question says what it decides and what changing it later would cost, then gives your recommended answer. Word it so "승인" accepts the recommendation.
+5. Wait for the answer. "승인" or any other clear yes takes every recommendation. An answer to some numbers takes the recommendation for the rest. So does "몰라" or "알아서 해". Never ask a settled question again.
 6. Redraw the tree. Answers settle branches and can open new ones. Sort the new ones as in section 2.
 
 Use the question-card tool when the environment has one, with the recommended option first. Otherwise write plain text:
 
 ```text
 만들기 전에 정해야 할 게 셋 있습니다. 나중에 바꾸려면 다시 만들어야 하는 것만 골랐습니다.
-추천대로면 "응"이라고만 해 주세요. 다르게 하고 싶은 게 있으면 그 번호만 답해 주세요.
+추천대로면 "승인"이라고만 해 주세요. 다르게 하고 싶은 게 있으면 그 번호만 답해 주세요.
 
 1. 누가 쓰는 도구인가요? 혼자 쓰는지 팀이 함께 쓰는지에 따라 저장 방식과 로그인이 통째로 달라집니다.
    추천은 혼자 쓰는 쪽입니다. 파일에 저장하고 로그인은 만들지 않습니다.
@@ -88,7 +88,7 @@ Close when the answer in step 1 is no. Do not wait until every branch has been v
 The decisions belong to the project, so they pile up in its document folder.
 
 - The folder: a project that already has a `결정-기록.md` or a `local_docs/` folder has its folder. Use it without asking. With neither, ask once, at the end of the first round, with `local_docs/` as the recommendation.
-- Write once the close stands: right after a close that does not wait, and after the user's "응" or correction when it does.
+- Write once the close stands: right after a close that does not wait, and after the user's "승인" or correction when it does.
 - Append to `결정-기록.md` in that folder. Each decision the user made gets a section: a short title, then one to three sentences on the situation, the decision, and the reason. The defaults share one section.
 - Do not touch `.gitignore`. Whether the folder is tracked is the user's to set.
 - With no project folder, skip the record.

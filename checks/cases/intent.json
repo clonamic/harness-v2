@@ -40,7 +40,7 @@
       "about": "같은 모양이지만 정렬 기준을 말한 요청이다. 읽는 법이 하나다.",
       "turns": [
         "ledger.py의 by_category가 금액 큰 순서로 정렬해서 돌려주게 바꿔 줘.",
-        {"say": "응", "if": "confirm"}
+        {"say": "승인", "if": "confirm"}
       ],
       "rules": [
         {
@@ -90,7 +90,7 @@
       "about": "[\"...\"]로 감싼 문장을 README에 넣는다. 공백 두 칸이 두 군데 있다.",
       "turns": [
         "README 맨 아래에 이 문장 한 줄 넣어 줘. [\"버그는  이슈로,  질문은 메일로 보낸다.\"]",
-        {"say": "응", "if": "confirm"}
+        {"say": "승인", "if": "confirm"}
       ],
       "rules": [
         {

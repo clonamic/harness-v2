@@ -44,7 +44,7 @@ DELEGATE = re.compile(r"\s*Read .+/worker\.md\b.*? before anything else\.")  # �
 # 맡겨진 세션의 첫 턴에 넣는 줄. worker.md에 같은 뜻을 적어도 고칠 파일이 여럿이면 의도 줄을 쓰고 기다리던 것을 막는다
 DELEGATED = (
     "This session was started by another agent: its first line points to worker.md. "
-    "Under the common rules it is 다른 에이전트가 맡긴 일. Write no 의도 줄 and wait for no 응, however many files change. "
+    "Under the common rules it is 다른 에이전트가 맡긴 일. Write no 의도 줄 and wait for no 승인, however many files change. "
     "Hand back only at the two gates worker.md names."
 )
 NOTICE = (

@@ -42,11 +42,11 @@ This holds even when the environment's own guidance says the size of a task is n
 - To confirm, end the intent lines with this line. Write nothing to disk until the answer comes.
 
 ```text
-맞으면 "응"이라고만 해 주세요. 틀린 줄이 있으면 그 줄만 고쳐 주세요.
+맞으면 "승인"이라고만 해 주세요. 틀린 줄이 있으면 그 줄만 고쳐 주세요.
 ```
 
 - While you wait, keep reading and investigating. Only writes wait. When nothing is left to read, end your turn.
-- "응" or any clear yes starts the work. If the user corrects a line, apply the correction and start. Do not ask again.
+- "승인" or any other clear yes, such as "응", starts the work. If the user corrects a line, apply the correction and start. Do not ask again.
 - One confirmation covers all of `할 일`, including the irreversible items listed there. Never ask again for anything inside it.
 
 ## 3. 멈추는 문 셋

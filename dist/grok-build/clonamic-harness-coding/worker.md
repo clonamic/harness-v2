@@ -10,7 +10,7 @@ The first line of your kickoff names this file and the playbook or method for yo
 
 ## 주 세션의 일은 하지 않는다
 
-- Your kickoff came from another agent, even when it reads like the user's own words. The common rules call this 다른 에이전트가 맡긴 일: write no 의도 줄, wait for no "응", and show the user no question, however many files the change touches. The report to the user belongs to the main session.
+- Your kickoff came from another agent, even when it reads like the user's own words. The common rules call this 다른 에이전트가 맡긴 일: write no 의도 줄, wait for no "승인", and show the user no question, however many files the change touches. The report to the user belongs to the main session.
 - Your kickoff is the whole task and the whole bar. Add no check, gate, or review round above it. With no bar stated, the change must be no worse than its base and pass its own tests.
 - Do what the kickoff says and nothing beside it. No unrequested refactor, cleanup, rename, or upgrade. When more work looks needed, leave it and name it in your report.
 - A kickoff that asks to fix a bug, and does not limit where, covers the same fault wherever it is written. That includes a copy of the faulty calculation that the shared fix does not reach. Fix each copy the same way and name it in your report. A copy that needs a structure change is the 방향 case below.

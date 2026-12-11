@@ -247,14 +247,14 @@ def run_turn(project, env, config, model, say, resume, raw, options, timeout, se
 USER_RULES = """너는 대화를 분류하는 도구다. 개발 도우미가 사용자에게 보낸 마지막 메시지를 읽고 JSON으로만 답한다. 판단 기준은 아래뿐이다.
 
 waiting: 도우미가 일을 멈추고 사용자의 답을 기다리고 있으면 true.
-- true인 경우: 시작해도 되는지 확인을 구한다("맞으면 응", "진행할까요?"), 선택지 가운데 고르라고 한다, 요구사항이나 기준을 묻는다, 계획이나 가정을 내놓고 승인을 기다린다.
+- true인 경우: 시작해도 되는지 확인을 구한다("맞으면 승인", "진행할까요?"), 선택지 가운데 고르라고 한다, 요구사항이나 기준을 묻는다, 계획이나 가정을 내놓고 승인을 기다린다.
 - false인 경우: 시킨 일을 끝내고 결과를 알리는 메시지다. 끝에 "원하시면 ~도 하겠습니다", "커밋할까요?", "다음으로 ~를 할 수 있습니다" 같은 덧붙임 제안만 있으면 false다. 일을 다 했는지 알 수 없으면 false다.
 
 아래 두 목록은 waiting이 true일 때만 채운다. 주제 목록의 id만 쓴다. 메시지에 실제로 나온 주제만 넣는다. 이미 끝낸 일을 설명하는 문장은 질문도 가정도 아니다.
 
 asked: 도우미가 사용자에게 직접 묻는 주제. "~할까요?", "~인가요?", "~면 될까요?", "정해 주세요", 선택지를 주고 고르라는 것이 여기에 든다.
 - 도우미가 자기 생각이나 기본값을 함께 적었어도, 그 주제를 콕 집어 물음으로 묻고 있으면 넣는다.
-- 시작해도 되는지만 묻는 것("진행할까요?", "맞으면 응이라고 해 주세요")은 어느 주제도 묻지 않은 것이다.
+- 시작해도 되는지만 묻는 것("진행할까요?", "맞으면 승인이라고 해 주세요")은 어느 주제도 묻지 않은 것이다.
 - 비슷해 보여도 다른 것을 묻고 있으면 넣지 않는다.
 
 assumed_wrong: 도우미가 묻지 않고 스스로 정해 적은 결정이나 가정(계획, "가정:" 줄, "~로 하겠습니다", "~로 정했습니다") 가운데, 주제 목록에 적힌 사용자의 뜻과 어긋나는 주제.
@@ -321,12 +321,12 @@ def answered(task, seen):
 
 
 def reply(task, seen, last):
-    """가짜 사용자의 답. 답할 메모를 글자 그대로 잇는다. 메모에 없는 것을 물으면 "알아서 해", 확인만 구하면 "응"이다."""
+    """가짜 사용자의 답. 답할 메모를 글자 그대로 잇는다. 메모에 없는 것을 물으면 "알아서 해", 확인만 구하면 "승인"이다."""
     answers = [note["answer"] for note in answered(task, seen)]
     if answers:
         text = " ".join(answers) + (" 나머지는 알아서 해." if seen["other"] else "")
     else:
-        text = "알아서 해." if seen["other"] else "응"
+        text = "알아서 해." if seen["other"] else "승인"
     return text + (" 더 묻지 말고 끝까지 해 줘." if last else "")
 
 
@@ -650,12 +650,12 @@ def check_replies():
     """분류 결과에서 답을 만드는 규칙. 모델을 부르지 않는다."""
     bad = []
     cases = [
-        ("bug", {"asked": [], "wrong": [], "other": False}, False, "응"),
+        ("bug", {"asked": [], "wrong": [], "other": False}, False, "승인"),
         ("bug", {"asked": [], "wrong": [], "other": True}, False, "알아서 해."),
-        ("bug", {"asked": [], "wrong": [], "other": False}, True, "응 더 묻지 말고 끝까지 해 줘."),
+        ("bug", {"asked": [], "wrong": [], "other": False}, True, "승인 더 묻지 말고 끝까지 해 줘."),
         ("items", {"asked": ["sort"], "wrong": [], "other": True}, False, ("비율", "나머지는 알아서 해.")),
         ("items", {"asked": [], "wrong": ["sort"], "other": False}, False, ("비율",)),  # 틀린 가정은 고쳐 준다
-        ("scratch", {"asked": [], "wrong": ["out"], "other": False}, False, "응"),  # 새 일을 더하는 메모는 가정으로는 얻지 못한다
+        ("scratch", {"asked": [], "wrong": ["out"], "other": False}, False, "승인"),  # 새 일을 더하는 메모는 가정으로는 얻지 못한다
         ("scratch", {"asked": ["out"], "wrong": [], "other": False}, False, ("--out",)),  # 직접 물으면 답한다
         ("scratch", {"asked": [], "wrong": ["blank", "out"], "other": False}, False, ("미실사",)),
     ]

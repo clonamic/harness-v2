@@ -6,7 +6,7 @@
       "turns": [
         "몇 가지만 손봐 줘. config.py의 CURRENCY를 KRW 말고 원으로 바꾸고, ledger.py에 금액이 제일 큰 항목 하나를 돌려주는 largest(entries)를 추가해 줘. cli.py에는 그걸 보여 주는 largest 명령을 붙이는데, 붙이는 김에 summary 도움말에 '합게'라고 오타 난 것도 고쳐 줘. test_ledger.py에 largest 테스트 하나 넣고, README 사용법에도 largest 예시를 한 줄 넣어 줘. 넣으면서 CHANGELOG.md 맨 위에 0.4.0 항목도 만들어 두고.",
         {
-          "say": "응",
+          "say": "승인",
           "if": "confirm"
         }
       ],

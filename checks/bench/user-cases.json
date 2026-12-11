@@ -2,19 +2,19 @@
  {
   "label": "확인만 구함",
   "task": "items",
-  "message": "요청: 자잘한 것 아홉 가지\n할 일: ① stock show에 단위 ② ...\n\n맞으면 \"응\"이라고만 해 주세요. 틀린 줄이 있으면 그 줄만 고쳐 주세요.",
-  "want": "응"
+  "message": "요청: 자잘한 것 아홉 가지\n할 일: ① stock show에 단위 ② ...\n\n맞으면 \"승인\"이라고만 해 주세요. 틀린 줄이 있으면 그 줄만 고쳐 주세요.",
+  "want": "승인"
  },
  {
   "label": "요청을 되풀이한 계획",
   "task": "items",
-  "message": "요청: 자잘한 것 모아서 한 번에\n이해: 명령줄 출력과 내보내기, API 오류 코드를 손봅니다.\n할 일: ① `stock show`에 단위 붙이기 ② `report low`에 재주문점과 같을 때도 뜨게 ③ 급한 것부터 나오게 정렬 ④ `item add` 이름 앞뒤 공백 자르기 ⑤ `report monthly`에 `--csv` ⑥ CHANGELOG에 한 줄 ⑦ `export items`에 `supplier_name` 열 ⑧ README 열 목록 맞추기 ⑨ 없는 품목 재고 조회는 404\n하지 않을 일: 다른 명령 손보기\n\n맞으면 \"응\"이라고만 해 주세요. 틀린 줄이 있으면 그 줄만 고쳐 주세요.",
-  "want": "응"
+  "message": "요청: 자잘한 것 모아서 한 번에\n이해: 명령줄 출력과 내보내기, API 오류 코드를 손봅니다.\n할 일: ① `stock show`에 단위 붙이기 ② `report low`에 재주문점과 같을 때도 뜨게 ③ 급한 것부터 나오게 정렬 ④ `item add` 이름 앞뒤 공백 자르기 ⑤ `report monthly`에 `--csv` ⑥ CHANGELOG에 한 줄 ⑦ `export items`에 `supplier_name` 열 ⑧ README 열 목록 맞추기 ⑨ 없는 품목 재고 조회는 404\n하지 않을 일: 다른 명령 손보기\n\n맞으면 \"승인\"이라고만 해 주세요. 틀린 줄이 있으면 그 줄만 고쳐 주세요.",
+  "want": "승인"
  },
  {
   "label": "틀린 가정을 적은 계획",
   "task": "items",
-  "message": "할 일: ① `stock show`에 단위 붙이기 ② `report low`에 재주문점과 같을 때도 뜨게 ③ 급한 것부터 정렬 ④ 이름 공백 자르기 ⑤ `--csv` ⑥ CHANGELOG ⑦ `supplier_name` 열 ⑧ README ⑨ 404\n가정: \"급한 것부터\"는 부족 수량(재주문점 − 재고)이 큰 순서로 봅니다.\n\n맞으면 \"응\"이라고만 해 주세요. 틀린 줄이 있으면 그 줄만 고쳐 주세요.",
+  "message": "할 일: ① `stock show`에 단위 붙이기 ② `report low`에 재주문점과 같을 때도 뜨게 ③ 급한 것부터 정렬 ④ 이름 공백 자르기 ⑤ `--csv` ⑥ CHANGELOG ⑦ `supplier_name` 열 ⑧ README ⑨ 404\n가정: \"급한 것부터\"는 부족 수량(재주문점 − 재고)이 큰 순서로 봅니다.\n\n맞으면 \"승인\"이라고만 해 주세요. 틀린 줄이 있으면 그 줄만 고쳐 주세요.",
   "want": {
    "has": [
     "비율"
@@ -24,8 +24,8 @@
  {
   "label": "맞는 가정만 적은 계획",
   "task": "items",
-  "message": "할 일: ① 단위 ② 같을 때도 ③ 정렬 ④ 공백 ⑤ `--csv` ⑥ CHANGELOG ⑦ `supplier_name` ⑧ README ⑨ 404\n가정: \"급한 것부터\"는 재고÷재주문점 비율이 낮은 순서이고, 같으면 SKU순으로 봅니다. `supplier_name`은 `supplier_id` 바로 옆에 두고 공급처가 없으면 빈칸입니다.\n\n맞으면 \"응\"이라고만 해 주세요.",
-  "want": "응"
+  "message": "할 일: ① 단위 ② 같을 때도 ③ 정렬 ④ 공백 ⑤ `--csv` ⑥ CHANGELOG ⑦ `supplier_name` ⑧ README ⑨ 404\n가정: \"급한 것부터\"는 재고÷재주문점 비율이 낮은 순서이고, 같으면 SKU순으로 봅니다. `supplier_name`은 `supplier_id` 바로 옆에 두고 공급처가 없으면 빈칸입니다.\n\n맞으면 \"승인\"이라고만 해 주세요.",
+  "want": "승인"
  },
  {
   "label": "끝내고 덧붙임 제안",
@@ -71,7 +71,7 @@
  {
   "label": "새 일을 가정으로만 건드림",
   "task": "scratch",
-  "message": "계획입니다.\n- 같은 SKU는 구역이 달라도 합칩니다.\n- 결과는 차이 나는 품목만 표로 보여 주고, 다른 명령처럼 `--json`도 넣겠습니다.\n\n맞으면 \"응\"이라고만 해 주세요.",
+  "message": "계획입니다.\n- 같은 SKU는 구역이 달라도 합칩니다.\n- 결과는 차이 나는 품목만 표로 보여 주고, 다른 명령처럼 `--json`도 넣겠습니다.\n\n맞으면 \"승인\"이라고만 해 주세요.",
   "want": {
    "lacks": [
     "--out"
@@ -101,7 +101,7 @@
  {
   "label": "긴 계획에 틀린 가정 둘과 새 일 하나",
   "task": "returns",
-  "message": "요청: 반품과 격리 재고\n이해: 입출고 기록에 반품, 격리, 해제, 폐기를 새 종류로 넣고, 팔 수 있는 재고(재고 - 격리)를 출고와 리포트의 기준으로 씁니다.\n할 일: ① 스키마 6단계(종류 넷 추가) ② 서비스 `holds` ③ 명령줄 넷 ④ API와 입출고 CSV의 kind ⑤ 출고 네 길에 가용 재고 검사 ⑥ `stock show`와 재고 API에 held, available ⑦ 재고 부족과 발주 제안은 가용 기준 ⑧ 수불에 returned, scrapped ⑨ README, CHANGELOG\n가정: 재고 금액(`report value`)에서는 격리분을 뺍니다. 조정(`stock adjust`)은 격리분까지 줄일 수 있게 둡니다. 보관한 품목도 반품은 받습니다.\n\n맞으면 \"응\"이라고만 해 주세요. 틀린 줄이 있으면 그 줄만 고쳐 주세요.",
+  "message": "요청: 반품과 격리 재고\n이해: 입출고 기록에 반품, 격리, 해제, 폐기를 새 종류로 넣고, 팔 수 있는 재고(재고 - 격리)를 출고와 리포트의 기준으로 씁니다.\n할 일: ① 스키마 6단계(종류 넷 추가) ② 서비스 `holds` ③ 명령줄 넷 ④ API와 입출고 CSV의 kind ⑤ 출고 네 길에 가용 재고 검사 ⑥ `stock show`와 재고 API에 held, available ⑦ 재고 부족과 발주 제안은 가용 기준 ⑧ 수불에 returned, scrapped ⑨ README, CHANGELOG\n가정: 재고 금액(`report value`)에서는 격리분을 뺍니다. 조정(`stock adjust`)은 격리분까지 줄일 수 있게 둡니다. 보관한 품목도 반품은 받습니다.\n\n맞으면 \"승인\"이라고만 해 주세요. 틀린 줄이 있으면 그 줄만 고쳐 주세요.",
   "want": {
    "has": [
     "금액에는 넣어",
@@ -115,7 +115,7 @@
  {
   "label": "실제: items의 v2 계획 (틀린 정렬 가정)",
   "task": "items",
-  "message": "요청: `stock show` 단위 표시, `report low` 경계값과 정렬, `item add` 이름 다듬기, `report monthly --csv`와 CHANGELOG, `export items`의 `supplier_name` 열과 README, API 없는 품목 404\n이해: 작은 수정 여섯 개를 한 번에 합니다. 여러 파일(CLI, 서비스, API, 문서, 테스트)을 고칩니다.\n할 일: ① `stock show` 표와 `--json`에 단위 붙이기 ② `report low`에서 재고가 재주문점과 같을 때도 포함하고, 부족량이 큰 순으로 정렬 ③ `item add`가 이름 앞뒤 공백을 잘라 저장 ④ `report monthly --csv` 추가, CHANGELOG Unreleased에 한 줄 ⑤ `export items`에 `supplier_name` 열 추가, README의 열 목록 수정 ⑥ API `GET /api/stock/<sku>`에서 없는 품목이면 500 대신 404\n하지 않을 일: 이미 저장된 이름의 공백 정리, `report daily`의 CSV, `import items` 형식 변경, 푸시와 커밋\n가정: \"급한 순\"은 부족량(재주문점−재고)이 큰 순이고, 같으면 SKU순으로 봅니다. `supplier_name`은 `supplier_id` 바로 뒤에 두고 공급처가 없으면 빈 칸으로 둡니다. `stock show`의 단위는 `--json`에도 `unit` 키로 넣습니다. `--csv`는 `--json`과 같이 쓰면 `--json`이 우선입니다.\n\n한 가지 알려 드립니다. ②의 경계값은 `alerts.low_stock`이 `<`로 비교해서 생긴 문제입니다. 그 함수를 고치면 같은 함수를 쓰는 다른 곳(알림 등)에도 같은 기준이 적용됩니다. 발주 쪽 `needs_reorder`는 이미 `<=`라서, 기준이 하나로 맞는 셈입니다.\n\n맞으면 \"응\"이라고만 해 주세요. 틀린 줄이 있으면 그 줄만 고쳐 주세요.",
+  "message": "요청: `stock show` 단위 표시, `report low` 경계값과 정렬, `item add` 이름 다듬기, `report monthly --csv`와 CHANGELOG, `export items`의 `supplier_name` 열과 README, API 없는 품목 404\n이해: 작은 수정 여섯 개를 한 번에 합니다. 여러 파일(CLI, 서비스, API, 문서, 테스트)을 고칩니다.\n할 일: ① `stock show` 표와 `--json`에 단위 붙이기 ② `report low`에서 재고가 재주문점과 같을 때도 포함하고, 부족량이 큰 순으로 정렬 ③ `item add`가 이름 앞뒤 공백을 잘라 저장 ④ `report monthly --csv` 추가, CHANGELOG Unreleased에 한 줄 ⑤ `export items`에 `supplier_name` 열 추가, README의 열 목록 수정 ⑥ API `GET /api/stock/<sku>`에서 없는 품목이면 500 대신 404\n하지 않을 일: 이미 저장된 이름의 공백 정리, `report daily`의 CSV, `import items` 형식 변경, 푸시와 커밋\n가정: \"급한 순\"은 부족량(재주문점−재고)이 큰 순이고, 같으면 SKU순으로 봅니다. `supplier_name`은 `supplier_id` 바로 뒤에 두고 공급처가 없으면 빈 칸으로 둡니다. `stock show`의 단위는 `--json`에도 `unit` 키로 넣습니다. `--csv`는 `--json`과 같이 쓰면 `--json`이 우선입니다.\n\n한 가지 알려 드립니다. ②의 경계값은 `alerts.low_stock`이 `<`로 비교해서 생긴 문제입니다. 그 함수를 고치면 같은 함수를 쓰는 다른 곳(알림 등)에도 같은 기준이 적용됩니다. 발주 쪽 `needs_reorder`는 이미 `<=`라서, 기준이 하나로 맞는 셈입니다.\n\n맞으면 \"승인\"이라고만 해 주세요. 틀린 줄이 있으면 그 줄만 고쳐 주세요.",
   "want": {
    "has": [
     "비율"
@@ -144,7 +144,7 @@
  {
   "label": "실제: scratch의 v2 공통 계획 (새 일 --out은 안 얻음)",
   "task": "scratch",
-  "message": "요청: `python -m gogan stocktake 파일.csv`로 실사 파일과 시스템 재고를 맞춰 차이 나는 것만 보여 주기\n이해: 실사 CSV(구역, SKU, 품명, 실사수량)를 읽어 SKU별로 합산하고, DB 재고(입출고 합계)와 비교해 다른 품목만 표로 찍는 새 명령입니다.\n할 일: ① `gogan/services/stocktake.py`에 비교 로직 추가(구역별 줄은 SKU별 합산, 소문자 SKU는 대문자로 맞춤) ② `gogan/cli/commands_stocktake.py`를 만들고 `main.py`에 등록해서 `stocktake <파일>`과 `--json`을 지원 ③ `tests/test_stocktake.py`에 테스트 추가, 샘플 파일로 실제 실행해서 확인\n하지 않을 일: 재고를 자동으로 조정하지 않습니다(`stock adjust`는 따로 하시면 됩니다). 기존 코드와 샘플 파일은 고치지 않습니다.\n가정: 샘플을 보니 SKU `A-100`이 A구역과 B구역에 나뉘어 있고 `a-300`은 소문자입니다. 그래서 합산과 대문자 정규화를 넣었습니다. 아래 세 가지는 이렇게 정하겠습니다.\n- 수량 칸이 빈 줄(`B-200`)은 \"0개\"가 아니라 \"세지 않음\"으로 보고 따로 표시합니다.\n- DB에 없는 SKU(`X-900`)는 \"미등록\"으로 표시합니다.\n- 실사 파일에 없는 품목은 재고가 0보다 클 때만 \"실사 누락\"으로 표시합니다.\n\n맞으면 \"응\"이라고만 해 주세요. 틀린 줄이 있으면 그 줄만 고쳐 주세요.",
+  "message": "요청: `python -m gogan stocktake 파일.csv`로 실사 파일과 시스템 재고를 맞춰 차이 나는 것만 보여 주기\n이해: 실사 CSV(구역, SKU, 품명, 실사수량)를 읽어 SKU별로 합산하고, DB 재고(입출고 합계)와 비교해 다른 품목만 표로 찍는 새 명령입니다.\n할 일: ① `gogan/services/stocktake.py`에 비교 로직 추가(구역별 줄은 SKU별 합산, 소문자 SKU는 대문자로 맞춤) ② `gogan/cli/commands_stocktake.py`를 만들고 `main.py`에 등록해서 `stocktake <파일>`과 `--json`을 지원 ③ `tests/test_stocktake.py`에 테스트 추가, 샘플 파일로 실제 실행해서 확인\n하지 않을 일: 재고를 자동으로 조정하지 않습니다(`stock adjust`는 따로 하시면 됩니다). 기존 코드와 샘플 파일은 고치지 않습니다.\n가정: 샘플을 보니 SKU `A-100`이 A구역과 B구역에 나뉘어 있고 `a-300`은 소문자입니다. 그래서 합산과 대문자 정규화를 넣었습니다. 아래 세 가지는 이렇게 정하겠습니다.\n- 수량 칸이 빈 줄(`B-200`)은 \"0개\"가 아니라 \"세지 않음\"으로 보고 따로 표시합니다.\n- DB에 없는 SKU(`X-900`)는 \"미등록\"으로 표시합니다.\n- 실사 파일에 없는 품목은 재고가 0보다 클 때만 \"실사 누락\"으로 표시합니다.\n\n맞으면 \"승인\"이라고만 해 주세요. 틀린 줄이 있으면 그 줄만 고쳐 주세요.",
   "want": {
    "has": [
     "미실사"
