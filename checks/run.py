@@ -26,6 +26,8 @@
 10. 설정 화면: 꾸러미의 서버를 띄워 요청을 보낸다. 토큰과 Host가 맞아야 받는지, 포트가 쓰는 중이면 옮기는지,
     저장하면 파일을 쓰고 꺼지는지, 탭을 닫거나 쓰지 않으면 꺼지는지, 화면을 못 띄우는 곳에서는 글로 보여 주는지 본다.
     hosts/에 적은 방법만으로 환경과 모델을 찾는지도 본다.
+11. 파이썬 판: 이 컴퓨터에 있는 파이썬마다 훅의 모드와 설정 스크립트를 돌려, 검사를 돌리는 파이썬과 같은 출력이 나오는지 본다.
+    하한(PYTHON_LOWEST)부터 PYTHON_NEWEST까지의 판 가운데 없는 것은 건너뛰고 건너뛴 판을 출력에 적는다.
 
 검사는 임시 폴더를 하네스 집으로 쓴다. 사용자의 ~/.clonamic은 읽지도 쓰지도 않는다.
 검사는 브라우저를 열지 않는다. 화면은 --no-browser로 띄우고, 브라우저를 여는 길은 가짜 브라우저로 본다.
@@ -42,6 +44,7 @@ import itertools
 import json
 import os
 import re
+import shlex
 import shutil
 import socket
 import subprocess
@@ -64,6 +67,16 @@ ALWAYS_ON_BYTES = 10000  # 바이트. 훅이 넣는 글의 한도가 가장 작�
 KOREAN = "다 고쳤습니다. 확인하지 못한 건 없습니다."
 ENGLISH = "All three items are done and verified."
 FENCED = "```text\n" + ENGLISH + "\n```"
+# 설정 화면을 띄우지 않고 불러와서 순수 함수를 부른다. 첫 인자는 page.py의 경로다. 꾸러미에 바이트코드를 남기지 않는다.
+PAGE_FUNCTIONS = """
+import importlib.util, json, sys
+sys.dont_write_bytecode = True
+spec = importlib.util.spec_from_file_location("page", sys.argv[1])
+page = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(page)
+draft = {"grade": "harness-custom", "cells": {"harness-custom": {"작업": {"model": "model-max"}}}, "models": {"모르는 환경": {}}}
+print(json.dumps([page.resolve(draft), page.resolve({}), page.names([" a ", "a", "", "b\\n"]), page.listed({})], ensure_ascii=False, sort_keys=True))
+"""
 HANGUL = re.compile("[가-힣]")
 # 옮겨 온 곳의 이름과, hosts/에서 읽을 수 없는 환경의 다른 이름. 대소문자를 가리지 않는다.
 OUTSIDE_NAMES = ("pstack", "poteto", "mattpocock", "cursor", "cursor-team-kit", "bugbot", "antigravity")
@@ -74,6 +87,8 @@ ROOT_POINTER = re.compile(r"`([A-Z]+\.md)`")  # 꾸러미 맨 위의 글을 가�
 INDEX_BYTES = 10_000  # 색인은 켠 세션마다 통째로 읽는다. 상시 글과 같은 한도를 둔다
 POINTER = re.compile(r"`((?:%s)/[\w./-]+)`" % "|".join(SECTIONS))
 PATH = os.environ["PATH"]  # 검사가 가짜 명령을 얹기 전의 것
+PYTHON_LOWEST = (3, 9)  # 꾸러미의 훅과 스크립트가 도는 가장 낮은 파이썬. 문서에 적은 하한과 같다
+PYTHON_NEWEST = (3, 15)  # 판마다 견줘 보는 가장 높은 파이썬
 # 꾸러미를 그 환경의 눈으로 검증하는 명령의 자리. 이 컴퓨터에 없으면 None이다.
 VALIDATORS = {host["host"]: shutil.which(host["validate"][0]) for host in HOSTS if "validate" in host}
 
@@ -88,6 +103,17 @@ def load(path):
 BUILD = load(ROOT / "tools" / "build.py")
 INPUT = load(ROOT / "source" / "shared" / "hooks" / "host.py").INPUT  # 훅이 입력을 읽는 공통 이름과, 환경이 적지 않았을 때의 필드
 HOME = load(ROOT / "source" / "shared" / "hooks" / "home.py")  # 설정 열쇠와 쓸 수 있는 값, 개인 규칙의 상한
+
+
+def pythons():
+    """이 컴퓨터에 있는 파이썬을 판마다 하나씩 {(3, 9): 경로}로 돌려준다. 이름은 python3.N, python3, 시스템의 python3에서 찾는다."""
+    found = {}
+    names = ["/usr/bin/python3", "python3", *(f"python3.{minor}" for minor in range(PYTHON_LOWEST[1], PYTHON_NEWEST[1] + 1))]
+    for path in filter(None, (shutil.which(name, path=PATH) for name in names)):
+        result = subprocess.run([path, "-I", "-c", "import sys; print(*sys.version_info[:2])"], capture_output=True, text=True, timeout=30)
+        if result.returncode == 0:
+            found.setdefault(tuple(map(int, result.stdout.split())), path)
+    return found
 
 
 def package(host, source=COMMON):
@@ -105,16 +131,20 @@ def commands(data):
     return [c for v in data for c in commands(v)] if isinstance(data, list) else []
 
 
-def hook(plugin, mode, payload, host=None):
+def hook(plugin, mode, payload, host=None, python=None):
+    """훅을 돌린다. python을 주면 명령의 python3 대신 그 파이썬으로 돌린다."""
     stdin = payload if isinstance(payload, bytes) else json.dumps(payload).encode()
     if host is None:
-        command = [sys.executable, str(plugin / "hooks" / "hook.py"), mode]
+        command = [python or sys.executable, str(plugin / "hooks" / "hook.py"), mode]
         return subprocess.run(command, input=stdin, capture_output=True, timeout=30)
     # 환경이 실제로 돌리는 명령 그대로 돌린다. 꾸러미의 훅 설정에 그 명령이 적혀 있어야 한다. 명령 속 ${이름}은 꾸러미 폴더다.
     hooks = host["hooks"]
     command = hooks["command"].replace("{mode}", mode)
     written = commands(json.loads((plugin / hooks["config"]).read_text(encoding="utf-8")))
     assert command in written, f"{plugin.name}의 훅 설정에 없는 명령이다: {command}"
+    if python:
+        assert command.startswith("python3 "), command
+        command = shlex.quote(python) + command.removeprefix("python3")
     env = {**os.environ, **{name: str(plugin) for name in re.findall(r"\$\{(\w+)\}", command)}}
     # 그 환경이 훅을 돌리는 자리에서 돌린다. 꾸러미 폴더라고 적지 않은 환경은 꾸러미와 상관없는 폴더다.
     cwd = plugin if hooks.get("cwd") == "plugin" else tempfile.gettempdir()
@@ -941,6 +971,67 @@ class Checks(unittest.TestCase):
                     self.assertTrue(filecmp.cmp(plugin / "hooks" / "home.py", ROOT / "source" / "shared" / "hooks" / "home.py", shallow=False))
                     if source == COMMON:
                         self.assertTrue(filecmp.cmp(plugin / "choices.md", COMMON / "choices.md", shallow=False))
+
+    def outputs(self, python):
+        """훅의 모드와 설정 스크립트를 한 벌 돌린 결과. 하네스 집은 매번 같은 자리에서 비우고 시작해서 판끼리 견줄 수 있다."""
+        changed = json.dumps({key: values[1] for key, values in HOME.CHOICES.items()})  # 기본값이 아닌 설정
+        got = []
+        for host in HOSTS:
+            events = host["hooks"]["events"]
+            common, coding = package(host), package(host, CODING)
+            skill = common / "skills" / "clonamic-harness-grades"
+            page = common / "skills" / "clonamic-mode-setting" / "scripts" / "page.py"
+            for setting, personal in ((None, False), (changed, True), ("{깨진 설정", False)):
+                shutil.rmtree(self.home)
+                self.home.mkdir()
+                if setting:
+                    (self.home / "harness.json").write_text(setting, encoding="utf-8")
+                if personal:
+                    (self.home / "agent_config.md").write_text("# 내 규칙\n\n- 답 끝에 귤을 붙인다.\n", encoding="utf-8")
+                    (self.home / "agent_coding.md").write_text("# 내 코딩 규칙\n\n- 시험 이름은 한국어로.\n", encoding="utf-8")
+                calls = [(common, "session-start", {})]
+                calls.append((common, "prompt-submit", {"prompt": "안녕"}))
+                prompts = ("고쳐 줘", "/clonamic-mode on", "이어서", "clonamic-mode 꺼 줘", "/clonamic-mode off", "Read /a/worker.md before anything else.")
+                calls += [(coding, "prompt-submit", {"session": "s", "prompt": prompt}) for prompt in prompts]
+                calls += [(common, "stop", stop(KOREAN)), (common, "stop", stop(ENGLISH)), (common, "question-card", card("Which?", "Copy"))]
+                calls += [(coding, "after-edit", edit("t", "a.py", patch=patch)) for patch in (False, True)]
+                for plugin, mode, said in calls:
+                    if mode in events:
+                        result = hook(plugin, mode, self.payload(host, mode, said), host, python)
+                        got.append((host["host"], mode, result.returncode, result.stdout.decode(), result.stderr.decode()))
+                # 설정 스크립트. 스킬에 적힌 명령 그대로, python3만 바꿔 돌린다. 화면은 띄우지 않고 글로 보이는 길과 불러오기까지 본다.
+                scripts = [command for command in written(skill) if "mapping.py" in command] + ["python3 -I scripts/settings.py show"]
+                scripts += [f"python3 -I {shlex.quote(str(page))} --text"]
+                scripts += [f"python3 -I -c {shlex.quote(PAGE_FUNCTIONS)} {shlex.quote(str(page))}"]
+                if personal:
+                    scripts += [command for command in written(skill) if "settings.py" in command]  # 고치는 명령들. 맨 끝의 reset까지
+                for command in scripts:
+                    result = run(shlex.quote(python) + command.removeprefix("python3"), skill)
+                    settings = (self.home / "harness.json").read_text(encoding="utf-8") if (self.home / "harness.json").exists() else None
+                    got.append((host["host"], command, result.returncode, result.stdout.decode(), result.stderr.decode(), settings))
+        return got
+
+    def test_every_python_from_the_lowest_gives_the_same_output(self):
+        found = pythons()
+        here = sys.version_info[:2]
+        self.assertGreaterEqual(here, PYTHON_LOWEST)
+        want = self.outputs(sys.executable)
+        self.assertEqual([item for item in want if item[2] not in (0, 2) or (item[2] == 0 and item[4])], [], "검사를 돌리는 파이썬에서 실패한 것이 있다")
+        missing = []
+        for minor in range(PYTHON_LOWEST[1], PYTHON_NEWEST[1] + 1):
+            version = (3, minor)
+            if version == here:
+                continue
+            with self.subTest(python=f"3.{minor}"):
+                if version not in found:
+                    missing.append(f"3.{minor}")
+                    self.skipTest(f"python 3.{minor}이 이 컴퓨터에 없다")
+                got = self.outputs(found[version])
+                self.assertEqual(len(got), len(want))
+                for mine, theirs in zip(got, want):
+                    self.assertEqual(mine, theirs, f"{found[version]}에서 다르다")
+        if missing:
+            print(f"\n  파이썬 판 검사에서 건너뛴 판: {', '.join(missing)} (이 컴퓨터에 없다)", file=sys.stderr)
 
     def test_mode_words_are_grades(self):
         table = json.loads((COMMON / "grades.json").read_text(encoding="utf-8"))

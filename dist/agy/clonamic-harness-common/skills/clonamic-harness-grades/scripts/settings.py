@@ -154,7 +154,9 @@ def rows(settings, grade, host=None):
     base = TABLE["grades"].get(grade) or TABLE["grades"][TABLE["default"]]
     facts = HOSTS.get(host, {})
     names = facts.get("models", {}) | settings["models"].get(host, {})
-    for slot, model in zip(TABLE["slots"], base, strict=True):
+    if len(base) != len(TABLE["slots"]):  # 등급 표의 한 줄은 자리마다 한 칸이다. 3.9에는 zip의 strict가 없어서 따로 본다
+        raise ValueError(f"등급 표의 {grade} 줄이 자리 수와 다르다")
+    for slot, model in zip(TABLE["slots"], base):
         cell = {"model": model, "effort": slot["effort"]} | settings["cells"].get(grade, {}).get(slot["name"], {})
         yield {
             "slot": slot["name"],
