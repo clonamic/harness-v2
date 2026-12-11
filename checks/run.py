@@ -28,6 +28,7 @@
     hosts/에 적은 방법만으로 환경과 모델을 찾는지도 본다.
 11. 파이썬 판: 이 컴퓨터에 있는 파이썬마다 훅의 모드와 설정 스크립트를 돌려, 검사를 돌리는 파이썬과 같은 출력이 나오는지 본다.
     하한(PYTHON_LOWEST)부터 PYTHON_NEWEST까지의 판 가운데 없는 것은 건너뛰고 건너뛴 판을 출력에 적는다.
+12. 판 번호: VERSION 한 곳에만 있고, 네 환경의 두 꾸러미 매니페스트, README 첫머리, 변경 기록(CHANGELOG.md)의 맨 위 판이 그 번호와 같은지 본다.
 
 검사는 임시 폴더를 하네스 집으로 쓴다. 사용자의 ~/.clonamic은 읽지도 쓰지도 않는다.
 검사는 브라우저를 열지 않는다. 화면은 --no-browser로 띄우고, 브라우저를 여는 길은 가짜 브라우저로 본다.
@@ -86,6 +87,9 @@ LISTS = {"principles": "PRINCIPLES.md", "playbooks": "PLAYBOOKS.md", "methods": 
 ROOT_POINTER = re.compile(r"`([A-Z]+\.md)`")  # 꾸러미 맨 위의 글을 가리키는 경로
 INDEX_BYTES = 10_000  # 색인은 켠 세션마다 통째로 읽는다. 상시 글과 같은 한도를 둔다
 POINTER = re.compile(r"`((?:%s)/[\w./-]+)`" % "|".join(SECTIONS))
+VERSION_FILE = ROOT / "VERSION"  # 판 번호의 원본. 빌드가 모든 꾸러미의 매니페스트에 넣는다
+SEMVER = re.compile(r"\d+\.\d+\.\d+")
+RELEASE = re.compile(r"^## (\d+\.\d+\.\d+) - (\d{4}-\d{2}-\d{2})$", re.M)  # 변경 기록의 판 머리
 PATH = os.environ["PATH"]  # 검사가 가짜 명령을 얹기 전의 것
 PYTHON_LOWEST = (3, 9)  # 꾸러미의 훅과 스크립트가 도는 가장 낮은 파이썬. 문서에 적은 하한과 같다
 PYTHON_NEWEST = (3, 15)  # 판마다 견줘 보는 가장 높은 파이썬
@@ -469,7 +473,29 @@ class Checks(unittest.TestCase):
                     # 매니페스트는 그 환경이 읽는 자리 한 곳에만 있다. 다른 자리에 하나 더 있으면 그쪽을 읽고 훅을 놓치는 환경이 있다.
                     self.assertEqual([name for name in files(plugin) if Path(name).name == "plugin.json"], [manifest["path"]])
                     written = json.loads((plugin / manifest["path"]).read_text(encoding="utf-8"))
+                    meta["version"] = VERSION_FILE.read_text(encoding="utf-8").strip()
                     self.assertEqual(written, {key: meta[key] for key in manifest["fields"]})
+
+    def test_one_version_reaches_every_package_and_the_readme(self):
+        # 판 번호는 VERSION 한 곳에만 적는다. 환경은 이 번호가 바뀌어야 갱신을 가져오므로, 꾸러미끼리나 README와 어긋나면 안 된다.
+        version = VERSION_FILE.read_text(encoding="utf-8").strip()
+        self.assertRegex(version, f"^{SEMVER.pattern}$")
+        for source in (COMMON, CODING):
+            self.assertNotIn("version", json.loads((source / "plugin.json").read_text(encoding="utf-8")), source.name)
+        for host in HOSTS:
+            for source in (COMMON, CODING):
+                plugin = package(host, source)
+                with self.subTest(host=host["host"], plugin=plugin.name):
+                    written = json.loads((plugin / host["manifest"]["path"]).read_text(encoding="utf-8"))
+                    self.assertEqual(written["version"], version)
+        readme = (ROOT / "README.md").read_text(encoding="utf-8")
+        self.assertIn(f"지금은 {version}", readme)
+        self.assertEqual(sorted(set(SEMVER.findall(readme.split("## ", 1)[0]))), [version], "README 첫머리에 다른 판 번호가 있다")
+        releases = RELEASE.findall((ROOT / "CHANGELOG.md").read_text(encoding="utf-8"))
+        self.assertTrue(releases, "변경 기록에 판이 없다")
+        self.assertEqual(releases[0][0], version, "변경 기록의 맨 위 판이 VERSION과 다르다")
+        self.assertEqual(len({number for number, _ in releases}), len(releases), "변경 기록에 같은 판이 둘 있다")
+        self.assertEqual([day for _, day in releases], sorted((day for _, day in releases), reverse=True), "변경 기록이 최근 판부터가 아니다")
 
     def test_marketplace_points_at_the_packages(self):
         # 마켓플레이스로 설치하는 환경은 저장소 루트의 그 파일에서 꾸러미를 찾는다. 경로가 어긋나면 설치가 깨진다.

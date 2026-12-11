@@ -8,7 +8,8 @@
 원본을 그대로 복사한 뒤, 환경에 따라 달라지는 것만 만들어 넣는다.
 환경마다 다른 것은 모두 hosts/<환경>.json에 적혀 있다. 아래에서 "없으면"이라고 적은 열쇠는 없어도 된다.
 - source/shared/. 플러그인들이 함께 쓰는 파일이다. 모든 꾸러미의 같은 자리에 들어간다.
-- 매니페스트. manifest.path에 manifest.fields만 적는다.
+- 매니페스트. manifest.path에 manifest.fields만 적는다. 판 번호(version)는 plugin.json이 아니라 저장소 맨 위의 VERSION에서 온다.
+  두 플러그인과 네 환경이 같은 번호를 쓴다. 환경은 이 번호가 오를 때만 갱신을 가져온다.
 - 훅 설정. plugin.json의 hooks에 적은 모드 가운데 그 환경의 hooks.events에 있는 것만 건다. 하나도 없으면 파일을 만들지 않는다.
   맨 위 열쇠는 hooks.root다("{plugin}"은 플러그인 이름, 없으면 "hooks").
   항목은 {"matcher", "hooks": [처리기]}다. 매처는 tool(도구 이름 표의 열쇠)이나 matcher(그대로 쓸 글)에서 온다.
@@ -35,6 +36,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 SHARED = ROOT / "source" / "shared"
+VERSION = ROOT / "VERSION"  # 판 번호의 원본. 판을 올릴 때는 이것과 CHANGELOG.md를 함께 고친다
 SKIP = shutil.ignore_patterns("plugin.json", "__pycache__", ".DS_Store")
 USER_ONLY = "user-only: true\n"
 NOTICES = ("LICENSE", "NOTICE")  # 저장소 맨 위의 라이선스와 원본 고지. MIT는 옮겨 온 글과 함께 싣기를 요구한다
@@ -100,6 +102,7 @@ def entries(source, section, names=False):
 
 def build_plugin(source, host, hosts, out_root):
     meta = json.loads((source / "plugin.json").read_text(encoding="utf-8"))
+    meta["version"] = VERSION.read_text(encoding="utf-8").strip()
     out = out_root / host["host"] / meta["name"]
     shutil.rmtree(out, ignore_errors=True)
     shutil.copytree(source, out, ignore=SKIP, copy_function=shutil.copyfile)
