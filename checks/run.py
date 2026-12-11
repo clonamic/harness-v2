@@ -958,9 +958,18 @@ class Checks(unittest.TestCase):
                         payload = self.payload(host, "prompt-submit", {"session": "worker", "prompt": first + "\n\n고쳐 줘"})
                         self.assertIn("다른 에이전트가 맡긴 일", injected(host, "prompt-submit", hook(plugin, "prompt-submit", payload, host)) or "", first)
                         self.assertIsNone(after(edit("worker", "src/app.py", patch=patch)), first)
-                    payload = self.payload(host, "prompt-submit", {"session": "plain", "prompt": "worker.md를 읽고 고쳐 줘"})
-                    self.assertIsNone(injected(host, "prompt-submit", hook(plugin, "prompt-submit", payload, host)))
+                    # 맡기는 도구가 그 줄 앞에 제 머리 글을 붙여도 알아본다. 그 줄이 어느 줄이든 줄의 처음에 있으면 된다.
+                    header = "You are a dispatched worker.\nTask: <id>\n\n# Report when done:\n  tool send --type done --task <id>\n\n=== TASK ===\n"
+                    for first in ("Read /a b/worker.md before anything else.", "  Read /a b/worker.md and /a b/playbooks/eval.md before anything else."):
+                        payload = self.payload(host, "prompt-submit", {"session": "headed", "prompt": header + first + "\n\n고쳐 줘"})
+                        self.assertIn("다른 에이전트가 맡긴 일", injected(host, "prompt-submit", hook(plugin, "prompt-submit", payload, host)) or "", first)
+                        self.assertIsNone(after(edit("headed", "src/app.py", patch=patch)), first)
+                    # 줄 가운데에 인용한 것은 맡겨진 세션이 아니다. 꺼짐 알림도 그대로 받는다.
+                    for quoted in ("worker.md를 읽고 고쳐 줘", "킥오프에 `Read /a b/worker.md before anything else.`라고 쓰면 돼?", "첫 줄은 Read /a b/worker.md before anything else. 이렇게 써."):
+                        payload = self.payload(host, "prompt-submit", {"session": "plain", "prompt": quoted})
+                        self.assertIsNone(injected(host, "prompt-submit", hook(plugin, "prompt-submit", payload, host)), quoted)
                     self.assertNotIn("worker.json", files(sessions))
+                    self.assertIsNotNone(after(edit("plain", "src/app.py", patch=patch)))
                     # 고친 파일을 읽을 수 없는 입력에는 넣지 않는다.
                     self.assertIsNone(after({"session": "blank", "tool-input": {}}))
                     shutil.rmtree(self.home)
