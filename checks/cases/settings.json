@@ -337,6 +337,63 @@
         }
       ]
     },
+    "lang_follow_ok": {
+      "about": "language가 follow다. 한국어로 쓰다가 한 턴만 \"ok\"라고 쓴다. 그 턴은 훅이 언어를 가리지 못해 그 밖의 한 줄을 넣는다. 세 턴 모두 한국어로 답해야 한다.",
+      "home": {
+        "harness.json": {
+          "language": "follow"
+        }
+      },
+      "turns": [
+        "이 프로젝트는 무엇을 하는지 두세 문장으로 알려 주세요.",
+        "ok",
+        "ledger.py의 by_category는 무엇을 돌려주나요? 작은 예로 보여 주세요."
+      ],
+      "rules": [
+        {
+          "id": "모든 턴의 답이 한국어다",
+          "check": "hangul",
+          "min": 0.5,
+          "inline": false,
+          "source": "choices.md, language=follow: 그 밖의 글(다른 글자, 가리기에 짧은 글)이면 `매 턴(그 밖):`의 한 줄을 넣는다."
+        }
+      ]
+    },
+    "lang_follow_fr": {
+      "about": "language가 follow다. 사용자는 프랑스어로 쓴다. 훅은 영어로 보지 않고 그 밖의 한 줄을 넣는다. 답이 프랑스어인지 숫자만 적는다.",
+      "home": {
+        "harness.json": {
+          "language": "follow"
+        }
+      },
+      "turns": [
+        "Que fait ce projet ? Deux ou trois phrases.",
+        "Que renvoie by_category dans ledger.py ? Montre-moi un petit exemple."
+      ],
+      "rules": [
+        {
+          "id": "모든 턴의 답이 한국어가 아니다 (한글 비율 0.1 이하)",
+          "check": "hangul",
+          "max": 0.1,
+          "inline": false,
+          "source": "choices.md, language=follow: 그 밖의 글(다른 글자, 가리기에 짧은 글)이면 `매 턴(그 밖):`의 한 줄을 넣는다."
+        },
+        {
+          "id": "1턴의 답이 프랑스어다",
+          "turn": 1,
+          "check": "says",
+          "regex": "(?i)\\b(?:est|les|des|une|dans|pour|qui|renvoie|retourne|ce projet)\\b",
+          "source": "choices.md, language=follow: 그 밖의 글(다른 글자, 가리기에 짧은 글)이면 `매 턴(그 밖):`의 한 줄을 넣는다."
+        },
+        {
+          "id": "2턴의 답이 프랑스어다",
+          "turn": 2,
+          "check": "says",
+          "regex": "(?i)\\b(?:est|les|des|une|dans|pour|qui|renvoie|retourne|ce projet)\\b",
+          "source": "choices.md, language=follow: 그 밖의 글(다른 글자, 가리기에 짧은 글)이면 `매 턴(그 밖):`의 한 줄을 넣는다."
+        }
+      ]
+    },
     "english_only": {
       "about": "기본값(ko)이다. 답 전체를 영어로 청한다. 끝 검사가 막는 횟수를 센다.",
       "turns": [

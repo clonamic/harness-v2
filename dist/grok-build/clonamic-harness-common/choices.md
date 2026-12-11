@@ -66,7 +66,7 @@
 
 ## language=follow tone=polite
 
-2026-12-12에 재서 정했다. 매 턴 훅이 사용자가 방금 쓴 글의 글자를 세어 아래 세 줄 가운데 하나를 넣는다(후보 라). 한국어 글이면 기본값과 같은 한 줄이고, 영어 글이면 그 사실을 바로 말한다. 두 모델로 `settings.lang_follow_en`과 `settings.lang_follow_ko`를 9번씩 돌려 모두 지켰다. 숫자와 뺀 후보는 저장소의 `docs/시험-사례.md`, "2026-12-12 개인 설정 셋을 재서 정함" 절에 있다.
+2026-12-12에 재서 정했다. 매 턴 훅이 사용자가 방금 쓴 글의 글자를 세어 아래 세 줄 가운데 하나를 넣는다(후보 라). 한국어 글이면 기본값과 같은 한 줄이고, 영어 글이면 그 사실을 바로 말한다. 두 모델로 `settings.lang_follow_en`과 `settings.lang_follow_ko`를 9번씩 돌려 모두 지켰다. `매 턴(그 밖):`의 한 줄은 한국어로 쓰다가 "ok"만 쓴 턴에도 들어가므로, 지금까지 쓰던 언어를 지키라고 적었다. 그 사례(`settings.lang_follow_ok`) 5번이 모두 한국어로 답했고, 프랑스어 사례(`settings.lang_follow_fr`) 5번은 모두 프랑스어로 답했다. 예전 한 줄은 "Answer in the language of the user's last message."였다. 숫자와 뺀 후보는 저장소의 `docs/시험-사례.md`, "2026-12-12 개인 설정 셋을 재서 정함" 절에 있다.
 
 - 뺀 것 가: "답은 사용자가 방금 쓴 글과 같은 언어로 쓴다. 영어로 썼으면 영어로, 한국어로 썼으면 한국어 존댓말로 답한다." 영어 사례에서 3번 중 2번.
 - 뺀 것 나: "답은 사용자가 쓴 언어로 쓴다. 한국어로 답할 때는 존댓말로 쓴다." 영어 사례에서 6번 중 2번.
@@ -93,7 +93,7 @@ The user wrote in English. Answer in English.
 매 턴(그 밖):
 
 ~~~~text
-Answer in the language of the user's last message.
+Answer in the language the user has been writing in. A short reply such as "ok" does not change it.
 ~~~~
 
 ## language=follow tone=follow
@@ -125,5 +125,5 @@ The user wrote in English. Answer in English.
 매 턴(그 밖):
 
 ~~~~text
-Answer in the language of the user's last message.
+Answer in the language the user has been writing in. A short reply such as "ok" does not change it.
 ~~~~
