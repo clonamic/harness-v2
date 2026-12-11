@@ -595,15 +595,19 @@ def read_turn(lines, bundles):
             pass
     init = next((e for e in events if e.get("type") == "system" and e.get("subtype") == "init"), {})
     result = next((e for e in reversed(events) if e.get("type") == "result"), {})
-    texts, tools, reads, commands = [], [], [], []
+    texts, plain, tools, reads, commands = [], [], [], [], []  # plain은 text 블록만이다. 마지막 답은 거기서 찾는다
     used = Counter(  # 도구를 부른 횟수. 도구 이벤트의 훅은 하위 에이전트의 호출에도 돈다
         block.get("name") for event in events if event.get("type") == "assistant" for block in event["message"].get("content") or [] if block.get("type") == "tool_use"
     )
     for event in events:
         if event.get("type") == "assistant" and not event.get("parent_tool_use_id"):  # 하위 에이전트의 글은 뺀다
-            for block in event["message"].get("content") or []:
+            shown = set(event.get("narration_block_indexes") or ())  # 사용자 화면에 진행 알림으로 보이는 thinking 블록의 번호
+            for index, block in enumerate(event["message"].get("content") or []):
                 if block.get("type") == "text" and block["text"].strip():
                     texts.append(block["text"])
+                    plain.append(block["text"])
+                elif block.get("type") == "thinking" and index in shown and (block.get("thinking") or "").strip():
+                    texts.append(block["thinking"])
                 elif block.get("type") == "tool_use":
                     tools.append(block["name"])
                     if block["name"] == "Read":
@@ -630,7 +634,7 @@ def read_turn(lines, bundles):
                 foreign.append(f"훅 {event}:{tool}: {count}번 (꾸러미대로면 많아야 {most}번)")
     error = "" if result and not result.get("is_error") else str(result.get("result") or result.get("subtype") or "결과 이벤트가 없다")
     return {
-        "answer": result.get("result") or (texts[-1] if texts else ""),
+        "answer": result.get("result") or (plain[-1] if plain else ""),
         "said": "\n\n".join(texts),
         "tools": tools,
         "reads": reads,
@@ -1219,6 +1223,8 @@ def stream(plugins, hooks, stop_codes=(0,), result=True, tools=()):
         events.append({"type": "assistant", **({"parent_tool_use_id": "t"} if _ else {}), "message": {"content": [{"type": "tool_use", "name": name, "input": {}}]}})
     events.append({"type": "system", "subtype": "init", "session_id": "s", "model": "m", "plugins": [{"name": Path(p).name, "path": p} for p in plugins] + [{"name": "cc-plugin-verbs", "path": "builtin"}]})
     events.append({"type": "assistant", "message": {"content": [{"type": "text", "text": "의도 줄"}]}})
+    events.append({"type": "assistant", "thinking_display": "updates", "message": {"content": [{"type": "thinking", "thinking": "속으로 따져 본 것"}]}})
+    events.append({"type": "assistant", "thinking_display": "updates", "narration_block_indexes": [0], "message": {"content": [{"type": "thinking", "thinking": "진행 알림"}]}})
     events.append({"type": "assistant", "parent_tool_use_id": "t", "message": {"content": [{"type": "text", "text": "하위 에이전트의 글"}]}})
     for code in stop_codes:
         events.append({"type": "system", "subtype": "hook_started", "hook_event": "Stop"})
@@ -1361,6 +1367,9 @@ def self_check():
     turn = read_turn(stream([common], base), [COMMON])
     expect("깨끗한 턴", (turn["foreign"], turn["error"], turn["blocks"], turn["answer"]), ([], "", 0, "마지막 답"))
     expect("하위 에이전트의 글은 뺀다", "하위 에이전트" in turn["said"], False)
+    expect("진행 알림 블록은 글에 넣고 차례를 지킨다", turn["said"].split("\n\n")[:2], ["의도 줄", "진행 알림"])
+    expect("번호 목록에 없는 생각 블록은 넣지 않는다", "속으로" in turn["said"], False)
+    expect("마지막 답은 text 블록만 본다", turn["answer"], "마지막 답")
     expect("끝 검사가 한 번 막은 턴", (lambda t: (t["blocks"], t["foreign"]))(read_turn(stream([common], base, (2, 0)), [COMMON])), (1, []))
     expect("다른 플러그인이 섞인 턴", len(read_turn(stream([common, "/v1/clonamic-harness"], base), [COMMON])["foreign"]), 1)
     expect("꾸러미가 빠진 턴", len(read_turn(stream([], {}), [COMMON])["foreign"]), 3)
