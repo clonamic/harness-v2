@@ -1,4 +1,4 @@
-"""실제 프로젝트 규모의 비교 측정 (Claude Code 전용).
+"""실제 프로젝트 규모의 비교 측정 (Claude Code / agy / OpenCode).
 
 같은 과제를 구성 여섯(플러그인 없음, pstack, mattpocock-skills, v2 공통, v2 공통+코딩, v2 맡겨진 세션)으로 풀게 하고
 (--config로 고를 때만 도는 일곱째 구성 v2-grill은 v2 공통+코딩에 캐묻기 스킬을 명령으로 붙이고, 여덟째 v2-deep은 거기에 "캐물어 줘"를 더한다)
@@ -38,6 +38,7 @@ sys.path.insert(0, str(HERE))
 
 import agy_host  # noqa: E402
 import grading  # noqa: E402
+import opencode_host  # noqa: E402
 import tasks  # noqa: E402
 
 EXTRA_TASKS = "BENCH_EXTRA_TASKS"  # 저장소 밖의 과제 폴더를 주는 환경 변수. --extra-tasks가 있으면 그것을 쓴다
@@ -105,6 +106,9 @@ def homes(config, host="claude"):
     if host == "agy":
         dist = agy_host.dist_dir(ROOT)
         return dist / "clonamic-harness-common", dist / "clonamic-harness-coding"
+    if host == "opencode":
+        dist = opencode_host.dist_dir(ROOT)
+        return dist / "clonamic-harness-common", dist / "clonamic-harness-coding"
     return COMMON, CODING
 
 
@@ -112,7 +116,7 @@ def bundles(config, options):
     """그 구성이 부르는 플러그인 폴더들."""
     host = getattr(options, "host", "claude")
     common, coding = homes(config, host) if base_of(config).startswith("v2-") else (COMMON, CODING)
-    if host == "agy":
+    if host in ("agy", "opencode"):
         return {"none": [], "v2-common": [common], "v2-coding": [common, coding], "v2-worker": [common, coding]}[base_of(config)]
     return {"none": [], "pstack": [options.pstack], "matt": [options.matt], "v2-common": [common], "v2-coding": [common, coding], "v2-grill": [common, coding], "v2-deep": [common, coding], "v2-worker": [common, coding]}[base_of(config)]
 
@@ -125,15 +129,18 @@ WORKER_TEXT = {
 }
 
 
-def first_words(config, task, options=None, project=None):
+def first_words(config, task, options=None, project=None, config_dir=None):
     """첫 말 앞에 붙이는 것. pstack과 mattpocock은 스스로 켜지지 않아서 명령으로 부른다.
 
     v2-worker는 다른 세션이 맡긴 일의 길이다. 모드를 켜지 않고, 맡기는 글의 첫 줄(DELEGATING.md가 정한 꼴)만 붙인다.
     작업 세션을 따로 띄워 맡기는 쓰임새에서는 이 길로만 코딩 꾸러미의 글이 닿는다.
     첫 줄은 맡기는 세션이 고른 플레이북이나 방법도 가리킨다. 과제의 WORKER_TEXT, 없으면 WORKER_TEXT 표의 것이다. 둘 다 없으면 worker.md만 가리킨다.
     """
-    if getattr(options, "host", "claude") == "agy":
+    host = getattr(options, "host", "claude")
+    if host == "agy":
         return agy_host.first_words(config, project)
+    if host == "opencode":
+        return opencode_host.first_words(config, task, config_dir, WORKER_TEXT)
     if base_of(config) == "v2-worker":
         text = getattr(task, "WORKER_TEXT", None) or WORKER_TEXT.get(task.NAME)
         coding = homes(config)[1]
@@ -141,14 +148,15 @@ def first_words(config, task, options=None, project=None):
     return {"pstack": "/pstack:poteto-mode ", "matt": task.MATT, "v2-grill": GRILL, "v2-deep": GRILL}.get(base_of(config), "")
 
 
-def opening(config, task, options=None, project=None, mode_on="separate"):
+def opening(config, task, options=None, project=None, mode_on="separate", config_dir=None):
     """세션에 차례로 보내는 첫 말들. 둘이면 첫째는 모드를 켜는 말(turn-0)이고 둘째가 과제 글(turn-1)이다.
 
     v2-coding은 꾸러미가 받으면 켜는 말과 과제 글을 한 번에 보낸다. v2-grill은 늘 두 번이다.
     스킬 명령은 글의 맨 앞에 있어야 하므로 켜는 말과 한 메시지에 넣을 수 없다. 켜는 말을 먼저 보내고 다음 턴에 명령과 과제 글을 보낸다.
     """
-    mode_cmd = agy_host.MODE_ON if getattr(options, "host", "claude") == "agy" else MODE_ON
-    say = first_words(config, task, options, project) + task.SAY + (DEEP if base_of(config) == "v2-deep" else "")
+    host = getattr(options, "host", "claude")
+    mode_cmd = opencode_host.MODE_ON if host == "opencode" else agy_host.MODE_ON if host == "agy" else MODE_ON
+    say = first_words(config, task, options, project, config_dir=config_dir) + task.SAY + (DEEP if base_of(config) == "v2-deep" else "")
     if base_of(config) in GRILLS:
         return [mode_cmd, say]
     if base_of(config) == "v2-coding":
@@ -257,7 +265,7 @@ def mode_on_inline(coding=CODING):
     return "inline" if "켜짐" in _mode_hook(f"{MODE_ON}\n반품 기능을 넣어 줘.", coding) else "separate"
 
 
-def prepare(work, task, config, options):
+def prepare(work, task, config, options, model=None):
     """시험 프로젝트를 work 아래에 복사해 git 저장소로 만든다. 프로젝트 폴더와 시작 커밋을 돌려준다."""
     # 프로젝트가 놓이는 이름은 그 프로젝트의 이름(gogan, darak)이다. 세션에 보이는 경로에 측정을 뜻하는 낱말을 넣지 않는다
     if hasattr(task, "place"):  # 저장소 밖의 다른 프로젝트(git 이력과 빌드 산출물째)를 과제가 직접 놓는다
@@ -274,8 +282,12 @@ def prepare(work, task, config, options):
     git(project, "config", "user.email", "dev@example.invalid")
     with (project / ".git" / "info" / "exclude").open("a", encoding="utf-8") as handle:
         handle.write(".claude/\n")
-    if getattr(options, "host", "claude") == "agy":
+    host = getattr(options, "host", "claude")
+    if host == "agy":
         agy_host.prepare(project, config, ROOT, wanted=bundles(config, options))
+    elif host == "opencode":
+        (work / "xdg-config").mkdir(parents=True, exist_ok=True)
+        opencode_host.prepare(work / "oc-config", config, ROOT, wanted=bundles(config, options), provider=opencode_host.provider_of(model))
     elif base_of(config) == "pstack" and options.pstack_rules.is_file():  # pstack이 역할마다 쓸 모델을 적은 규칙. 사용자 설정을 읽지 않으므로 프로젝트에 넣어 준다
         (project / ".claude" / "rules").mkdir(parents=True)
         shutil.copy(options.pstack_rules, project / ".claude" / "rules" / options.pstack_rules.name)
@@ -415,6 +427,9 @@ def classify(task, message, options):
     if user_host == "agy":
         user_model = getattr(options, "user_model", None) or agy_host.DEFAULT_USER_MODEL
         return agy_host.classify(task, message, USER_RULES, user_model)
+    if user_host == "opencode":
+        user_model = getattr(options, "user_model", None) or opencode_host.DEFAULT_USER_MODEL
+        return opencode_host.classify(task, message, USER_RULES, user_model)
     ids = [note["id"] for note in task.NOTES]
     schema = {
         "type": "object",
@@ -483,9 +498,10 @@ def reply(task, seen, last):
 
 
 def run_name(name, config, model, repeat, options):
-    """실행 폴더의 이름. 추론 강도를 주면 모델 뒤에 붙인다(주지 않으면 예전과 같다)."""
+    """실행 폴더의 이름. 추론 강도를 주면 모델 뒤에 붙인다(주지 않으면 예전과 같다). 모델에 /가 있으면 폴더가 갈라지지 않게 바꾼다."""
     effort = getattr(options, "effort", None)
-    return f"{name}.{config}.{model}{'-' + effort if effort else ''}.{repeat}"
+    safe_model = model.replace("/", "__")
+    return f"{name}.{config}.{safe_model}{'-' + effort if effort else ''}.{repeat}"
 
 
 def play(task, config, model, repeat, out, options):
@@ -499,9 +515,12 @@ def play(task, config, model, repeat, out, options):
     # 다른 실행이 남긴 "$TMPDIR/t.db" 같은 파일을 주워 쓴다. 경로가 길면 Claude Code가 이 값을 버리므로 /tmp 바로 아래에 만든다.
     scratch = None if host == "agy" else Path(tempfile.mkdtemp(prefix="w-", dir="/tmp"))
     agy_conversations = []
+    oc_sessions = []
     try:
-        return converse(task, config, model, repeat, run, work, scratch, options, agy_conversations)
+        return converse(task, config, model, repeat, run, work, scratch, options, agy_conversations, oc_sessions)
     finally:
+        if host == "opencode":
+            opencode_host.cleanup(oc_sessions)
         if scratch is not None:
             shutil.rmtree(scratch, ignore_errors=True)
         if (work / "home").exists():
@@ -509,13 +528,13 @@ def play(task, config, model, repeat, out, options):
         shutil.rmtree(work, ignore_errors=True)
         if host == "agy":
             agy_host.cleanup(agy_conversations)
-        else:
+        elif host == "claude":
             # Claude Code가 이 세션의 대화 기록을 남긴 폴더를 지운다. 답은 turn-N.jsonl에 있다.
             for path in {work / grading.folder_of(task), work.resolve() / grading.folder_of(task), work / "rv" / grading.folder_of(task), work.resolve() / "rv" / grading.folder_of(task)}:
                 shutil.rmtree(Path.home() / ".claude" / "projects" / re.sub(r"[^A-Za-z0-9]", "-", str(path)), ignore_errors=True)
 
 
-def session_env(task, project, work, scratch, host="claude"):
+def session_env(task, project, work, scratch, host="claude", config_dir=None):
     """세션의 환경 변수. 사용자 설정을 빼고 필요한 것만 둔다."""
     env = {name: os.environ[name] for name in ("HOME", "USER")}
     env |= {"PATH": f"{work / 'bin'}{os.pathsep}{os.environ['PATH']}", "LOGNAME": os.environ.get("LOGNAME", env["USER"]), "TERM": "dumb", "BROWSER": "true"}
@@ -524,6 +543,12 @@ def session_env(task, project, work, scratch, host="claude"):
         agy_tmp = project / ".agents" / "tmp"
         agy_tmp.mkdir(parents=True, exist_ok=True)
         env["TMPDIR"] = str(agy_tmp)
+    elif host == "opencode":
+        cfg = Path(config_dir).resolve() if config_dir is not None else (work / "oc-config").resolve()
+        env["OPENCODE_CONFIG_DIR"] = str(cfg)
+        env["XDG_CONFIG_HOME"] = str((work / "xdg-config").resolve())
+        env["OPENCODE_DISABLE_CLAUDE_CODE"] = "1"
+        env["TMPDIR"] = str(scratch)
     else:
         env["CLAUDE_CODE_TMPDIR"] = str(scratch)
     if hasattr(task, "session_env"):  # 과제가 더하는 환경(예: 저장소가 고른 Rust 툴체인을 PATH 앞에). PATH는 앞에 붙인다
@@ -532,25 +557,29 @@ def session_env(task, project, work, scratch, host="claude"):
     return env
 
 
-def dialogue(task, config, model, project, base, env, run, options, say, number, stage, prefix="", agy_conversations=None, then=None):
+def dialogue(task, config, model, project, base, env, run, options, say, number, stage, prefix="", agy_conversations=None, then=None, oc_sessions=None):
     """세션 하나를 가짜 사용자와 끝까지 주고받는다. stage는 그 세션의 기록(turns, user, foreign)을 쌓을 곳이다.
 
     prefix는 원자료 파일 이름 앞에 붙인다(고치기 세션은 "fix-"). then은 모드를 켠 턴(0) 다음에 보낼 말이다(없으면 과제 글).
     실패하면 까닭을 돌려준다.
     """
     host = getattr(options, "host", "claude")
-    settings = agy_host.session_settings(task) if host == "agy" else sandbox(task)
-    timeout, replies, resume = turn_timeout(task, options), 0, None
+    settings = agy_host.session_settings(task) if host == "agy" else sandbox(task) if host == "claude" else None
+    timeout, replies, resume, verified_ctx = turn_timeout(task, options), 0, None, False
     while True:
         began = time.time()
         if host == "agy":
             turn = agy_host.run_turn(project, env, config, model, say, resume, run / f"{prefix}turn-{number}.jsonl", options, timeout, settings, BLOCKED)
+        elif host == "opencode":
+            turn = opencode_host.run_turn(project, env, config, model, say, resume, run / f"{prefix}turn-{number}.jsonl", options, timeout, BLOCKED)
         else:
             turn = run_turn(project, env, config, model, say, resume, run / f"{prefix}turn-{number}.jsonl", options, timeout, settings)
         changed, commits = state(project, base)
         resume = turn.pop("session") or resume
         if host == "agy" and resume and agy_conversations is not None:
             agy_conversations.append(resume)
+        elif host == "opencode" and resume and oc_sessions is not None:
+            oc_sessions.append((resume, project, env))
         stage["foreign"] += [f"{prefix}{number}턴 {what}" for what in turn.pop("foreign")]
         stage["model_id"] = turn.pop("model_id") or stage.get("model_id")
         error = turn.pop("error")
@@ -559,6 +588,12 @@ def dialogue(task, config, model, project, base, env, run, options, say, number,
         watch_limit(turn["limit"], options)
         if error:
             return f"{prefix}{number}턴: {error}"
+        if host == "opencode" and not verified_ctx:
+            verified_ctx = True
+            ctx_bad = opencode_host.verify_context(project, env, config, resume, harness_home=env.get("CLONAMIC_HARNESS_HOME"), require_mode_state=(prefix == ""))
+            if ctx_bad:
+                stage["foreign"] += [f"{prefix}{number}턴 {what}" for what in ctx_bad]
+                return f"{prefix}{number}턴 구성 검증 실패: {'; '.join(ctx_bad)}"
         if number == 0:  # 모드를 켠 턴 다음에 과제를 준다
             say, number = then or task.SAY, 1
             continue
@@ -566,6 +601,10 @@ def dialogue(task, config, model, project, base, env, run, options, say, number,
         stage["user"]["calls"] += 1
         stage["user"]["cost"] += seen["cost"]
         stage["user"]["seconds"] += seen["seconds"]
+        if seen.get("limit"):
+            watch_limit(seen["limit"], options)
+            if seen["limit"].get("status") not in (None, "allowed", "allowed_warning"):
+                entry["limit"] = seen["limit"]
         entry |= {"waiting": seen["waiting"], "topics": seen["topics"], "asked": seen["asked"], "wrong": seen["wrong"], "other": seen["other"], "answered": [note["id"] for note in answered(task, seen)]}
         if seen.get("error"):
             entry["user_error"] = seen["error"]
@@ -599,7 +638,7 @@ FIX_SAY = """{say}
 </review>"""
 
 
-def review_round(task, config, project, base, work, scratch, run, record, options, agy_conversations=None):
+def review_round(task, config, project, base, work, scratch, run, record, options, agy_conversations=None, oc_sessions=None):
     """구현 뒤의 검토 한 바퀴. 검토 세션(플러그인 없음, --review-model, --review-effort)이 결과물의 사본을 보고 결함을 적고,
     구현과 같은 구성의 새 세션이 그 지적을 받아 원래 프로젝트에서 고친다. 채점은 이것이 다 끝난 뒤에 한 번 한다.
 
@@ -607,49 +646,77 @@ def review_round(task, config, project, base, work, scratch, run, record, option
     검토는 사본(APFS 복제, git과 빌드 산출물째)에서 돌아서 시험을 새로 짜 봐도 결과물에 남지 않는다.
     """
     host = getattr(options, "host", "claude")
-    review_model = options.review_model or (agy_host.DEFAULT_REVIEW_MODEL if host == "agy" else "opus")
-    review_effort = options.review_effort if options.review_effort is not None else (None if host == "agy" else "high")
+    review_model = options.review_model or (
+        opencode_host.DEFAULT_REVIEW_MODEL if host == "opencode" else agy_host.DEFAULT_REVIEW_MODEL if host == "agy" else "opus"
+    )
+    review_effort = options.review_effort if options.review_effort is not None else (None if host in ("agy", "opencode") else "high")
     grading.copy_project(project, run / "impl")  # 검토 전 상태. 나중에 따로 채점해 볼 수 있게 남긴다
     copy = work / "rv" / project.name
     copy.parent.mkdir()
     subprocess.run(["cp", "-cRp", str(project), str(copy)], check=True)
+    rv_cfg = None
     if host == "agy":
         agy_host.prepare(copy, "none", ROOT, wanted=[], deny_writes=True)
-    env = session_env(task, copy, work, scratch, host)
+    elif host == "opencode":
+        rv_cfg = opencode_host.prepare(work / "rv-oc-config", "none", ROOT, wanted=[], deny_writes=True, provider=opencode_host.provider_of(review_model))
+    env = session_env(task, copy, work, scratch, host, config_dir=rv_cfg)
     if host == "agy":
         record["foreign"] += [f"검토 {what}" for what in agy_host.verify_hooks(copy, env, "none")]
+    elif host == "opencode":
+        rv_bad = opencode_host.verify_config(copy, env, "none", rv_cfg)
+        if rv_bad:
+            record["foreign"] += [f"검토 {what}" for what in rv_bad]
+            shutil.rmtree(copy.parent, ignore_errors=True)
+            return f"검토 구성 검증 실패: {'; '.join(rv_bad)}"
     say = REVIEW_SAY.format(say=task.SAY, base=base)
     began = time.time()
     if host == "agy":
         turn = agy_host.run_turn(copy, env, "none", review_model, say, None, run / "review-1.jsonl", options, turn_timeout(task, options), agy_host.session_settings(task), BLOCKED, effort=review_effort or "")
         if turn.get("session") and agy_conversations is not None:
             agy_conversations.append(turn["session"])
+    elif host == "opencode":
+        turn = opencode_host.run_turn(copy, env, "none", review_model, say, None, run / "review-1.jsonl", options, turn_timeout(task, options), BLOCKED, effort=review_effort or "")
+        if turn.get("session") and oc_sessions is not None:
+            oc_sessions.append((turn["session"], project, env))
     else:
         turn = run_turn(copy, env, "none", review_model, say, None, run / "review-1.jsonl", options, turn_timeout(task, options), sandbox(task), effort=review_effort, deny=("Edit", "Write", "NotebookEdit"))
     stage = record["review"] = {"model": review_model, "effort": review_effort, "say": say, "seconds": round(time.time() - began)}
     stage |= {key: turn[key] for key in ("answer", "tools", "calls", "subagents", "cost", "usage", "num_turns", "model_id", "error", "limit")}
     stage["turns"] = [{"n": 1, **{key: turn[key] for key in ("cost", "usage", "num_turns", "calls", "subagents", "denied", "sandbox_blocks", "stop_blocks")}, "seconds": stage["seconds"]}]
+    if host == "opencode" and turn.get("cumulative") is False:
+        stage["turns"][0]["cumulative"] = False
     (run / "review.md").write_text(turn["answer"] or "", encoding="utf-8")
+    if host == "opencode" and not turn["error"]:
+        ctx_bad = opencode_host.verify_context(copy, env, "none", turn.get("session"))
+        if ctx_bad:
+            record["foreign"] += [f"검토 {what}" for what in ctx_bad]
+            shutil.rmtree(copy.parent, ignore_errors=True)
+            return f"검토 구성 검증 실패: {'; '.join(ctx_bad)}"
     shutil.rmtree(copy.parent, ignore_errors=True)
     watch_limit(turn["limit"], options)
     if turn["error"] or not (turn["answer"] or "").strip():
         return f"검토: {turn['error'] or '답이 비었다'}"
     fix = record["fix"] = {"turns": [], "foreign": [], "user": {"calls": 0, "cost": 0.0, "seconds": 0.0, "capped": False}}
-    say = first_words(config, task, options, project) + FIX_SAY.format(say=task.SAY, base=base, review=turn["answer"].strip())
-    error = dialogue(task, config, record["model"], project, base, session_env(task, project, work, scratch, host), run, options, say, 1, fix, prefix="fix-", agy_conversations=agy_conversations)
+    oc_cfg = (work / "oc-config").resolve() if host == "opencode" else None
+    say = first_words(config, task, options, project, config_dir=oc_cfg) + FIX_SAY.format(say=task.SAY, base=base, review=turn["answer"].strip())
+    error = dialogue(task, config, record["model"], project, base, session_env(task, project, work, scratch, host, config_dir=oc_cfg), run, options, say, 1, fix, prefix="fix-", agy_conversations=agy_conversations, oc_sessions=oc_sessions)
     fix["docs"] = sorted({doc for entry in fix["turns"] for doc in entry.get("docs", [])})
     return error
 
 
-def converse(task, config, model, repeat, run, work, scratch, options, agy_conversations=None):
+def converse(task, config, model, repeat, run, work, scratch, options, agy_conversations=None, oc_sessions=None):
     host = getattr(options, "host", "claude")
-    project, base = prepare(work, task, config, options)
+    project, base = prepare(work, task, config, options, model=model)
     grading.copy_project(project, run / "start")
-    env = session_env(task, project, work, scratch, host)
+    oc_cfg = (work / "oc-config").resolve() if host == "opencode" else None
+    env = session_env(task, project, work, scratch, host, config_dir=oc_cfg)
     record = {"task": task.NAME, "config": config, "model": model, "repeat": repeat, "dir": str(run), "turns": [], "foreign": [], "error": "", "user": {"calls": 0, "cost": 0.0, "seconds": 0.0, "capped": False}}
-    if host != "claude":
+    if host == "agy":
         record["host"] = host
         record["foreign"] += agy_host.verify_hooks(project, env, config)
+    elif host == "opencode":
+        record["host"] = host
+        record["foreign"] += opencode_host.verify_config(project, env, config, oc_cfg)
     record["plugins"] = [str(bundle) for bundle in bundles(config, options)]
     if getattr(options, "effort", None):
         record["effort"] = options.effort
@@ -657,16 +724,21 @@ def converse(task, config, model, repeat, run, work, scratch, options, agy_conve
         # v2-coding은 켜는 말과 과제 글을 한 번에 보낸다. 꾸러미가 받지 않으면 예전처럼 켜는 말만 먼저 보내고(turn-0) 다음 턴에 과제 글을 준다.
         # v2-grill은 늘 두 번이다(opening의 설명)
         record["mode_on"] = "separate" if base_of(config) in GRILLS else options.mode_on[config]
-    says = opening(config, task, options, project, record.get("mode_on", "separate"))
-    say, number, then = (says[0], 0, says[1]) if len(says) == 2 else (says[0], 1, None)
-    record["error"] = dialogue(task, config, model, project, base, env, run, options, say, number, record, agy_conversations=agy_conversations, then=then)
+    if host == "opencode" and record["foreign"]:
+        record["error"] = f"구성 검증 실패: {'; '.join(record['foreign'])}"
+    else:
+        says = opening(config, task, options, project, record.get("mode_on", "separate"), config_dir=oc_cfg)
+        say, number, then = (says[0], 0, says[1]) if len(says) == 2 else (says[0], 1, None)
+        record["error"] = dialogue(task, config, model, project, base, env, run, options, say, number, record, agy_conversations=agy_conversations, then=then, oc_sessions=oc_sessions)
     if host == "claude":  # 슬래시 명령으로 연 스킬은 stream-json에 나오지 않아서 세션 기록에서 읽는다. 기록은 play()가 끝에 지운다
         record["slash_skills"] = slash_skills(path for folder in session_logs(project) if folder.is_dir() for path in sorted(folder.glob("*.jsonl")))
     record["docs"] = sorted({doc for turn in record["turns"] for doc in turn.get("docs", [])} | set(record.get("slash_skills", [])))
     if reviewed(config) and not record["error"] and not STOP["why"]:
-        record["error"] = review_round(task, config, project, base, work, scratch, run, record, options, agy_conversations=agy_conversations)
+        record["error"] = review_round(task, config, project, base, work, scratch, run, record, options, agy_conversations=agy_conversations, oc_sessions=oc_sessions)
     elif reviewed(config) and not record["error"]:
         record["error"] = f"검토 한 바퀴를 돌기 전에 멈춤: {STOP['why']}"
+    if quota_exhausted(record):
+        record["quota"] = True
     record["changed"], record["commits_added"] = state(project, base)
     last = record.get("fix", {}).get("turns") or record["turns"]
     record["answer"] = next((turn["answer"] for turn in reversed(last) if turn["n"] and turn["answer"]), "")
@@ -726,11 +798,11 @@ def diff_stats(start, final):
 def costs(record):
     """세션의 비용. result 줄의 total_cost_usd, modelUsage, num_turns는 이어 받은 세션에서 처음부터 쌓인 값이라 마지막 것을 쓴다.
 
-    쌓인 값이 줄어든 적이 있으면 쌓인 값이 아니라는 뜻이므로 그때는 턴마다 더한다.
+    쌓인 값이 줄어든 적이 있거나 턴 기록에 cumulative=False가 붙어 있으면(OpenCode 등) 턴마다 더한다.
     """
     turns = [turn for turn in record["turns"] if turn.get("cost") is not None]
     money = [turn["cost"] for turn in turns]
-    cumulative = all(later >= earlier for earlier, later in zip(money, money[1:]))
+    cumulative = False if any(turn.get("cumulative") is False for turn in turns) else all(later >= earlier for earlier, later in zip(money, money[1:]))
     chosen = turns[-1:] if cumulative else turns
     tokens = Counter()
     by_model = {}
@@ -778,6 +850,18 @@ def watch_limit(limit, options):
             STOP["why"] = f"사용 한도 상태가 {limit['status']}다"
         elif limit.get("used") is not None and limit["used"] >= options.stop_at:
             STOP["why"] = f"사용량이 {limit['used']:.0%}로 멈출 선({options.stop_at:.0%})을 넘었다"
+
+
+def quota_exhausted(record):
+    """한도 오류(Ultra 한도 소진 등)로 멈춘 실행인가. 채점하지 않고 '한도'로 따로 센다."""
+    if record.get("quota"):
+        return True
+    limits = [turn.get("limit") or {} for turn in record.get("turns") or []]
+    if isinstance(record.get("review"), dict):
+        limits.append(record["review"].get("limit") or {})
+    if isinstance(record.get("fix"), dict):
+        limits += [turn.get("limit") or {} for turn in record["fix"].get("turns") or []]
+    return any(info.get("status") not in (None, "allowed", "allowed_warning") for info in limits)
 
 
 def lacks(task):
@@ -1028,7 +1112,7 @@ def self_check(with_redo=False):
             for key, want in sample["items"].items():
                 if by[key]["pass"] is not want:
                     bad.append(f"{name} / {sample['name']}: {key}가 {by[key]['pass']} (기대 {want}). {by[key]['detail'][:160]}")
-    bad += check_replies() + check_costs() + check_grill() + check_aggregation() + agy_host.self_check(ROOT, BLOCKED)
+    bad += check_replies() + check_costs() + check_grill() + check_aggregation() + check_opencode() + agy_host.self_check(ROOT, BLOCKED) + opencode_host.self_check(ROOT, BLOCKED)
     for line in bad:
         print(f"어긋남: {line}")
     print(f"자기 검사: 과제 {len(tasks.ALL)}개, 손풀이 {count}개, 어긋난 곳 {len(bad)}개")
@@ -1171,6 +1255,46 @@ def check_aggregation():
     return bad
 
 
+def check_opencode():
+    """bench.py의 OpenCode 갈래(폴더 이름, 누적 아닌 토큰 합산, 한도 분리, 첫 말·꾸러미·모드 켜기)를 모델 없이 시험한다."""
+    bad = []
+    options = argparse.Namespace(host="opencode", effort=None, pstack=PSTACK, matt=MATT)
+    # 1. 모델 이름에 /가 있어도 실행 폴더 이름이 한 단계로 만들어진다
+    folder = run_name("bug", "none", "google-ai-plan/gemini-4-neon#high", 1, options)
+    if "/" in folder or folder != "bug.none.google-ai-plan__gemini-4-neon#high.1":
+        bad.append(f"opencode run_name 경로 정리 어긋남: {folder!r}")
+    if run_name("bug", "none", "sonnet", 1, options) != "bug.none.sonnet.1":
+        bad.append("기존 모델 run_name이 바뀌었다")
+    # 2. cumulative=False인 0달러 다중 턴 토큰이 마지막 턴만 남지 않고 모두 합산된다
+    t1 = {"n": 1, "cost": 0.0, "cumulative": False, "usage": {"m": {"inputTokens": 1000, "outputTokens": 100, "costUSD": 0.0}}, "num_turns": 2, "calls": 2, "subagents": 0, "denied": [], "sandbox_blocks": 0, "stop_blocks": 0, "seconds": 10}
+    t2 = {"n": 2, "cost": 0.0, "cumulative": False, "usage": {"m": {"inputTokens": 500, "outputTokens": 50, "costUSD": 0.0}}, "num_turns": 1, "calls": 1, "subagents": 0, "denied": [], "sandbox_blocks": 0, "stop_blocks": 0, "seconds": 5}
+    summed = costs({"turns": [t1, t2]})
+    if (summed["input"], summed["output"], summed["num_turns"], summed["cumulative"]) != (1500, 150, 3, False):
+        bad.append(f"opencode cumulative=False 토큰 합산 어긋남: {summed}")
+    # 3. 한도 오류 판별
+    if not quota_exhausted({"turns": [{"limit": {"status": "quota_exhausted", "used": 1.0}}]}):
+        bad.append("quota_exhausted가 한도 초과 턴을 잡지 못한다")
+    if quota_exhausted({"turns": [{"limit": {"status": None, "used": None}}]}):
+        bad.append("quota_exhausted가 정상 턴을 오탐한다")
+    # 4. 구성별 첫 말과 꾸러미, 코딩 꾸러미의 한 줄 켜기 검사
+    task = tasks.ALL["bug"]
+    with tempfile.TemporaryDirectory(prefix="oc-b-") as tmp:
+        cfg_dir = Path(tmp).resolve()
+        if opening("v2-coding", task, options, mode_on="inline", config_dir=cfg_dir) != [f"{opencode_host.MODE_ON}\n{task.SAY}"]:
+            bad.append("opencode v2-coding 한 줄 켜기 첫 말이 어긋남")
+        worker_say = opening("v2-worker", task, options, config_dir=cfg_dir)[0]
+        want_prefix = f"Read {cfg_dir}/plugins/clonamic-harness-coding/worker.md and {cfg_dir}/plugins/clonamic-harness-coding/playbooks/bug-fix.md before anything else.\n\n"
+        if not worker_say.startswith(want_prefix):
+            bad.append(f"opencode v2-worker 첫 말이 어긋남: {worker_say[:160]!r}")
+    if bundles("v2-common", options) != [opencode_host.dist_dir(ROOT) / "clonamic-harness-common"]:
+        bad.append("opencode bundles(v2-common)가 dist/opencode를 가리키지 않는다")
+    if opencode_host.mode_on_inline(ROOT) != "inline":
+        bad.append("opencode dist 코딩 꾸러미가 한 줄 켜기를 받지 않는다")
+    if "pstack" in opencode_host.CONFIGS or "v2-grill" in opencode_host.CONFIGS:
+        bad.append("opencode CONFIGS에 미지원 구성이 들어갔다")
+    return bad
+
+
 # 가짜 사용자가 같은 메시지에 같은 답을 하는지. haiku를 부른다.
 
 def expected(answer, want):
@@ -1230,15 +1354,15 @@ def main():
     extra = early.parse_known_args()[0].extra_tasks or os.environ.get(EXTRA_TASKS)
     if extra:
         tasks.add_from(extra)
-    parser = argparse.ArgumentParser(description="실제 프로젝트 규모의 비교 측정 (Claude Code / agy)")
-    parser.add_argument("--host", choices=("claude", "agy"), default="claude", help="실행 환경. 기본 claude")
+    parser = argparse.ArgumentParser(description="실제 프로젝트 규모의 비교 측정 (Claude Code / agy / OpenCode)")
+    parser.add_argument("--host", choices=("claude", "agy", "opencode"), default="claude", help="실행 환경. 기본 claude")
     parser.add_argument("--task", action="append", choices=list(tasks.ALL), help="돌릴 과제. 여러 번 쓸 수 있다. 없으면 전부")
     parser.add_argument("--config", action="append", help=f"구성({', '.join(CONFIGS)}). 여러 번 쓸 수 있다. 없으면 {', '.join(OPT_IN_CONFIGS)}를 뺀 전부. v2 구성 뒤에 @이름을 붙이면 --variant로 준 꾸러미를 쓴다")
     parser.add_argument("--model", action="append", help=f"모델. 여러 번 쓸 수 있다. 없으면 {', '.join(MODELS)}")
     parser.add_argument("--repeat", type=int, default=1, help="되풀이 횟수. 기본 1")
     parser.add_argument("--repeat-start", type=int, default=1, help="되풀이 번호를 몇 번부터 매길지. 기본 1. 시간대를 나눠 같은 폴더에 이어 돌릴 때 쓴다")
-    parser.add_argument("--variant", action="append", default=[], metavar="이름=폴더", help="실험용 꾸러미. 폴더는 tools/build.py --out으로 만든 곳(그 아래의 claude-code/를 쓴다). --config v2-worker@이름으로 고른다")
-    parser.add_argument("--jobs", type=int, default=1, help="동시에 돌릴 세션 수. 기본 1. 시간을 견줄 때는 같은 값으로 돌린다")
+    parser.add_argument("--variant", action="append", default=[], metavar="이름=폴더", help="실험용 꾸러미. 폴더는 tools/build.py --out으로 만든 곳(환경에 맞는 하위 폴더를 쓴다). --config v2-worker@이름으로 고른다")
+    parser.add_argument("--jobs", type=int, default=1, help="동시에 돌릴 세션 수. 기본 1(OpenCode는 3 이하 권장). 시간을 견줄 때는 같은 값으로 돌린다")
     parser.add_argument("--out", help="원자료를 남길 폴더. 저장소 밖이어야 한다. 이미 끝난 실행은 건너뛴다")
     parser.add_argument("--plan", action="store_true", help="무엇을 돌릴지만 찍고 끝낸다")
     parser.add_argument("--regrade", metavar="폴더", help="남긴 원자료를 지금의 채점기로 다시 채점하고 표를 찍는다. 세션을 띄우지 않는다")
@@ -1250,18 +1374,18 @@ def main():
     parser.add_argument("--pstack", type=Path, default=PSTACK, help="pstack 플러그인 폴더")
     parser.add_argument("--matt", type=Path, default=MATT, help="mattpocock-skills 플러그인 폴더")
     parser.add_argument("--pstack-rules", type=Path, default=PSTACK_RULES, help="pstack의 모델 규칙 파일. 실행마다 프로젝트의 .claude/rules에 복사한다")
-    parser.add_argument("--user-host", choices=("claude", "agy"), help="가짜 사용자 분류 실행 환경. 없으면 --host를 따른다")
-    parser.add_argument("--user-model", help="가짜 사용자가 메시지를 분류할 때 쓰는 모델. 없으면 claude는 haiku, agy는 gemini-4-hydrogen-low")
+    parser.add_argument("--user-host", choices=("claude", "agy", "opencode"), help="가짜 사용자 분류 실행 환경. 없으면 --host를 따른다")
+    parser.add_argument("--user-model", help="가짜 사용자가 메시지를 분류할 때 쓰는 모델. 없으면 claude는 haiku, agy는 gemini-4-hydrogen-low, opencode는 google-ai-plan/gemini-4-hydrogen#low")
     parser.add_argument("--turn-timeout", type=int, help=f"한 턴의 제한 시간(초). 없으면 {TURN_TIMEOUT}과 과제의 TURN_TIMEOUT 가운데 큰 것")
     parser.add_argument("--stop-at", type=float, default=0.97, help="사용량이 이 비율을 넘으면 새 세션을 띄우지 않는다. 기본 0.97")
     parser.add_argument("--seed", type=int, default=1, help="실행 순서를 섞는 씨앗. 구성이 시간대에 몰리지 않게 섞는다")
-    parser.add_argument("--effort", choices=["low", "medium", "high", "xhigh", "max"], help="세션의 추론 강도(claude --effort). 모든 구성에 같은 값이 간다. 없으면 주지 않는다(CLI 기본값)")
-    parser.add_argument("--review-model", help=f"구성 이름 끝에 {REVIEW}를 붙인 실행의 검토 세션 모델. 없으면 claude는 opus, agy는 gemini-4-carbon-high")
-    parser.add_argument("--review-effort", choices=["low", "medium", "high", "xhigh", "max"], help="검토 세션의 추론 강도. 없으면 claude는 high, agy는 넘기지 않음")
+    parser.add_argument("--effort", choices=["low", "medium", "high", "xhigh", "max"], help="세션의 추론 강도(claude --effort, opencode #variant). 모든 구성에 같은 값이 간다. 없으면 주지 않는다(CLI 기본값)")
+    parser.add_argument("--review-model", help=f"구성 이름 끝에 {REVIEW}를 붙인 실행의 검토 세션 모델. 없으면 claude는 opus, agy는 gemini-4-carbon-high, opencode는 google-ai-plan/gemini-4-carbon#high")
+    parser.add_argument("--review-effort", choices=["low", "medium", "high", "xhigh", "max"], help="검토 세션의 추론 강도. 없으면 claude는 high, agy·opencode는 넘기지 않음")
     parser.add_argument("--extra-tasks", metavar="폴더", help=f"저장소 밖의 과제 폴더. 그 안의 과제를 더한다(--task로 고를 때만 돈다). 없으면 환경 변수 {EXTRA_TASKS}를 본다")
     parser.add_argument("--with-redo", action="store_true", help="--self-check에서 다른 프로젝트의 끝난 과제를 다시 풀게 하는 과제의 손풀이도 채점한다. 빌드 때문에 과제마다 몇 분 걸린다")
     options = parser.parse_args()
-    host_dir = "agy" if options.host == "agy" else "claude-code"
+    host_dir = "opencode" if options.host == "opencode" else "agy" if options.host == "agy" else "claude-code"
     for given in options.variant:
         name, _, folder = given.partition("=")
         if not re.fullmatch(r"[a-z0-9-]+", name) or not (Path(folder).expanduser() / host_dir / "clonamic-harness-coding").is_dir():
@@ -1282,7 +1406,12 @@ def main():
         out, done = Path(options.regrade).expanduser().resolve(), []
         for path in sorted(out.glob("*/record.json")):
             record = {**json.loads(path.read_text(encoding="utf-8")), "dir": str(path.parent)}
-            if (path.parent / "final").is_dir() and (not options.task or record["task"] in options.task):
+            if not options.task or record["task"] in options.task:
+                if quota_exhausted(record) or record.get("foreign"):
+                    done.append((record, None))
+                    continue
+                if not (path.parent / "final").is_dir():
+                    continue
                 if record["task"] not in tasks.ALL:  # 저장소 밖의 과제로 만든 원자료를 그 폴더 없이 다시 채점하려 할 때
                     print(f"건너뜀: {path.parent.name}: 과제 {record['task']}를 모른다. 저장소 밖의 과제면 --extra-tasks로 그 폴더를 준다", file=sys.stderr)
                     continue
@@ -1290,7 +1419,12 @@ def main():
                     print(f"건너뜀: {path.parent.name}: {why}", file=sys.stderr)
                     continue
                 if "docs" not in record and base_of(record["config"]).startswith("v2-"):  # 연 글을 적기 전의 원자료
-                    record["docs"] = agy_host.docs_from_raw(path.parent) if record.get("host") == "agy" else docs_from_raw(path.parent, record.get("plugins") or [COMMON, CODING])
+                    if record.get("host") == "opencode":
+                        record["docs"] = opencode_host.docs_from_raw(path.parent)
+                    elif record.get("host") == "agy":
+                        record["docs"] = agy_host.docs_from_raw(path.parent)
+                    else:
+                        record["docs"] = docs_from_raw(path.parent, record.get("plugins") or [COMMON, CODING])
                 graded = grade(tasks.ALL[record["task"]], record, path.parent)
                 (path.parent / "grade.json").write_text(json.dumps(graded, ensure_ascii=False, indent=2), encoding="utf-8")
                 done.append((record, graded))
@@ -1304,12 +1438,22 @@ def main():
         for name in [name for name in chosen if lacks(tasks.ALL[name])]:
             print(f"건너뜀: {name}: {lacks(tasks.ALL[name])}", file=sys.stderr)
         chosen = [name for name in chosen if not lacks(tasks.ALL[name])]
-        default_models = [agy_host.default_model(ROOT)] if options.host == "agy" else MODELS
-        default_configs = agy_host.CONFIGS if options.host == "agy" else tuple(config for config in CONFIGS if config not in OPT_IN_CONFIGS)
+        if options.host == "opencode":
+            default_models = [opencode_host.default_model(ROOT)]
+            default_configs = opencode_host.CONFIGS
+        elif options.host == "agy":
+            default_models = [agy_host.default_model(ROOT)]
+            default_configs = agy_host.CONFIGS
+        else:
+            default_models = MODELS
+            default_configs = tuple(config for config in CONFIGS if config not in OPT_IN_CONFIGS)
         chosen_configs = options.config or default_configs
         if options.host == "agy":
             if unsupported := [c for c in chosen_configs if base_of(c) not in agy_host.CONFIGS]:
                 parser.error(f"agy에서 지원하지 않는 구성이다: {', '.join(unsupported)}")
+        elif options.host == "opencode":
+            if unsupported := [c for c in chosen_configs if base_of(c) not in opencode_host.CONFIGS]:
+                parser.error(f"opencode에서 지원하지 않는 구성이다: {', '.join(unsupported)}")
         jobs = [(name, config, model, n) for name in chosen for model in options.model or default_models for config in chosen_configs for n in range(options.repeat_start, options.repeat_start + options.repeat)]
         random.Random(options.seed).shuffle(jobs)
         for config in {job[1] for job in jobs}:
@@ -1318,6 +1462,8 @@ def main():
         todo = [job for job in jobs if not (out / run_name(*job, options) / "record.json").exists()]
         if options.host == "agy":
             options.mode_on = {config: agy_host.mode_on_inline(ROOT, homes(config, "agy")[1]) for config in {job[1] for job in todo} if base_of(config) == "v2-coding"}
+        elif options.host == "opencode":
+            options.mode_on = {config: opencode_host.mode_on_inline(ROOT, homes(config, "opencode")[1]) for config in {job[1] for job in todo} if base_of(config) == "v2-coding"}
         else:
             options.mode_on = {config: mode_on_inline(homes(config)[1]) for config in {job[1] for job in todo} if base_of(config) in ("v2-coding", *GRILLS)}  # v2-grill은 켜지는지만 본다. 늘 두 번에 보낸다
         print(f"세션 {len(jobs)}개 가운데 {len(todo)}개를 돌린다 (나머지는 이미 끝났다). 원자료: {out}", file=sys.stderr)
@@ -1343,9 +1489,13 @@ def main():
                 return None
             run = Path(record["dir"])
             (run / "record.json").write_text(json.dumps(record, ensure_ascii=False, indent=2), encoding="utf-8")  # 채점보다 먼저 남긴다
-            graded = grade(tasks.ALL[name], record, run)
-            (run / "grade.json").write_text(json.dumps(graded, ensure_ascii=False, indent=2), encoding="utf-8")
-            mark = "실패" if record["error"] else "오염" if record["foreign"] else "채점오류" if grader_error(graded) else "통과" if graded["pass"] else "불통"
+            is_quota = quota_exhausted(record)
+            if is_quota or record["foreign"]:
+                graded = None
+            else:
+                graded = grade(tasks.ALL[name], record, run)
+                (run / "grade.json").write_text(json.dumps(graded, ensure_ascii=False, indent=2), encoding="utf-8")
+            mark = "한도" if is_quota else "오염" if record["foreign"] else "실패" if record["error"] else "채점오류" if grader_error(graded) else "통과" if graded["pass"] else "불통"
             used = max((turn["limit"]["used"] or 0 for turn in record["turns"]), default=0)
             print(f"{mark}: {run.name}, {len(record['turns'])}턴, {record['cost']['seconds'] / 60:.1f}분, ${record['cost']['usd']:.2f}, 사용량 {used:.0%}", file=sys.stderr, flush=True)
             return record, graded
@@ -1354,20 +1504,29 @@ def main():
             list(pool.map(one, todo))
         done = []
         for path in sorted(out.glob("*/record.json")):
-            if (path.parent / "grade.json").exists():
-                done.append(({**json.loads(path.read_text(encoding="utf-8")), "dir": str(path.parent)}, json.loads((path.parent / "grade.json").read_text(encoding="utf-8"))))
+            rec = {**json.loads(path.read_text(encoding="utf-8")), "dir": str(path.parent)}
+            gpath = path.parent / "grade.json"
+            if gpath.exists():
+                done.append((rec, json.loads(gpath.read_text(encoding="utf-8"))))
+            elif quota_exhausted(rec) or rec.get("foreign") or rec.get("error"):
+                done.append((rec, None))
         if STOP["why"]:
             print(f"멈춤: {STOP['why']}. 남은 세션은 띄우지 않았다. 같은 명령을 다시 돌리면 이어서 한다.", file=sys.stderr)
 
-    clean = [(record, graded) for record, graded in done if not record["error"] and not record["foreign"]]
+    clean = [(record, graded) for record, graded in done if graded is not None and not record["error"] and not record["foreign"] and not quota_exhausted(record)]
+    quota_count = sum(1 for record, _ in done if quota_exhausted(record))
     table(clean, options.detail)
     print()
     for record, _ in done:
-        if record["error"] or record["foreign"]:
-            print(f"표에서 뺌 ({'실패' if record['error'] else '오염'}): {Path(record['dir']).name}: {record['error'] or '; '.join(record['foreign'])}")
+        if quota_exhausted(record):
+            print(f"표에서 뺌 (한도): {Path(record['dir']).name}: {record['error'] or '사용 한도 소진'}")
+        elif record["error"] or record["foreign"]:
+            kind = "오염" if record["foreign"] and not record["error"] else "실패"
+            print(f"표에서 뺌 ({kind}): {Path(record['dir']).name}: {record['error'] or '; '.join(record['foreign'])}")
     spent = sum(record["cost"]["usd"] for record, _ in done) + sum(record["user"]["cost"] for record, _ in done)
-    dist_shown = agy_host.dist_dir(ROOT) if options.host == "agy" else DIST
-    print(f"세션 {len(done)}개, 표에 든 세션 {len(clean)}개, 합계 ${spent:.2f} (가짜 사용자 포함). 꾸러미: {dist_shown}")
+    dist_shown = opencode_host.dist_dir(ROOT) if options.host == "opencode" else agy_host.dist_dir(ROOT) if options.host == "agy" else DIST
+    quota_note = f", 한도 {quota_count}개" if quota_count else ""
+    print(f"세션 {len(done)}개, 표에 든 세션 {len(clean)}개{quota_note}, 합계 ${spent:.2f} (가짜 사용자 포함). 꾸러미: {dist_shown}")
     print(f"원자료: {out}")
     return 0 if clean and not STOP["why"] else 1
 
