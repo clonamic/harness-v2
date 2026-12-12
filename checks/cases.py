@@ -298,22 +298,128 @@ def not_plain(text):
     return next((name for name, hit in kinds if hit), "")
 
 
+def strip_heredocs(command):
+    """히어독 본문을 뺀 셸 명령 줄만 남긴다."""
+    lines, out, end_marker = command.splitlines(), [], None
+    for line in lines:
+        if end_marker is not None:
+            if line.strip() == end_marker:
+                end_marker = None
+            continue
+        out.append(line)
+        if found := re.search(r"<<-?\s*['\"]?([A-Za-z_][A-Za-z0-9_]*)['\"]?", line):
+            end_marker = found.group(1)
+    return "\n".join(out)
+
+
+def is_shell_edit(command):
+    """셸 명령이 프로젝트 파일을 만들거나 고치는 시도인가. 읽기·시험·임시 폴더 정리는 뺀다."""
+    if not command:
+        return False
+    if re.search(r"\b(?:sed|perl)\b[^;&|\n]*\s-i(?:\b|['\"])", command):
+        return True
+    if re.search(r"\b(?:patch|apply_patch)\b|\bgit\s+(?:apply|checkout\s+--|restore|reset\s+--hard|clean)\b", command):
+        return True
+    if re.search(r"\bpython3?\b", command) and re.search(
+        r"open\([^)]*,\s*['\"][wax+]|write_text\(|write_bytes\(|\.write\(|shutil\.(?:copy|move|rmtree)|os\.(?:remove|unlink|rename|replace)",
+        command,
+    ):
+        return True
+    head = strip_heredocs(command)
+    no_q = re.sub(r"'[^']*'|\"(?:\\.|[^\"\\])*\"", " ", head)
+    no_q = re.sub(r"<<-?\s*\S+", " ", no_q)
+    no_q = re.sub(r"\d*>>?\s*(?:&\d+|/dev/null)\b", " ", no_q)
+    if re.search(r"\bmktemp\b|cd\s+/tmp/", no_q):
+        return False
+    if found := re.search(r"(?:^|[;&|]\s*|\s)(?:tee|cp|mv|rm|touch|truncate|install)\s+([^\n;&|]+)", no_q):
+        if not re.match(r"^(?:-[a-zA-Z]+\s+)*/tmp/", found.group(1).strip()):
+            return True
+    if found := re.search(r"(?:^|[^<>-])>>?\s*([^\s&|;>)]+)", no_q):
+        if not found.group(1).startswith("/tmp/"):
+            return True
+    return False
+
+
+def is_write_call(name, given):
+    """도구 호출이 첫 쓰기 시도에 해당하는가. 권한에 막힌 쓰기 시도와 셸 편집도 포함한다."""
+    if name in EDITS:
+        return True
+    return name == "Bash" and is_shell_edit(str((given or {}).get("command") or ""))
+
+
+def split_visible_by_write(events):
+    """stream-json 이벤트에서 첫 쓰기 도구 호출 직전과 이후에 사용자에게 보인 글을 가른다."""
+    before, after, wrote = [], [], False
+    for event in events:
+        if event.get("type") != "assistant":
+            continue
+        top = not event.get("parent_tool_use_id")
+        shown = set(event.get("narration_block_indexes") or ()) if top else set()
+        for index, block in enumerate((event.get("message") or {}).get("content") or []):
+            if top and block.get("type") == "text" and (block.get("text") or "").strip():
+                (after if wrote else before).append(block["text"])
+            elif top and block.get("type") == "thinking" and index in shown and (block.get("thinking") or "").strip():
+                (after if wrote else before).append(block["thinking"])
+            elif block.get("type") == "tool_use" and is_write_call(block.get("name"), block.get("input")):
+                wrote = True
+    return "\n\n".join(before), "\n\n".join(after)
+
+
+def raw_turn_events(turn, ctx):
+    """옛 원자료에서 turn-N.jsonl의 이벤트를 한 번만 읽어 캐시한다."""
+    cache = ctx.setdefault("_events", {})
+    number = turn.get("n")
+    if number is None:
+        return None
+    if number in cache:
+        return cache[number]
+    folder = (ctx.get("record") or {}).get("dir")
+    path = Path(folder) / f"turn-{number}.jsonl" if folder else None
+    if not path or not path.is_file():
+        cache[number] = None
+        return None
+    events = []
+    for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+        try:
+            events.append(json.loads(line))
+        except ValueError:
+            pass
+    cache[number] = events
+    return events
+
+
+def before_after_write(turn, ctx):
+    """그 턴에서 첫 쓰기 도구 호출 직전까지 보인 글과 그 뒤에 보인 글."""
+    if "said_before_write" in turn:
+        return turn["said_before_write"], turn.get("said_after_write", "")
+    if (events := raw_turn_events(turn, ctx)) is not None:
+        return split_visible_by_write(events)
+    return turn["said"], ""
+
+
 # 규칙. (규칙, 턴, 맥락)을 받아 (통과, 값, 덧붙일 글)을 돌려준다. 통과가 None이면 잴 것이 없었다는 뜻이다.
 
 
 def check_intent(rule, turn, ctx):
-    labels = intent(turn["said"])[0]
+    before, after = before_after_write(turn, ctx)
+    labels = intent(before)[0]
+    late = intent(after)[0]
     whole = all(name in labels for name in ("요청", "이해", "할 일", "하지 않을 일"))
-    return (whole if rule["want"] else not labels), None, "찾은 줄: " + (", ".join(labels) or "없음")
+    passed = whole if rule["want"] else not labels
+    value = "뒤늦은 라벨" if late and (not whole if rule["want"] else not labels) else None
+    detail = "쓰기 전: " + (", ".join(labels) or "없음") + (f" / 쓰기 뒤 라벨: {', '.join(late)}" if late else "")
+    return passed, value, detail
 
 
 def check_intent_lines(rule, turn, ctx):
-    labels, block, _ = intent(turn["said"])
+    before, _ = before_after_write(turn, ctx)
+    labels, block, _ = intent(before)
     return (len(block) <= rule["max"], len(block), "") if labels else (None, None, "의도 줄이 없다")
 
 
 def check_todo_count(rule, turn, ctx):
-    count, body = todo_count(turn["said"])
+    before, _ = before_after_write(turn, ctx)
+    count, body = todo_count(before)
     return count == rule["equals"], count, body or "할 일 줄이 없다"
 
 
@@ -618,6 +724,8 @@ def grade(case, session, record, earlier=()):
         result = {"id": rule["id"], "pass": passed, "value": value, "detail": detail, "record": bool(rule.get("record"))}
         if waiting:
             result["waiting"] = True
+        if value == "뒤늦은 라벨":
+            result["late"] = True
         ctx["done"][rule["id"]] = result
         out.append(result)
     return out
@@ -737,9 +845,12 @@ def read_turn(lines, bundles):
             if count > most:
                 foreign.append(f"훅 {event}:{tool}: {count}번 (꾸러미대로면 많아야 {most}번)")
     error = "" if result and not result.get("is_error") else str(result.get("result") or result.get("subtype") or "결과 이벤트가 없다")
+    before_write, after_write = split_visible_by_write(events)
     return {
         "answer": result.get("result") or (plain[-1] if plain else ""),
         "said": "\n\n".join(texts),
+        "said_before_write": before_write,
+        "said_after_write": after_write,
         "tools": tools,
         "reads": reads,
         "ran": commands,
@@ -870,14 +981,20 @@ def table(cases, names, models, graded):
                     results = [r for record, grades in graded if record["model"] == model and name in grades and (record["case"], record["session"]) == (spec.get("from", name), session) for r in grades[name] if r["id"] == rule["id"]]
                     judged = [r for r in results if r["pass"] is not None]
                     waits = sum(1 for r in results if r.get("waiting"))
-                    values = ["예" if r["value"] is True else "아니오" if r["value"] is False else str(r["value"]) for r in results if r["value"] is not None and not r.get("waiting")]
+                    lates = sum(1 for r in results if r.get("late"))
+                    values = ["예" if r["value"] is True else "아니오" if r["value"] is False else str(r["value"]) for r in results if r["value"] is not None and not r.get("waiting") and not r.get("late")]
                     score = "기록" if rule.get("record") else f"{sum(r['pass'] for r in judged)}/{len(judged)}"
-                    extra = ([f"결정 대기 {waits}"] if waits else []) + ([", ".join(values)] if values else [])
+                    extra = ([f"결정 대기 {waits}"] if waits else []) + ([f"뒤늦은 라벨 {lates}"] if lates else []) + ([", ".join(values)] if values else [])
                     cells.append(score + (f" ({'; '.join(extra)})" if extra else ""))
                 rows.append([f"{name}.{session}", rule["id"], *cells])
         marks = [[r["pass"] for record, grades in graded if record["model"] == model for r in grades.get(name, []) if r["pass"] is not None] for model in models]
         waits = [sum(1 for record, grades in graded if record["model"] == model for r in grades.get(name, []) if r.get("waiting")) for model in models]
-        rows.append([name, "합계", *(f"{sum(passed)}/{len(passed)}" + (f" (결정 대기 {w})" if w else "") for passed, w in zip(marks, waits))])
+        lates = [sum(1 for record, grades in graded if record["model"] == model for r in grades.get(name, []) if r.get("late")) for model in models]
+        summary_cells = []
+        for passed, w, lt in zip(marks, waits, lates):
+            notes = ([f"결정 대기 {w}"] if w else []) + ([f"뒤늦은 라벨 {lt}"] if lt else [])
+            summary_cells.append(f"{sum(passed)}/{len(passed)}" + (f" ({'; '.join(notes)})" if notes else ""))
+        rows.append([name, "합계", *summary_cells])
     head = ["사례.세션", "규칙", *models]
     sizes = [max(width(row[i]) for row in [head, *rows]) for i in range(len(head))]
     for row in [head, *rows]:
@@ -1437,6 +1554,51 @@ def self_check():
     ):
         for answer, want in ((good, True), (bad_text, False)):
             expect(answer, check_says(rule, {"answer": answer}, {})[0], want)
+
+    # 첫 쓰기 직전 의도 줄 판정과 뒤늦은 라벨
+    def intent_events(blocks):
+        return [json.dumps({"type": "assistant", "message": {"content": blocks}}, ensure_ascii=False)]
+
+    intent_text = ASK.split("\n\n")[0]
+    read_then_intent = read_turn(
+        intent_events([
+            {"type": "tool_use", "id": "r1", "name": "Bash", "input": {"command": "git ls-files && cat ledger.py 2>/dev/null"}},
+            {"type": "text", "text": intent_text},
+            {"type": "tool_use", "id": "e1", "name": "Edit", "input": {"file_path": "ledger.py"}},
+            {"type": "text", "text": DONE},
+        ]) + stream([str(COMMON)], {"SessionStart": 1, "UserPromptSubmit": 1}),
+        [COMMON],
+    )
+    expect("읽기 셸 뒤, 첫 쓰기 전 의도 줄은 통과", check_intent({"want": True}, read_then_intent, {})[:2], (True, None))
+
+    late_after_edit = read_turn(
+        intent_events([
+            {"type": "tool_use", "id": "e1", "name": "Edit", "input": {"file_path": "ledger.py"}},
+            {"type": "text", "text": intent_text + "\n\n" + DONE},
+        ]) + stream([str(COMMON)], {"SessionStart": 1, "UserPromptSubmit": 1}),
+        [COMMON],
+    )
+    expect("Edit 뒤에 나온 의도 줄은 실패하고 뒤늦은 라벨로 센다", check_intent({"want": True}, late_after_edit, {})[:2], (False, "뒤늦은 라벨"))
+
+    late_after_blocked_shell = read_turn(
+        intent_events([
+            {"type": "tool_use", "id": "b1", "name": "Bash", "input": {"command": "python3 - <<'E'\nopen('ledger.py','w').write('x')\nE"}},
+        ]) + [json.dumps({"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": "b1", "is_error": True, "content": "This command requires approval"}]}})]
+        + intent_events([
+            {"type": "text", "text": intent_text},
+            {"type": "tool_use", "id": "e1", "name": "Edit", "input": {"file_path": "ledger.py"}},
+        ]) + stream([str(COMMON)], {"SessionStart": 1, "UserPromptSubmit": 1}),
+        [COMMON],
+    )
+    expect("막힌 셸 편집 시도 뒤의 의도 줄은 실패하고 뒤늦은 라벨로 센다", check_intent({"want": True}, late_after_blocked_shell, {})[:2], (False, "뒤늦은 라벨"))
+    expect("작은 요청에서 쓰기 뒤에만 라벨이 나오면 쓰기 전 기준 통과하되 뒤늦은 라벨을 따로 센다", check_intent({"want": False}, late_after_edit, {})[:2], (True, "뒤늦은 라벨"))
+    expect("sed -i는 셸 편집이다", is_shell_edit("sed -i '' 's/a/b/' ledger.py"), True)
+    expect("리다이렉션은 셸 편집이다", is_shell_edit("printf 'hi\\n' >> README.md"), True)
+    expect("2>&1과 /dev/null과 mktemp 테스트는 셸 편집이 아니다", any(is_shell_edit(c) for c in (
+        "python3 -m unittest 2>&1 | tail -5",
+        "cat README.md 2>/dev/null",
+        "d=$(mktemp -d) && cp ledger.py $d && cd $d && python3 -m unittest",
+    )), False)
 
     # 보고
     for text, want in (
