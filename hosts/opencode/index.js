@@ -18,12 +18,57 @@ const HANGUL_RE = /[가-힣ㄱ-ㅎㅏ-ㅣ]/g;
 const LATIN_RE = /[A-Za-z]/g;
 const KOREAN_SHARE = 0.3;
 const STOP_REASON = "마지막 답이 한국어가 아니다. 같은 내용을 한국어로 다시 써라.";
+const WARNED_SUFFIX = ".warned";
+const WARNED_STALE_MS = 30 * 24 * 3600 * 1000;
+const REINSTALL_TEXT = "플러그인을 지우고 다시 설치해 주세요.";
+const HOOK_DUTIES_COMMON = {
+  "session-start": "세션을 시작할 때 넣는 규칙 글",
+  "prompt-submit": "매 턴 한 줄",
+  stop: "끝 검사",
+  "question-card": "질문 카드 검사",
+};
+const HOOK_DUTIES_CODING = {
+  "prompt-submit": "clonamic-mode 켜고 끄기와 상태 줄",
+  "after-edit": "꺼진 세션의 알림",
+};
 
 // Deduplicate stop checks across plugin instances in the same server process.
 const handledStopMessages = new Set();
 
 function harnessHome() {
   return process.env.CLONAMIC_HARNESS_HOME || path.join(os.homedir(), ".clonamic");
+}
+
+function dutyOf(mode) {
+  const table = PLUGIN_ID === "clonamic-harness-coding" ? HOOK_DUTIES_CODING : HOOK_DUTIES_COMMON;
+  return table[mode] || mode;
+}
+
+function buildAdapterNotice(mode, detail) {
+  const shortDetail = String(detail || "알 수 없는 오류").replace(/\s+/g, " ").trim().slice(0, 160);
+  return `clonamic 하네스(${PLUGIN_ID}): 훅 실행이 실패했습니다(${shortDetail}). 빠진 것: ${dutyOf(mode)}. 작업은 막지 않았습니다. 되풀이되면 ${REINSTALL_TEXT}`;
+}
+
+function claimDiskWarned(sessionID) {
+  const key = SESSION_KEY_RE.test(sessionID) ? sessionID : "unknown";
+  const sessionsDir = path.join(harnessHome(), "harness", "sessions");
+  const mark = path.join(sessionsDir, `${key}.${PLUGIN_ID}${WARNED_SUFFIX}`);
+  try {
+    if (fs.existsSync(mark)) return false;
+    fs.mkdirSync(sessionsDir, { recursive: true });
+    fs.writeFileSync(mark, "");
+    const now = Date.now();
+    for (const entry of fs.readdirSync(sessionsDir)) {
+      if (!entry.endsWith(WARNED_SUFFIX)) continue;
+      const full = path.join(sessionsDir, entry);
+      try {
+        if (now - fs.statSync(full).mtimeMs > WARNED_STALE_MS) fs.unlinkSync(full);
+      } catch {}
+    }
+    return true;
+  } catch {
+    return true;
+  }
 }
 
 function isKoreanLanguageSetting() {
@@ -180,7 +225,14 @@ function boundedMapSet(map, key, value) {
 
 function runHook(mode, payload) {
   return new Promise((resolve) => {
-    const empty = { blocked: false, reason: "", text: "", notice: "" };
+    const empty = { blocked: false, reason: "", text: "", notice: "", fromHost: false };
+    const fail = (detail) => ({
+      blocked: false,
+      reason: "",
+      text: "",
+      notice: buildAdapterNotice(mode, detail),
+      fromHost: false,
+    });
     let settled = false;
     const finish = (value) => {
       if (settled) return;
@@ -194,8 +246,8 @@ function runHook(mode, payload) {
         cwd: HERE,
         stdio: ["pipe", "pipe", "pipe"],
       });
-    } catch {
-      finish(empty);
+    } catch (err) {
+      finish(fail(`python3 실행 실패: ${err?.code || err?.message || "오류"}`));
       return;
     }
 
@@ -205,45 +257,51 @@ function runHook(mode, payload) {
       try {
         child.kill("SIGKILL");
       } catch {}
-      finish(empty);
+      finish(fail(`시간 초과(${Math.round(HOOK_TIMEOUT_MS / 1000)}초)`));
     }, HOOK_TIMEOUT_MS);
     if (timer.unref) timer.unref();
 
     child.stdout.on("data", (chunk) => stdoutChunks.push(chunk));
     child.stderr.on("data", (chunk) => stderrChunks.push(chunk));
-    child.on("error", () => {
+    child.on("error", (err) => {
       clearTimeout(timer);
-      finish(empty);
+      finish(fail(`python3 실행 실패: ${err?.code || err?.message || "오류"}`));
     });
     child.on("close", (code) => {
       clearTimeout(timer);
       const stdout = Buffer.concat(stdoutChunks).toString("utf8").trim();
       const stderr = Buffer.concat(stderrChunks).toString("utf8").trim();
       if (code === 2) {
-        finish({ blocked: true, reason: stderr, text: "", notice: "" });
+        finish({ blocked: true, reason: stderr, text: "", notice: "", fromHost: false });
         return;
       }
-      if (code !== 0 || !stdout) {
+      if (code !== 0) {
+        const lines = stderr.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+        const hint = lines.at(-1) || "";
+        const detail = hint ? `종료 코드 ${code}: ${hint}` : `종료 코드 ${code}`;
+        finish(fail(detail));
+        return;
+      }
+      if (!stdout) {
         finish(empty);
         return;
       }
       try {
         const parsed = JSON.parse(stdout);
         const notice = typeof parsed.systemMessage === "string" ? parsed.systemMessage : "";
-        if (notice) console.warn(`[${PLUGIN_ID}] ${notice}`);
         const text = typeof parsed.additionalContext === "string" ? parsed.additionalContext : "";
-        finish({ blocked: false, reason: "", text, notice });
+        finish({ blocked: false, reason: "", text, notice, fromHost: Boolean(notice) });
       } catch {
-        finish(empty);
+        finish(fail("훅 출력 JSON 파싱 실패"));
       }
     });
 
     try {
       child.stdin.on("error", () => {});
       child.stdin.end(JSON.stringify(payload ?? {}));
-    } catch {
+    } catch (err) {
       clearTimeout(timer);
-      finish(empty);
+      finish(fail(`입력 전달 실패: ${err?.message || "오류"}`));
     }
   });
 }
@@ -333,12 +391,37 @@ export default {
 
     const childSessionCache = new Map();
     const startedSessions = new Set();
+    const notifiedSessions = new Set();
     const fallbackAlwaysOnBySession = new Map();
     const turnContextBySession = new Map();
     const afterEditContextBySession = new Map();
     const blockedStopThisTurn = new Set();
     const stepSawTool = new Set();
     const stepTextBySession = new Map();
+
+    async function emitNotice(sessionID, notice, fromHost) {
+      if (!sessionID || !notice) return;
+      if (notifiedSessions.has(sessionID)) return;
+      if (!fromHost && !claimDiskWarned(sessionID)) {
+        boundedSetAdd(notifiedSessions, sessionID);
+        return;
+      }
+      boundedSetAdd(notifiedSessions, sessionID);
+      console.warn(`[${PLUGIN_ID}] ${notice}`);
+      if (typeof ctx.session?.synthetic !== "function") return;
+      try {
+        await ctx.session.synthetic({
+          sessionID,
+          description: notice,
+          text: `${notice}\n(이 알림 때문에 사용자의 원래 요청을 멈추지 말고 그대로 진행하되, 이 턴의 답 맨 끝에 위 첫 줄을 그대로 한 번만 붙여 주세요. 다음 턴에는 붙이지 마세요.)`,
+          metadata: { source: PLUGIN_ID, kind: "hook-notice" },
+          delivery: "steer",
+          resume: false,
+        });
+      } catch (err) {
+        console.warn(`[${PLUGIN_ID}] notice synthetic failed:`, err?.message || err);
+      }
+    }
 
     async function isChildSession(sessionID) {
       if (!sessionID) return false;
@@ -371,6 +454,7 @@ export default {
             } catch {}
             if (!alreadyPresent) {
               const res = await runHook("session-start", { session_id: sid });
+              if (res.notice) await emitNotice(sid, res.notice, res.fromHost);
               if (res.text) {
                 try {
                   await ctx.session.instructions.entry.put({
@@ -391,6 +475,7 @@ export default {
               session_id: sid,
               prompt: promptText,
             });
+            if (res.notice) await emitNotice(sid, res.notice, res.fromHost);
             if (res.text) {
               boundedMapSet(turnContextBySession, sid, res.text);
             } else {
@@ -433,10 +518,14 @@ export default {
       registrations.push(
         await ctx.tool.hook("execute.before", async (event) => {
           if (event.tool !== "question") return;
+          const sid = event.sessionID || "";
           const res = await runHook("question-card", {
-            session_id: event.sessionID || "",
+            session_id: sid,
             tool_input: event.input || {},
           });
+          if (res.notice && sid && !(await isChildSession(sid))) {
+            await emitNotice(sid, res.notice, res.fromHost);
+          }
           if (res.blocked) {
             throw new Error(res.reason || "질문 카드는 한국어로 다시 써라.");
           }
@@ -459,6 +548,7 @@ export default {
             agent_id: null,
             tool_input: toolInput,
           });
+          if (res.notice) await emitNotice(sid, res.notice, res.fromHost);
           if (res.text) {
             boundedMapSet(afterEditContextBySession, sid, res.text);
           }
@@ -489,6 +579,7 @@ export default {
           if (ev.type === "session.deleted") {
             childSessionCache.delete(sid);
             startedSessions.delete(sid);
+            notifiedSessions.delete(sid);
             fallbackAlwaysOnBySession.delete(sid);
             turnContextBySession.delete(sid);
             afterEditContextBySession.delete(sid);

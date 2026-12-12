@@ -598,6 +598,69 @@ class Checks(unittest.TestCase):
                             check = subprocess.run([node, "--check", str(built)], capture_output=True, text=True, timeout=30)
                             self.assertEqual(check.returncode, 0, check.stderr)
 
+    def test_opencode_adapter_surfaces_hook_failures_once_per_session(self):
+        node = shutil.which("node", path=PATH)
+        if not node:
+            self.skipTest("node가 이 컴퓨터에 없다")
+        opencode = next((h for h in HOSTS if h["host"] == "opencode"), None)
+        if not opencode:
+            self.skipTest("opencode 환경 정의가 없다")
+        runner = """
+import { pathToFileURL } from "node:url";
+const mod = (await import(pathToFileURL(process.argv[1]).href)).default;
+const calls = [];
+let promptHook = null;
+const ctx = {
+  location: { directory: process.cwd() },
+  session: {
+    get: async () => ({ id: "s1", parentID: null }),
+    instructions: { entry: { list: async () => [], put: async () => {} } },
+    hook: async (name, fn) => {
+      if (name === "prompt") promptHook = fn;
+      return { dispose: async () => {} };
+    },
+    synthetic: async (payload) => { calls.push(payload); },
+  },
+  tool: { hook: async () => ({ dispose: async () => {} }) },
+  skill: { transform: async () => ({ dispose: async () => {} }) },
+  command: { transform: async () => ({ dispose: async () => {} }) },
+  agent: { transform: async () => ({ dispose: async () => {} }) },
+};
+const cleanup = await mod.setup(ctx);
+await promptHook({ sessionID: "s1", prompt: { text: "안녕" } });
+await promptHook({ sessionID: "s1", prompt: { text: "다시 안녕" } });
+await cleanup();
+process.stdout.write(JSON.stringify(calls));
+"""
+        for label, tamper, pattern in (
+            ("choices.md", lambda p: (p / "choices.md").unlink(), r"clonamic 하네스\(clonamic-harness-common\).*choices\.md"),
+            ("hook.py", lambda p: (p / "hooks" / "hook.py").write_text("def broken(:\n", encoding="utf-8"), r"clonamic 하네스\(clonamic-harness-common\).*훅 실행이 실패했습니다.*SyntaxError"),
+            ("healthy", lambda p: None, None),
+        ):
+            with self.subTest(case=label):
+                copy = self.copy(opencode, COMMON)
+                tamper(copy)
+                home = self.scratch / f"oc-home-{label}"
+                shutil.rmtree(home, ignore_errors=True)
+                home.mkdir()
+                res = subprocess.run(
+                    [node, "--input-type=module", "-e", runner, str(copy / "index.js")],
+                    env={**os.environ, "CLONAMIC_HARNESS_HOME": str(home), "PATH": PATH},
+                    capture_output=True,
+                    text=True,
+                    timeout=30,
+                )
+                self.assertEqual(res.returncode, 0, res.stderr)
+                calls = json.loads(res.stdout)
+                if pattern is None:
+                    self.assertEqual(calls, [])
+                else:
+                    self.assertEqual(len(calls), 1, calls)
+                    self.assertFalse(calls[0]["resume"])
+                    self.assertRegex(calls[0]["description"], pattern)
+                    self.assertEqual(calls[0]["metadata"], {"source": "clonamic-harness-common", "kind": "hook-notice"})
+                    self.assertTrue((home / "harness" / "sessions" / "s1.clonamic-harness-common.warned").is_file())
+
     def test_hook_returns_the_host_shape(self):
         always_on = (COMMON / "always-on.md").read_text(encoding="utf-8")
         for host in HOSTS:
