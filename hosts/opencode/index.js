@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -107,7 +108,7 @@ function consumeAskedOtherLanguage(sessionID) {
 
 // Synchronous mirror of hooks/hook.py stop() so ctx.session.synthetic beats the ~4ms idle boundary.
 function shouldBlockStop(sessionID, lastAnswer, alreadyBlocked) {
-  if (alreadyBlocked || !isKoreanLanguageSetting() || consumeAskedOtherLanguage(sessionID)) {
+  if (consumeAskedOtherLanguage(sessionID) || alreadyBlocked || !isKoreanLanguageSetting()) {
     return false;
   }
   const prose = lastAnswer.replace(FENCE_RE, "").replace(PARTS_RE, "$1");
@@ -400,15 +401,15 @@ export default {
       );
     }
 
-    const childSessionCache = new Map();
+    const mainSessionCache = new Map();
+    let subscriptionFailures = 0;
     const startedSessions = new Set();
     const notifiedSessions = new Set();
     const fallbackAlwaysOnBySession = new Map();
     const turnContextBySession = new Map();
     const afterEditContextBySession = new Map();
     const blockedStopThisTurn = new Set();
-    const stepSawTool = new Set();
-    const stepTextBySession = new Map();
+    const steps = new Map();
 
     // host.py는 알림을 출력할 때 표시를 먼저 만든다. 전송 실패 시 양쪽 모두 예약을 풀어 준다.
     const sending = new Set();
@@ -460,14 +461,15 @@ export default {
       boundedSetAdd(startedSessions, sid);
     }
 
-    async function isChildSession(sessionID) {
+    async function isMainSession(sessionID) {
       if (!sessionID) return false;
-      if (childSessionCache.has(sessionID)) return childSessionCache.get(sessionID);
+      if (mainSessionCache.has(sessionID)) return mainSessionCache.get(sessionID);
       try {
         const sess = await ctx.session.get({ sessionID });
-        const child = Boolean(sess?.parentID);
-        boundedMapSet(childSessionCache, sessionID, child);
-        return child;
+        if (!sess || (!sess.id && sess.parentID === undefined)) return false;
+        const main = sess.parentID == null;
+        boundedMapSet(mainSessionCache, sessionID, main);
+        return main;
       } catch {
         return false;
       }
@@ -477,12 +479,15 @@ export default {
       registrations.push(
         await ctx.session.hook("prompt", async (event) => {
           const sid = event.sessionID;
-          if (!sid || (await isChildSession(sid))) return;
+          if (!(await isMainSession(sid))) return;
 
           if (modes.has("stop")) blockedStopThisTurn.delete(sid);
           if (modes.has("after-edit")) afterEditContextBySession.delete(sid);
 
           if (pending.has(sid)) await emitNotice(sid, pending.get(sid));
+          if (modes.has("stop") && subscriptionFailures >= 3) {
+            await emitNotice(sid, buildAdapterNotice("stop", "이벤트 구독 복구 중"));
+          }
           if (modes.has("session-start") && !startedSessions.has(sid) && !fallbackAlwaysOnBySession.has(sid)) {
             if (!starting.has(sid)) {
               starting.set(sid, startSession(sid).finally(() => starting.delete(sid)));
@@ -524,7 +529,7 @@ export default {
       registrations.push(
         await ctx.session.hook("context", async (event) => {
           const sid = event.sessionID;
-          if (!sid || (await isChildSession(sid))) return;
+          if (!(await isMainSession(sid))) return;
           const fallback = fallbackAlwaysOnBySession.get(sid);
           if (fallback) event.system.push({ type: "text", text: fallback });
           const turnText = turnContextBySession.get(sid);
@@ -544,7 +549,7 @@ export default {
             session_id: sid,
             tool_input: { questions: event.input?.questions || [] },
           });
-          if (res.notice && sid && !(await isChildSession(sid))) {
+          if (res.notice && (await isMainSession(sid))) {
             await emitNotice(sid, res.notice, res.fromHost);
           }
           if (res.blocked) {
@@ -559,7 +564,7 @@ export default {
         await ctx.tool.hook("execute.after", async (event) => {
           if (event.status !== "completed" || !EDIT_TOOLS.has(event.tool)) return;
           const sid = event.sessionID;
-          if (!sid || (await isChildSession(sid))) return;
+          if (!(await isMainSession(sid))) return;
           const toolInput =
             event.tool === "patch"
               ? { command: (event.input?.patchText || "").match(/^\*\*\* .*$/gm)?.join("\n") || "" }
@@ -578,85 +583,95 @@ export default {
     }
 
     const controller = new AbortController();
-    let consuming = Promise.resolve();
-    if (typeof ctx.event?.subscribe === "function") {
-      const types = modes.has("stop")
-        ? [
-            "session.step.started",
-            "session.tool.called",
-            "session.text.ended",
-            "session.step.ended",
-            "session.deleted",
-          ]
-        : ["session.deleted"];
-      const myDir = ctx.location?.directory;
-      consuming = (async () => {
-        for await (const ev of ctx.event.subscribe({ types, signal: controller.signal })) {
-          if (controller.signal.aborted) break;
-          if (ev.location?.directory && myDir && ev.location.directory !== myDir) continue;
-          const sid = ev.data?.sessionID;
-          if (!sid) continue;
+    const { signal } = controller;
 
-          if (ev.type === "session.deleted") {
-            childSessionCache.delete(sid);
-            startedSessions.delete(sid);
-            notifiedSessions.delete(sid);
-            pending.delete(sid);
-            fallbackAlwaysOnBySession.delete(sid);
-            turnContextBySession.delete(sid);
-            afterEditContextBySession.delete(sid);
-            blockedStopThisTurn.delete(sid);
-            stepSawTool.delete(sid);
-            stepTextBySession.delete(sid);
-            continue;
-          }
-
-          if (!modes.has("stop")) continue;
-
-          if (ev.type === "session.step.started") {
-            stepSawTool.delete(sid);
-            stepTextBySession.delete(sid);
-            if (!childSessionCache.has(sid)) void isChildSession(sid);
-          } else if (ev.type === "session.tool.called") {
-            stepSawTool.add(sid);
-          } else if (ev.type === "session.text.ended") {
-            if (typeof ev.data?.text === "string" && ev.data.text) {
-              boundedMapSet(stepTextBySession, sid, (stepTextBySession.get(sid) || "") + ev.data.text);
-            }
-          } else if (ev.type === "session.step.ended") {
-            if (ev.data?.finish !== "stop" || stepSawTool.has(sid)) continue;
-            const msgID = ev.data?.assistantMessageID;
-            if (msgID) {
-              if (handledStopMessages.has(msgID)) continue;
-              boundedSetAdd(handledStopMessages, msgID);
-            }
-            const isChild = childSessionCache.has(sid)
-              ? childSessionCache.get(sid)
-              : await isChildSession(sid);
-            if (isChild) continue;
-            const lastAnswer = stepTextBySession.get(sid) || "";
-            if (!lastAnswer.trim()) continue;
-            if (shouldBlockStop(sid, lastAnswer, blockedStopThisTurn.has(sid))) {
-              boundedSetAdd(blockedStopThisTurn, sid);
-              try {
-                await ctx.session.synthetic({
-                  sessionID: sid,
-                  text: STOP_REASON,
-                  description: "한국어 끝 검사",
-                  delivery: "steer",
-                });
-              } catch (err) {
-                console.warn(`[${PLUGIN_ID}] stop synthetic failed:`, err?.message || err);
-              }
-            }
-          }
-        }
-      })().catch((err) => {
-        if (!controller.signal.aborted) {
-          console.warn(`[${PLUGIN_ID}] event subscription failed:`, err?.message || err);
-        }
+    async function checkStop(sid, msgID, step) {
+      const main = mainSessionCache.has(sid) ? mainSessionCache.get(sid) : await isMainSession(sid);
+      if (!main || signal.aborted) return;
+      if (msgID) {
+        if (handledStopMessages.has(msgID)) return;
+        boundedSetAdd(handledStopMessages, msgID);
+      }
+      if (step.bytes > MAX_STEP_BYTES) {
+        return emitNotice(sid, buildAdapterNotice("stop", "답변 크기 초과"));
+      }
+      if (!step.text.trim() || !shouldBlockStop(sid, step.text, blockedStopThisTurn.has(sid))) return;
+      boundedSetAdd(blockedStopThisTurn, sid);
+      await ctx.session.synthetic({
+        sessionID: sid,
+        text: STOP_REASON,
+        description: "한국어 끝 검사",
+        delivery: "steer",
       });
     }
+
+    function handleEvent(ev) {
+      const sid = ev.data?.sessionID;
+      if (!sid) return;
+      if (ev.type === "session.deleted") {
+        mainSessionCache.delete(sid);
+        startedSessions.delete(sid);
+        notifiedSessions.delete(sid);
+        pending.delete(sid);
+        fallbackAlwaysOnBySession.delete(sid);
+        turnContextBySession.delete(sid);
+        afterEditContextBySession.delete(sid);
+        blockedStopThisTurn.delete(sid);
+        steps.delete(sid);
+        if (modes.has("stop")) consumeAskedOtherLanguage(sid);
+        return;
+      }
+      if (!modes.has("stop")) return;
+      if (ev.type === "session.step.started") {
+        boundedMapSet(steps, sid, { text: "", bytes: 0 });
+        if (!mainSessionCache.has(sid)) void isMainSession(sid);
+        return;
+      }
+      const step = steps.get(sid);
+      if (!step) return;
+      if (ev.type === "session.tool.called") {
+        steps.delete(sid);
+      } else if (ev.type === "session.text.ended") {
+        const text = ev.data.text;
+        if (typeof text !== "string" || step.bytes > MAX_STEP_BYTES) return;
+        step.bytes += Buffer.byteLength(text);
+        step.text = step.bytes <= MAX_STEP_BYTES ? step.text + text : "";
+      } else if (ev.type === "session.step.ended") {
+        steps.delete(sid);
+        if (ev.data.finish !== "stop") return;
+        // 한 세션의 조회나 재작성 전송이 다른 세션의 종료 처리를 늦추지 않게 한다.
+        void checkStop(sid, ev.data.assistantMessageID, step).catch((err) => {
+          console.warn(`[${PLUGIN_ID}] stop synthetic failed:`, err?.message || err);
+        });
+      }
+    }
+
+    async function consumeEvents() {
+      if (typeof ctx.event?.subscribe !== "function") return;
+      const types = ["session.deleted"];
+      if (modes.has("stop")) {
+        types.push("session.step.started", "session.tool.called", "session.text.ended", "session.step.ended");
+      }
+      const myDir = ctx.location?.directory;
+      while (!signal.aborted) {
+        try {
+          for await (const ev of ctx.event.subscribe({ types, signal })) {
+            if (signal.aborted) return;
+            subscriptionFailures = 0;
+            if (ev.location?.directory && myDir && ev.location.directory !== myDir) continue;
+            handleEvent(ev);
+          }
+        } catch (err) {
+          if (signal.aborted) return;
+          console.warn(`[${PLUGIN_ID}] event subscription failed:`, err?.message || err);
+        }
+        if (signal.aborted) return;
+        steps.clear();
+        const wait = Math.min(30_000, 250 * 2 ** subscriptionFailures++);
+        await delay(wait, undefined, { signal, ref: false }).catch(() => {});
+      }
+    }
+    const consuming = consumeEvents();
 
     return async () => {
       controller.abort();
