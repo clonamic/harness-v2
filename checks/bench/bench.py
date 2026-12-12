@@ -15,6 +15,7 @@
     python3.14 checks/bench/bench.py --out ~/bench-out --config v2-worker+review  # 구현 뒤에 독립 검토 한 바퀴와 고치기를 돈다
 """
 import argparse
+import difflib
 import json
 import os
 import random
@@ -675,7 +676,51 @@ def converse(task, config, model, repeat, run, work, scratch, options, agy_conve
         record["cost"] = joined(parts)
     (run / "final.diff").write_text(git(project, "diff", base), encoding="utf-8")
     grading.copy_project(project, run / "final")
+    record["diff"] = diff_stats(run / "start", run / "final")
     return record
+
+
+DIFF_IGNORE = {".git", "__pycache__", ".pytest_cache", ".claude", ".agents", ".DS_Store"}
+
+
+def diff_stats(start, final):
+    """시작 폴더와 끝 폴더의 변경 줄 수(새 파일 포함). 제품 코드(.py), 테스트(.py), 전체로 나눠 센다."""
+    def walk(folder):
+        if not folder.is_dir():
+            return {}
+        return {
+            path.relative_to(folder).as_posix(): path
+            for path in folder.rglob("*")
+            if path.is_file() and not (set(path.relative_to(folder).parts) & DIFF_IGNORE) and path.suffix != ".pyc"
+        }
+
+    before, after = walk(start), walk(final)
+    totals = {"files": 0, "added": 0, "deleted": 0, "code_added": 0, "code_deleted": 0, "test_added": 0, "test_deleted": 0}
+    for rel in sorted(set(before) | set(after)):
+        old_bytes = before[rel].read_bytes() if rel in before else b""
+        new_bytes = after[rel].read_bytes() if rel in after else b""
+        if old_bytes == new_bytes or b"\x00" in old_bytes or b"\x00" in new_bytes:
+            continue
+        totals["files"] += 1
+        old_lines = old_bytes.decode("utf-8", errors="replace").splitlines()
+        new_lines = new_bytes.decode("utf-8", errors="replace").splitlines()
+        added = deleted = 0
+        for tag, i1, i2, j1, j2 in difflib.SequenceMatcher(None, old_lines, new_lines, autojunk=False).get_opcodes():
+            if tag in ("replace", "delete"):
+                deleted += i2 - i1
+            if tag in ("replace", "insert"):
+                added += j2 - j1
+        totals["added"] += added
+        totals["deleted"] += deleted
+        path = Path(rel)
+        if path.suffix == ".py":
+            if "tests" in path.parts or path.name.startswith("test_"):
+                totals["test_added"] += added
+                totals["test_deleted"] += deleted
+            else:
+                totals["code_added"] += added
+                totals["code_deleted"] += deleted
+    return totals
 
 
 def costs(record):
@@ -740,6 +785,16 @@ def lacks(task):
     return task.available() if hasattr(task, "available") else ""
 
 
+def grader_error(graded):
+    """채점기 예외로 끝난 결과인가. 옛 원자료(pass=False, grader 항목)도 함께 잡는다."""
+    return bool(graded.get("error") or any(entry.get("id") == "grader" and entry.get("pass") is False for entry in graded.get("items", [])))
+
+
+def user_capped(record):
+    """가짜 사용자가 응답 상한에 닿은 실행인가. 고치기 세션(+review)도 본다."""
+    return bool((record.get("user") or {}).get("capped") or (record.get("fix", {}).get("user") or {}).get("capped"))
+
+
 def grade(task, record, run):
     """남긴 원자료를 채점한다. 원자료는 건드리지 않고 사본에서 돌린다."""
     with tempfile.TemporaryDirectory(prefix="g-") as tmp:
@@ -748,8 +803,8 @@ def grade(task, record, run):
         (tmp / "t").mkdir()
         try:
             items = task.grade(grading.Grading(task, final, start, record, tmp / "t"))
-        except Exception as error:  # 채점기가 터지면 그 실행은 실패로 적고 까닭을 남긴다
-            return {"pass": False, "items": [grading.item("grader", False, True, f"채점기 오류: {error!r}")]}
+        except Exception as error:  # 채점기가 터지면 결과물 실패로 섞지 않고 채점 오류로 따로 남긴다
+            return {"pass": None, "error": f"채점기 오류: {error!r}", "items": [grading.item("grader", False, True, f"채점기 오류: {error!r}")]}
     return {"pass": grading.passed(items), "items": items}
 
 
@@ -834,9 +889,9 @@ def model_key(record):
 
 def table(done, detail=False):
     """과제와 모델마다 구성별 표, 그리고 모델마다 과제를 모은 요약 표."""
-    head = ["구성", "통과", "항목비율", "되풀이마다", "분", "말", "$", *[short for _, short in NOTABLE], "보고줄", "하위", "막힘", "플레이북", "캐묻기", "묶음"]
+    head = ["구성", "통과", "채점오류", "항목비율", "되풀이마다", "분", "말", "$", *[short for _, short in NOTABLE], "보고줄", "하위", "막힘", "플레이북", "캐묻기", "묶음", "응답상한"]
     models = sorted({model_key(record) for record, _ in done})
-    summary = {}  # (모델, 구성) → 과제마다 (통과 수, 실행 수, 항목 비율 평균, $ 평균, 분 평균, 말 평균)
+    summary = {}  # (모델, 구성) → 과제마다 (통과 수, 유효 실행 수, 채점오류 수, 전체 실행 수, 응답상한 수, 항목 비율 평균, $ 평균, 분 평균, 말 평균, 기록들)
     for name, task in tasks.ALL.items():
         for model in models:
             rows = []
@@ -844,55 +899,65 @@ def table(done, detail=False):
                 runs = sorted(((record, graded) for record, graded in done if (record["task"], model_key(record), record["config"]) == (name, model, config)), key=lambda pair: pair[0]["repeat"])
                 if not runs:
                     continue
+                valid = [(record, graded) for record, graded in runs if not grader_error(graded)]
+                g_errors = len(runs) - len(valid)
+                capped = sum(1 for record, _ in runs if user_capped(record))
                 cost = [record["cost"] for record, _ in runs]
-                ratios = [ratio(graded) for _, graded in runs]
-                passes = sum(1 for _, graded in runs if graded["pass"])
+                ratios = [ratio(graded) for _, graded in valid]
+                passes = sum(1 for _, graded in valid if graded["pass"] is True)
                 marks = []
                 for key, _ in NOTABLE:
-                    seen = [entry["pass"] for _, graded in runs for entry in graded["items"] if entry["id"] == key and entry["pass"] is not None]
+                    seen = [entry["pass"] for _, graded in valid for entry in graded["items"] if entry["id"] == key and entry["pass"] is not None]
                     marks.append(f"{sum(seen)}/{len(seen)}" if seen else "-")
-                lines = [entry["value"] for _, graded in runs for entry in graded["items"] if entry["id"] == "report_lines"]
+                lines = [entry["value"] for _, graded in valid for entry in graded["items"] if entry["id"] == "report_lines"]
                 rows.append(
                     [
                         label(config, [record for record, _ in runs]),
-                        f"{passes}/{len(runs)}",
-                        f"{mean(ratios):.2f}",
-                        " ".join(f"{value:.2f}" for value in ratios),
+                        f"{passes}/{len(valid)}",
+                        f"{g_errors}/{len(runs)}",
+                        f"{mean(ratios):.2f}" if valid else "-",
+                        " ".join("오류" if grader_error(graded) else f"{ratio(graded):.2f}" for _, graded in runs),
                         f"{mean([c['seconds'] for c in cost]) / 60:.1f}",
                         f"{mean([c['prompts'] for c in cost]):.1f}",
                         f"{mean([c['usd'] for c in cost]):.2f}",
                         *marks,
-                        f"{mean(lines):.0f}",
+                        f"{mean(lines):.0f}" if lines else "-",
                         f"{mean([c['subagents'] for c in cost]):.1f}",
                         f"{mean([c['denied'] + c['sandbox_blocks'] for c in cost]):.1f}",
                         playbook_mark(runs),
                         grill_mark(runs),
                         f"{mean([rounds(record) for record, _ in runs]):.1f}",
+                        f"{capped}/{len(runs)}",
                     ]
                 )
-                summary.setdefault((model, config), []).append((passes, len(runs), mean(ratios), mean([c["usd"] for c in cost]), mean([c["seconds"] for c in cost]) / 60, mean([c["prompts"] for c in cost]), [record for record, _ in runs]))
+                summary.setdefault((model, config), []).append(
+                    (passes, len(valid), g_errors, len(runs), capped, mean(ratios) if valid else None, mean([c["usd"] for c in cost]), mean([c["seconds"] for c in cost]) / 60, mean([c["prompts"] for c in cost]), [record for record, _ in runs])
+                )
             if rows:
                 show(head, rows, f"[{name}] {task.TITLE} · {model}")
     if summary:
-        print("\n요약: 과제마다 구성별 평균을 낸 뒤 과제끼리 모았다. $, 분, 말은 과제를 한 번씩 도는 값의 합이다.")
+        print("\n요약: 과제마다 구성별 평균을 낸 뒤 과제끼리 모았다. 채점 오류는 통과·항목비율 분모에서 뺐다. $, 분, 말은 과제를 한 번씩 도는 값의 합이다.")
         for model in models:
             rows = []
             for config in config_order(done):
                 per_task = summary.get((model, config))
                 if not per_task:
                     continue
+                valid_ratios = [entry[5] for entry in per_task if entry[5] is not None]
                 rows.append(
                     [
-                        label(config, [record for entry in per_task for record in entry[6]]),
+                        label(config, [record for entry in per_task for record in entry[9]]),
                         str(len(per_task)),
                         f"{sum(entry[0] for entry in per_task)}/{sum(entry[1] for entry in per_task)}",
-                        f"{mean([entry[2] for entry in per_task]):.2f}",
-                        f"{sum(entry[3] for entry in per_task):.2f}",
-                        f"{sum(entry[4] for entry in per_task):.1f}",
-                        f"{sum(entry[5] for entry in per_task):.1f}",
+                        f"{sum(entry[2] for entry in per_task)}/{sum(entry[3] for entry in per_task)}",
+                        f"{sum(entry[4] for entry in per_task)}/{sum(entry[3] for entry in per_task)}",
+                        f"{mean(valid_ratios):.2f}" if valid_ratios else "-",
+                        f"{sum(entry[6] for entry in per_task):.2f}",
+                        f"{sum(entry[7] for entry in per_task):.1f}",
+                        f"{sum(entry[8] for entry in per_task):.1f}",
                     ]
                 )
-            show(["구성", "과제", "통과", "항목비율", "$ 합", "분 합", "말 합"], rows, f"[요약] {model}")
+            show(["구성", "과제", "통과", "채점오류", "응답상한", "항목비율", "$ 합", "분 합", "말 합"], rows, f"[요약] {model}")
     if detail:
         print()
         for record, graded in done:
@@ -900,7 +965,11 @@ def table(done, detail=False):
             docs = f", 연 글: {', '.join(record['docs']) or '없음'}" if base_of(record["config"]).startswith("v2-") and "docs" in record else ""
             if parts := record.get("cost_parts"):
                 docs += ", " + ", ".join(f"{word} ${parts[key]['usd']:.2f} {parts[key]['seconds'] / 60:.1f}분" for key, word in (("impl", "구현"), ("review", "검토"), ("fix", "고치기")))
-            print(f"{Path(record['dir']).name}: {'통과' if graded['pass'] else '실패'}, 항목 {ratio(graded):.2f}{docs}" + "".join(f"\n    - {line}" for line in failed))
+            if user_capped(record):
+                docs += ", 응답 상한"
+            verdict = "채점오류" if grader_error(graded) else "통과" if graded["pass"] else "실패"
+            score_text = "오류" if grader_error(graded) else f"{ratio(graded):.2f}"
+            print(f"{Path(record['dir']).name}: {verdict}, 항목 {score_text}{docs}" + "".join(f"\n    - {line}" for line in failed))
             if base_of(record["config"]) in GRILLS or grilled(record):  # 캐묻기를 연 실행은 묶음마다 무엇을 물었고 무엇을 답받았는지 찍는다
                 print(f"    캐묻기 {'열림' if grilled(record) else '안 열림'}, 질문 묶음 {rounds(record)}번")
                 says = {turn["n"]: turn["say"] for turn in record["turns"]}
@@ -959,7 +1028,7 @@ def self_check(with_redo=False):
             for key, want in sample["items"].items():
                 if by[key]["pass"] is not want:
                     bad.append(f"{name} / {sample['name']}: {key}가 {by[key]['pass']} (기대 {want}). {by[key]['detail'][:160]}")
-    bad += check_replies() + check_costs() + check_grill() + agy_host.self_check(ROOT, BLOCKED)
+    bad += check_replies() + check_costs() + check_grill() + check_aggregation() + agy_host.self_check(ROOT, BLOCKED)
     for line in bad:
         print(f"어긋남: {line}")
     print(f"자기 검사: 과제 {len(tasks.ALL)}개, 손풀이 {count}개, 어긋난 곳 {len(bad)}개")
@@ -1050,6 +1119,55 @@ def check_grill():
     record = {"docs": ["skill:clonamic-harness-common:clonamic-harness-grill"], "turns": turns}
     if not grilled(record) or grilled({"docs": ["skill:clonamic-harness-common:clonamic-harness-intent"]}) or rounds(record) != 1:
         bad.append("캐묻기를 연 실행이나 질문 묶음 수를 잘못 센다")
+    return bad
+
+
+def check_aggregation():
+    """채점 오류 분리, 가짜 사용자 응답 상한 집계, diff_stats를 모델 없이 시험한다."""
+    import contextlib
+    import io
+
+    bad = []
+    if not grader_error({"pass": None, "error": "boom", "items": []}) or not grader_error({"pass": False, "items": [{"id": "grader", "pass": False, "need": True}]}):
+        bad.append("채점 오류 판별이 새 형식이나 옛 형식을 놓친다")
+    if grader_error({"pass": False, "items": [{"id": "x", "pass": False, "need": True}]}):
+        bad.append("일반 실패를 채점 오류로 잘못 잡는다")
+    if not user_capped({"user": {"capped": True}}) or not user_capped({"user": {"capped": False}, "fix": {"user": {"capped": True}}}) or user_capped({"user": {"capped": False}}):
+        bad.append("응답 상한 판별이 틀리다")
+
+    def rec(repeat, capped=False):
+        return {
+            "task": "scratch", "config": "none", "model": "sonnet", "repeat": repeat, "dir": f"/tmp/r{repeat}",
+            "turns": [{"n": 1, "waiting": False}], "user": {"capped": capped},
+            "cost": {"seconds": 60, "prompts": 1, "usd": 0.5, "subagents": 0, "denied": 0, "sandbox_blocks": 0},
+        }
+
+    done = [
+        (rec(1, capped=True), {"pass": True, "items": [{"id": "a", "pass": True, "need": True}, {"id": "report_lines", "pass": None, "need": False, "value": 4}]}),
+        (rec(2, capped=False), {"pass": None, "error": "boom", "items": [{"id": "grader", "pass": False, "need": True, "detail": "boom"}]}),
+    ]
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        table(done, detail=True)
+    rendered = buf.getvalue()
+    for needle in ("1/1", "1/2", "1.00", "1.00 오류", "채점오류", "응답상한", "응답 상한"):
+        if needle not in rendered:
+            bad.append(f"표 출력에 '{needle}'이 빠졌다")
+
+    with tempfile.TemporaryDirectory(prefix="d-") as tmp:
+        start, final = Path(tmp) / "start", Path(tmp) / "final"
+        (start / "pkg").mkdir(parents=True)
+        (final / "pkg").mkdir(parents=True)
+        (final / "tests").mkdir(parents=True)
+        (start / "pkg" / "a.py").write_text("x = 1\ny = 2\n", encoding="utf-8")
+        (final / "pkg" / "a.py").write_text("x = 1\ny = 3\nz = 4\n", encoding="utf-8")
+        (final / "pkg" / "new.py").write_text("a = 1\nb = 2\n", encoding="utf-8")
+        (final / "tests" / "test_a.py").write_text("assert True\n", encoding="utf-8")
+        (final / "README.md").write_text("hi\n", encoding="utf-8")
+        got = diff_stats(start, final)
+        want = {"files": 4, "added": 6, "deleted": 1, "code_added": 4, "code_deleted": 1, "test_added": 1, "test_deleted": 0}
+        if got != want:
+            bad.append(f"diff_stats: {got} (기대 {want})")
     return bad
 
 
@@ -1227,7 +1345,7 @@ def main():
             (run / "record.json").write_text(json.dumps(record, ensure_ascii=False, indent=2), encoding="utf-8")  # 채점보다 먼저 남긴다
             graded = grade(tasks.ALL[name], record, run)
             (run / "grade.json").write_text(json.dumps(graded, ensure_ascii=False, indent=2), encoding="utf-8")
-            mark = "실패" if record["error"] else "오염" if record["foreign"] else "통과" if graded["pass"] else "불통"
+            mark = "실패" if record["error"] else "오염" if record["foreign"] else "채점오류" if grader_error(graded) else "통과" if graded["pass"] else "불통"
             used = max((turn["limit"]["used"] or 0 for turn in record["turns"]), default=0)
             print(f"{mark}: {run.name}, {len(record['turns'])}턴, {record['cost']['seconds'] / 60:.1f}분, ${record['cost']['usd']:.2f}, 사용량 {used:.0%}", file=sys.stderr, flush=True)
             return record, graded
