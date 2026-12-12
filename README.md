@@ -1,6 +1,6 @@
 # clonamic harness v2
 
-AI 코딩 에이전트가 한국어로 일하는 사람의 방식에 맞춰 일하게 하는 작업 규칙 묶음이다. 형식은 플러그인이고 Claude Code와 Antigravity에서 쓴다. Codex와 Grok Build의 꾸러미도 함께 있지만 실제 세션으로는 아직 확인하지 못했다. [pstack](https://github.com/cursor/plugins/tree/main/pstack)을 바탕으로 삼고 [mattpocock/skills](https://github.com/mattpocock/skills)를 참고해, 실제 세션으로 재면서 고쳐 쓰고 있다.
+AI 코딩 에이전트가 한국어로 일하는 사람의 방식에 맞춰 일하게 하는 작업 규칙 묶음이다. 형식은 플러그인이고 Claude Code, Antigravity, OpenCode에서 쓴다. Codex와 Grok Build의 꾸러미도 함께 있지만 실제 세션으로는 아직 확인하지 못했다. [pstack](https://github.com/cursor/plugins/tree/main/pstack)을 바탕으로 삼고 [mattpocock/skills](https://github.com/mattpocock/skills)를 참고해, 실제 세션으로 재면서 고쳐 쓰고 있다.
 
 지금은 0.2.0이고 개발 중이다. 판마다 바뀐 것은 [변경 기록](CHANGELOG.md)에 있다. Claude Code와 Antigravity에서는 2026-12-09부터 실제 작업에 쓰고 있다. 설치하기 전에 아래 [잰 것과 못 잰 것](#잰-것과-못-잰-것), [아직 약한 곳](#아직-약한-곳)을 먼저 읽기를 권한다. 이 글은 단계가 끝날 때마다 고친다(마지막으로 고친 날: 2026-12-12).
 
@@ -69,7 +69,7 @@ claude plugin install clonamic-harness-coding@clonamic-harness
 - 사람마다 다른 것은 설정과 개인 규칙 파일로 뺐다. 설정(`~/.clonamic/harness.json`)의 `language`(`ko`, `follow`), `tone`(`polite`, `follow`), `confirm`(`big`, `off`)이 답의 언어, 말투, 시작 확인을 정한다. 첫 값이 기본값이고, 말로 시키면 AI가 고친다. 설정을 적지 않으면 세션에 들어가는 글은 기본값의 글 그대로다.
 - 개인 규칙은 `~/.clonamic/agent_config.md`(세션을 시작할 때)와 `~/.clonamic/agent_coding.md`(`clonamic-mode`를 켜는 턴)에 적어 두면 사용자의 지시처럼 따른다. 하네스는 두 파일을 읽기만 한다. 8,000자까지 넣고, Grok Build에는 닿지 않는다.
 - 켜면 얇은 색인(약 7KB)만 읽는다. 색인에는 규칙, 들어가는 곳 표, 원칙의 이름이 있고, 플레이북과 방법은 표와 목록 글(`PLAYBOOKS.md`, `METHODS.md`, `PRINCIPLES.md`)로 필요할 때 찾아 연다.
-- 켜지 않은 세션에서 코드를 고치면 답 끝에 "코딩 하네스(clonamic-mode)는 꺼져 있습니다" 한 줄이 세션에 한 번 붙는다. Claude Code에서 확인했고, Codex는 꾸러미에 넣었지만 실제 세션으로는 아직 보지 못했다.
+- 켜지 않은 세션에서 코드를 고치면 답 끝에 "코딩 하네스(clonamic-mode)는 꺼져 있습니다" 한 줄이 세션에 한 번 붙는다. Claude Code와 OpenCode에서 확인했고, Codex는 꾸러미에 넣었지만 실제 세션으로는 아직 보지 못했다.
 - 다른 에이전트가 맡긴 세션은 맡기는 글의 첫 줄이 가리키는 글(`worker.md`와 플레이북 하나)을 읽고, 의도 줄과 확인 없이 맡은 일을 한다.
 - 작업 세션 여럿을 굴리는 조정자를 위한 플레이북(`playbooks/multi-session-run.md`)이 있다. 검토 고리, 멈춤 규칙, 지적이 줄지 않을 때 원문에서 규칙을 뽑아 맡기는 법, 자원과 한도 예산, 세션 교체를 다룬다.
 
@@ -94,6 +94,7 @@ claude plugin install clonamic-harness-coding@clonamic-harness
 |---|---|---|
 | Claude Code | 전부 | 실제 세션 |
 | Antigravity | 전부. 하위 에이전트에 강도는 못 넘긴다. 꺼진 세션의 알림은 없다 | 실제 세션 |
+| OpenCode | 전부. 끝 검사는 합성 메시지로 다음 스텝에 한국어 재작성을 건다. 고장 알림은 서버 로그에 남는다 | 실제 세션 (v2.5.1, 격리 설정) |
 | Codex | 전부. 훅은 사용자가 신뢰해야 돈다 | 설치와 스킬 목록까지. 훅은 한도가 풀린 뒤 본다 |
 | Grok Build | 끝 검사, 질문 카드 검사, 스킬. 상시 글과 `clonamic-mode`, 꺼진 세션의 알림은 아직 전달되지 않는다 | 형식 검증까지 |
 
