@@ -300,6 +300,16 @@ def shown(result, host=None):
     return first, [line for line in table.splitlines() if line.startswith("| ")][1:], [line[2:] for line in ignored.splitlines() if line.startswith("- ")]
 
 
+def expected_effort(host, table, model_value, effort_name):
+    """모델별 허용 강도(model-efforts)가 있으면 받지 않는 강도를 받는 값 가운데 가장 높은 것으로 낮춘다."""
+    wanted = host["effort"][effort_name]
+    allowed = host.get("model-efforts", {}).get(model_value)
+    if not allowed or wanted in allowed:
+        return wanted
+    ordered = [host["effort"][name] for name in table["efforts"]]
+    return next((value for value in ordered if value in allowed), allowed[-1])
+
+
 # 모드마다 제대로 된 입력. 훅이 아무것도 막지 않고 지나가는 입력이다.
 WELL = {"prompt-submit": {"prompt": "안녕"}, "stop": stop(KOREAN), "question-card": card("어느 쪽?", "복사"), "after-edit": edit("s", "a.md")}
 
@@ -1378,9 +1388,12 @@ class Checks(unittest.TestCase):
             self.assertEqual(list(host["models"]), table["models"], host["host"])
             self.assertEqual(list(host["effort"]), table["efforts"], host["host"])
             self.assertLessEqual(set(host["effort"].values()), set(host["effort-values"]))
-            # 없어도 되는 것: 하위 에이전트를 띄울 때 호출마다 넘길 수 있는 것, 주 세션에 권하는 모델.
+            # 없어도 되는 것: 하위 에이전트를 띄울 때 호출마다 넘길 수 있는 것, 주 세션에 권하는 모델, 모델별 허용 강도.
             self.assertLessEqual(set(host.get("subagent-accepts", [])), {"model", "effort"}, host["host"])
             self.assertEqual(list(host.get("session-models", table["models"])), table["models"], host["host"])
+            for model_name, allowed in host.get("model-efforts", {}).items():
+                self.assertTrue(allowed, f"{host['host']}: {model_name}의 허용 강도가 비었다")
+                self.assertLessEqual(set(allowed), set(host["effort-values"]), f"{host['host']}: {model_name}")
 
     def test_mapping_follows_the_grade(self):
         table = json.loads((COMMON / "grades.json").read_text(encoding="utf-8"))
@@ -1396,7 +1409,7 @@ class Checks(unittest.TestCase):
 
             def rows(grade):
                 return [
-                    f"| {slot['name']} | {slot['role']} | {model} → {host['models'][model]} | {slot['effort']} → {host['effort'][slot['effort']]} |"
+                    f"| {slot['name']} | {slot['role']} | {model} → {host['models'][model]} | {slot['effort']} → {expected_effort(host, table, host['models'][model], slot['effort'])} |"
                     for slot, model in zip(table["slots"], table["grades"][grade], strict=True)
                 ]
 
@@ -1424,6 +1437,64 @@ class Checks(unittest.TestCase):
             self.assertEqual([line for line in lines if line.startswith("하위 에이전트")], [limit] if refused else [])
             session = "주 세션에 권하는 모델: " + ", ".join(f"{model} → {name}" for model, name in host.get("session-models", {}).items())
             self.assertEqual([line for line in lines if line.startswith("주 세션")], [session] if "session-models" in host else [])
+
+    def test_model_efforts_clamps_unsupported_effort_and_leaves_other_hosts_unchanged(self):
+        table = json.loads((COMMON / "grades.json").read_text(encoding="utf-8"))
+        opencode = next(host for host in HOSTS if host["host"] == "opencode")
+        skill = package(opencode) / "skills" / "clonamic-harness-grades"
+        plain = next(command for command in written(skill) if "mapping.py" in command)
+
+        # 1. opencode 기본 등급(harness-std)의 깊은 설계는 carbon과 high로 나오고 낮춘 알림 줄이 붙는다.
+        out = run(plain, skill).stdout.decode()
+        self.assertIn("| 깊은 설계 | 구조 설계, 설계 검토 패널, 방향 판단 | model-max → google-ai-plan/gemini-4-carbon | 최고 → high |", out)
+        self.assertIn("모델이 받지 않는 강도를 받는 값 가운데 가장 높은 것으로 낮췄다: 깊은 설계(google-ai-plan/gemini-4-carbon: xhigh → high).", out)
+
+        # 2. 사용자가 cell로 carbon에 최고를 주어도 high로 낮춰지고 알림 줄이 붙는다.
+        changed = run('python3 -I scripts/settings.py cell harness-std "작업" model-max 최고', skill)
+        self.assertEqual(changed.returncode, 0, changed.stderr.decode())
+        out = run(plain, skill).stdout.decode()
+        self.assertIn("| 작업 | 보통 구현, 검증 실행 | model-max → google-ai-plan/gemini-4-carbon | 최고 → high |", out)
+        self.assertIn("깊은 설계(google-ai-plan/gemini-4-carbon: xhigh → high), 작업(google-ai-plan/gemini-4-carbon: xhigh → high).", out)
+
+        # 3. neon과 hydrogen은 최고(xhigh)를 그대로 받고 낮춘 알림 줄이 붙지 않는다.
+        self.assertEqual(run("python3 -I scripts/settings.py reset", skill).returncode, 0)
+        self.assertEqual(run('python3 -I scripts/settings.py cell harness-lite "깊은 설계" model-high 최고', skill).returncode, 0)
+        self.assertEqual(run('python3 -I scripts/settings.py cell harness-lite "문서·대량 반복" model-lite 최고', skill).returncode, 0)
+        self.assertEqual(run("python3 -I scripts/settings.py grade harness-lite", skill).returncode, 0)
+        out = run(plain, skill).stdout.decode()
+        self.assertIn("| 깊은 설계 | 구조 설계, 설계 검토 패널, 방향 판단 | model-high → google-ai-plan/gemini-4-neon | 최고 → xhigh |", out)
+        self.assertIn("| 문서·대량 반복 | 탐색, 기계적 편집, 문서 정리 | model-lite → google-ai-plan/gemini-4-hydrogen | 최고 → xhigh |", out)
+        self.assertNotIn("모델이 받지 않는 강도를", out)
+        (self.home / "harness.json").unlink(missing_ok=True)
+
+        # 4. model-efforts가 없는 다른 네 환경은 기존 매핑 출력과 한 글자도 다르지 않다.
+        for host in HOSTS:
+            if "model-efforts" in host:
+                continue
+            other_skill = package(host) / "skills" / "clonamic-harness-grades"
+            other_plain = next(command for command in written(other_skill) if "mapping.py" in command)
+            for grade in table["grades"]:
+                with self.subTest(host=host["host"], grade=grade):
+                    got = run(f"{other_plain} --grade {grade}", other_skill).stdout.decode()
+                    want_lines = [
+                        f"등급: {grade} (세션 등급)",
+                        f"환경: {host['host']}",
+                        "",
+                        "| 자리 | 맡는 일 | 모델 | 강도 |",
+                        "|---|---|---|---|",
+                        *[
+                            f"| {slot['name']} | {slot['role']} | {model} → {host['models'][model]} | {slot['effort']} → {host['effort'][slot['effort']]} |"
+                            for slot, model in zip(table["slots"], table["grades"][grade], strict=True)
+                        ],
+                    ]
+                    under = []
+                    refused = [label for key, label in (("model", "모델"), ("effort", "강도")) if key not in host.get("subagent-accepts", ("model", "effort"))]
+                    if refused:
+                        under.append(f"하위 에이전트를 띄울 때 이 환경에서 넘길 수 없는 것: {', '.join(refused)}. 넘길 수 있는 것만 넘긴다.")
+                    if "session-models" in host:
+                        under.append("주 세션에 권하는 모델: " + ", ".join(f"{model} → {name}" for model, name in host["session-models"].items()))
+                    want = "\n".join(want_lines) + (f"\n\n" + "\n".join(under) if under else "") + "\n"
+                    self.assertEqual(got, want)
 
     def test_names_and_user_only_marks(self):
         for source in (COMMON, CODING):
@@ -1504,7 +1575,8 @@ class Checks(unittest.TestCase):
                 out = []
                 for slot, model in zip(table["slots"], table["grades"].get(grade, table["grades"][default]), strict=True):
                     cell = {"model": model, "effort": slot["effort"]} | cells.get(slot["name"], {})
-                    actual = (host["models"] | models)[cell["model"]], host["effort"][cell["effort"]]
+                    model_value = (host["models"] | models)[cell["model"]]
+                    actual = model_value, expected_effort(host, table, model_value, cell["effort"])
                     out.append(f"| {slot['name']} | {slot['role']} | {cell['model']} → {actual[0]} | {cell['effort']} → {actual[1]} |")
                 return out
 

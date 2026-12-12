@@ -112,6 +112,25 @@
       "보통": "medium",
       "낮음": "low"
     },
+    "model-efforts": {
+      "google-ai-plan/gemini-4-carbon": [
+        "low",
+        "medium",
+        "high"
+      ],
+      "google-ai-plan/gemini-4-neon": [
+        "low",
+        "medium",
+        "high",
+        "xhigh"
+      ],
+      "google-ai-plan/gemini-4-hydrogen": [
+        "low",
+        "medium",
+        "high",
+        "xhigh"
+      ]
+    },
     "detect": {
       "command": "opencode"
     },

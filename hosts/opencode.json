@@ -26,6 +26,11 @@
     "낮음": "low"
   },
   "effort-values": ["low", "medium", "high", "xhigh"],
+  "model-efforts": {
+    "google-ai-plan/gemini-4-carbon": ["low", "medium", "high"],
+    "google-ai-plan/gemini-4-neon": ["low", "medium", "high", "xhigh"],
+    "google-ai-plan/gemini-4-hydrogen": ["low", "medium", "high", "xhigh"]
+  },
   "subagent-accepts": ["model", "effort"],
   "detect": {"command": "opencode"},
   "list-models": {

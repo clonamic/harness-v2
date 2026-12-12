@@ -30,8 +30,9 @@
             훅이 이 값으로 상시 글과 매 턴 한 줄을 고르고, 끝 검사를 켜거나 끈다.
 
 - 없는 열쇠는 기본값이다. 기본값은 꾸러미의 grades.json(등급 표와 자리)과 hosts.json(환경별 대응)에 있다.
-- hosts.json에는 그 환경이 하위 에이전트를 띄울 때 호출마다 받는 것(subagent-accepts, 없으면 모델과 강도 둘 다)과
-  주 세션에 권하는 모델(session-models)도 있다. 받지 않는 것이 있거나 권하는 모델이 있으면 매핑의 표 아래에 한 줄씩 적는다.
+- hosts.json에는 그 환경이 하위 에이전트를 띄울 때 호출마다 받는 것(subagent-accepts, 없으면 모델과 강도 둘 다),
+  주 세션에 권하는 모델(session-models), 모델별로 받는 강도 목록(model-efforts)도 있다. 받지 않는 것이 있거나 권하는 모델이 있거나
+  모델이 받지 않는 강도를 낮췄으면 매핑의 표 아래에 한 줄씩 적는다.
 - 못 쓰는 값은 무시하고 기본값을 쓴다. 무엇을 무시했는지는 매핑 아래에 적는다.
 - 쓸 때는 위의 여섯 열쇠만 바꾸고 다른 열쇠는 그대로 둔다. 기본값과 같은 값은 적지 않는다.
 - show는 읽기만 한다.
@@ -149,6 +150,17 @@ def load():
     return *valid(data), "" if FILE.exists() else "설정 파일이 없다"
 
 
+def resolve_effort(facts, model_value, effort_name):
+    """그 모델이 받는 강도 값으로 푼다. 받지 않는 강도면 받는 값 가운데 가장 높은 것으로 낮추고 원래 강도를 함께 돌려준다."""
+    wanted = facts.get("effort", {}).get(effort_name)
+    allowed = (facts.get("model-efforts") or {}).get(model_value) if model_value else None
+    if not wanted or not allowed or wanted in allowed:
+        return wanted, None
+    ordered = [facts["effort"][name] for name in TABLE["efforts"] if name in facts.get("effort", {})]
+    picked = next((value for value in ordered if value in allowed), allowed[-1])
+    return picked, wanted
+
+
 def rows(settings, grade, host=None):
     """그 등급의 자리마다 모델과 강도, 그리고 그 환경에서 부르는 값. custom에서 비운 칸은 기본 등급의 칸이다."""
     base = TABLE["grades"].get(grade) or TABLE["grades"][TABLE["default"]]
@@ -158,23 +170,32 @@ def rows(settings, grade, host=None):
         raise ValueError(f"등급 표의 {grade} 줄이 자리 수와 다르다")
     for slot, model in zip(TABLE["slots"], base):
         cell = {"model": model, "effort": slot["effort"]} | settings["cells"].get(grade, {}).get(slot["name"], {})
-        yield {
+        model_value = names.get(cell["model"])
+        effort_value, capped_from = resolve_effort(facts, model_value, cell["effort"])
+        row = {
             "slot": slot["name"],
             "role": slot["role"],
             **cell,
-            "model_value": names.get(cell["model"]),
-            "effort_value": facts.get("effort", {}).get(cell["effort"]),
+            "model_value": model_value,
+            "effort_value": effort_value,
         }
+        if capped_from is not None:
+            row["effort_capped_from"] = capped_from
+        yield row
 
 
-def limits(host):
-    """표 아래에 붙이는 줄. 그 환경이 하위 에이전트를 띄울 때 받지 않는 것과, 주 세션에 권하는 모델이다."""
+def limits(host, built_rows=()):
+    """표 아래에 붙이는 줄. 그 환경이 하위 에이전트를 띄울 때 받지 않는 것, 주 세션에 권하는 모델, 모델별 강도 낮춤 알림이다."""
     facts = HOSTS.get(host, {})
     refused = [name for key, name in CELL_NAMES.items() if key not in facts.get("subagent-accepts", CELL)]
     if refused:
         yield f"하위 에이전트를 띄울 때 이 환경에서 넘길 수 없는 것: {', '.join(refused)}. 넘길 수 있는 것만 넘긴다."
     if "session-models" in facts:
         yield "주 세션에 권하는 모델: " + ", ".join(f"{model} → {name}" for model, name in facts["session-models"].items())
+    capped = [row for row in built_rows if row.get("effort_capped_from")]
+    if capped:
+        parts = [f"{row['slot']}({row['model_value']}: {row['effort_capped_from']} → {row['effort_value']})" for row in capped]
+        yield "모델이 받지 않는 강도를 받는 값 가운데 가장 높은 것으로 낮췄다: " + ", ".join(parts) + "."
 
 
 def mapping(asked=None, hosts=(THIS,), loaded=None):
@@ -190,12 +211,13 @@ def mapping(asked=None, hosts=(THIS,), loaded=None):
         grade, source = TABLE["default"], "기본값. " + (trouble or "설정 파일에 쓸 수 있는 등급이 없다")
     blocks = []
     for host in hosts:
+        built = list(rows(settings, grade, host))
         lines = [f"환경: {host or '알 수 없음. 공통 이름만 보여 준다'}", "", "| 자리 | 맡는 일 | 모델 | 강도 |", "|---|---|---|---|"]
-        for row in rows(settings, grade, host):
+        for row in built:
             model, effort = (f"{row[key]} → {row[key + '_value']}" if row[key + "_value"] else row[key] for key in CELL)
             lines.append(f"| {row['slot']} | {row['role']} | {model} | {effort} |")
         blocks.append("\n".join(lines))
-        if under := "\n".join(limits(host)):
+        if under := "\n".join(limits(host, built)):
             blocks.append(under)
     if notes:
         blocks.append("\n".join(["무시한 설정 (기본값을 썼다):", *(f"- {note}" for note in notes)]))

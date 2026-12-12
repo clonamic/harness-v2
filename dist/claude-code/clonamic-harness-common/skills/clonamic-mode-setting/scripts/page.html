@@ -187,13 +187,19 @@ function drawModels() {
 
 function drawPreview() {
   const value = (row, key) => row[key + "_value"] ? `${esc(row[key])} → <b>${esc(row[key + "_value"])}</b>` : esc(row[key]);
-  $("preview").innerHTML = Object.entries(P.rows).map(([name, rows]) => `<article>
+  $("preview").innerHTML = Object.entries(P.rows).map(([name, rows]) => {
+    const capped = rows.filter(row => row.effort_capped_from);
+    const note = capped.length
+      ? `<p class="dim"><small>모델이 받지 않는 강도를 받는 값 가운데 가장 높은 것으로 낮췄다: ${capped.map(row => `${esc(row.slot)}(${esc(row.model_value)}: ${esc(row.effort_capped_from)} → ${esc(row.effort_value)})`).join(", ")}.</small></p>`
+      : "";
+    return `<article>
     <h3>${esc(name)}</h3>
     <div class="scroll"><table>
       <thead><tr><th scope="col">자리</th><th scope="col">맡는 일</th><th scope="col">모델</th><th scope="col">강도</th></tr></thead>
       <tbody>${rows.map(row => `<tr><th scope="row">${esc(row.slot)}</th><td class="dim">${esc(row.role)}</td><td>${value(row, "model")}</td><td>${value(row, "effort")}</td></tr>`).join("")}</tbody>
-    </table></div>
-  </article>`).join("");
+    </table></div>${note}
+  </article>`;
+  }).join("");
   $("text").textContent = P.text;
 }
 

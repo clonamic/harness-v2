@@ -46,8 +46,8 @@ GROUPS = ("핵심", "구조", "검증", "위임", "메타")  # 원칙을 묶는 
 # 설정이 환경마다 알아야 하는 것. models와 effort는 기본 대응이다. 나머지는 없어도 된다.
 # detect는 그 환경이 이 컴퓨터에 있는지 아는 법, list-models는 모델 이름을 찾는 법이다.
 # subagent-accepts는 하위 에이전트를 띄울 때 호출마다 넘길 수 있는 것(없으면 model과 effort 둘 다),
-# session-models는 주 세션에 권하는 모델이다.
-HOST_FACTS = ("models", "effort", "detect", "list-models", "subagent-accepts", "session-models")
+# session-models는 주 세션에 권하는 모델, model-efforts는 모델별로 받는 강도 값 목록이다.
+HOST_FACTS = ("models", "effort", "model-efforts", "detect", "list-models", "subagent-accepts", "session-models")
 MODE_FACTS = ("when", "main-only", "idle")  # 훅이 모드마다 알아야 하는 것. hooks.events의 그 모드에 적는다
 
 
