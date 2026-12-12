@@ -1956,6 +1956,57 @@ process.stdout.write(JSON.stringify(calls));
             self.assertEqual(files(self.home), ["harness.json", "harness/models.json"])
             shutil.rmtree(self.home / "harness")
 
+    def test_bench_opencode_host_isolation_and_verification(self):
+        # bench.py의 OpenCode 실행기 갈래: 격리 설정, 문맥 검증, 한도 분리, 누적 아닌 토큰 합산을 모델 없이 본다.
+        bench_dir = str(ROOT / "checks" / "bench")
+        if bench_dir not in sys.path:
+            sys.path.insert(0, bench_dir)
+        bench = load(ROOT / "checks" / "bench" / "bench.py")
+        oc = load(ROOT / "checks" / "bench" / "opencode_host.py")
+
+        self.assertEqual(oc.self_check(ROOT, bench.BLOCKED), [])
+        self.assertEqual(bench.check_opencode(), [])
+
+        # 격리 설정과 환경 변수에 전역 설정 경로와 Claude 호환 차단이 맞게 들어간다.
+        work = self.scratch / "oc-work"
+        (work / "home").mkdir(parents=True)
+        (work / "bin").mkdir()
+        (work / "xdg-config").mkdir()
+        proj = work / "gogan"
+        proj.mkdir()
+        cfg_dir = oc.prepare(work / "oc-config", "v2-coding", ROOT, provider="google-ai-plan")
+        env = bench.session_env(bench.tasks.ALL["bug"], proj, work, self.scratch / "tmp", host="opencode", config_dir=cfg_dir)
+        self.assertEqual(env["OPENCODE_CONFIG_DIR"], str(cfg_dir))
+        self.assertEqual(env["XDG_CONFIG_HOME"], str((work / "xdg-config").resolve()))
+        self.assertEqual(env["OPENCODE_DISABLE_CLAUDE_CODE"], "1")
+        self.assertEqual(env["CLONAMIC_HARNESS_HOME"], str(work / "home"))
+        self.assertNotIn("CLAUDE_CODE_TMPDIR", env)
+
+        # 가짜 사용자 분류용 opencode.json은 모든 도구와 다른 공급자를 막는다.
+        user_cfg = oc.session_config(has_plugins=False, provider="google-ai-plan", no_tools=True)
+        self.assertEqual(user_cfg["permissions"], [{"action": "*", "resource": "*", "effect": "deny"}])
+        self.assertIn({"action": "tool.use", "resource": "*", "effect": "deny"}, user_cfg["policies"])
+        self.assertIn({"action": "provider.use", "resource": "google-ai-plan", "effect": "allow"}, user_cfg["policies"])
+
+        # context/raw 검증: v2-coding(.json)과 v2-worker(.notified) 상태 파일까지 확인한다.
+        parts = [
+            {"slot": "system", "role": "system", "wire": "system[0]", "title": "Base harness prompt", "ref": {"kind": "system", "source": "core/system"}},
+            {"slot": "system", "role": "system", "wire": "system[2] · api/clonamic-always-on", "title": "clonamic-always-on", "ref": {"kind": "instruction", "source": "api/clonamic-always-on", "name": "clonamic-always-on"}},
+        ]
+        sessions = work / "home" / "harness" / "sessions"
+        sessions.mkdir(parents=True)
+        self.assertTrue(oc.check_context_parts(parts, "v2-coding", project=proj, session_id="ses_c", harness_home=work / "home"))
+        (sessions / "ses_c.json").write_text('{"grade": null}', encoding="utf-8")
+        self.assertEqual(oc.check_context_parts(parts, "v2-coding", project=proj, session_id="ses_c", harness_home=work / "home"), [])
+        self.assertTrue(oc.check_context_parts(parts, "v2-worker", project=proj, session_id="ses_w", harness_home=work / "home"))
+        (sessions / "ses_w.notified").write_text("", encoding="utf-8")
+        self.assertEqual(oc.check_context_parts(parts, "v2-worker", project=proj, session_id="ses_w", harness_home=work / "home"), [])
+
+        # 한도 오류는 turns, review, fix 어느 단계에서 나도 잡는다.
+        self.assertTrue(bench.quota_exhausted({"review": {"limit": {"status": "quota_exhausted", "used": 1.0}}}))
+        self.assertTrue(bench.quota_exhausted({"fix": {"turns": [{"limit": {"status": "quota_exhausted", "used": 1.0}}]}}))
+        self.assertFalse(bench.quota_exhausted({"turns": [{"limit": {"status": "allowed", "used": 0.2}}]}))
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
