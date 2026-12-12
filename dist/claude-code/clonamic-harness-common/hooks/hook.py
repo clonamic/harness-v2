@@ -31,14 +31,16 @@ ROOT = HERE.parent
 HANGUL = re.compile(r"[가-힣ㄱ-ㅎㅏ-ㅣ]")
 LATIN = re.compile(r"[A-Za-z]")
 FENCE = re.compile(r"```.*?```", re.S)
-# 글자를 셀 때 빼는 것: 인라인 코드, 마크다운 링크의 주소, URL, 경로처럼 / 나 \ 가 든 낱말
-NOT_PROSE = re.compile(r"`[^`\n]*`|\]\([^)\s]*\)|\b[a-z][a-z0-9+.-]*://\S+|\S*[/\\]\S*")
+# 인라인 코드·링크 주소와 / 또는 \ 가 든 낱말(URL 포함)을 뺀다.
+# 경로가 아니면 다음 코드·링크 전까지 한꺼번에 넘겨, 긴 낱말의 매 글자에서 경로를 다시 찾지 않는다.
+MARKUP = r"`[^`\n]*`|\]\([^)\s]*\)"
+PARTS = re.compile(rf"{MARKUP}|\S*[/\\]\S*|((?:(?!{MARKUP})\S)+)")
 KOREAN_SHARE = 0.3  # 한글 / (한글 + 라틴 글자)가 이보다 낮으면 막는다. 한국어 답 203개는 모두 0.82 이상, 영어 답 둘은 0.02 이하였다
 TURN_LINE = "답은 한국어 존댓말로 쓴다."  # 기본값의 매 턴 한 줄. choices.md의 language=ko tone=polite 절과 같다
 SECTION = re.compile(r"^## (.+)$", re.M)  # choices.md의 절 제목. 열쇠=값을 공백으로 잇는다
 PIECE = re.compile(r"^(상시 글|매 턴(?:\([^)\n]+\))?):\n\n~~~~text\n(.*?)\n~~~~$", re.M | re.S)  # 절 안의 대목
 # 사용자의 글에서 글자를 셀 때 더 빼는 것: 점이나 밑줄로 이은 이름(ledger.py, by_category)
-NAMES = re.compile(r"\S*\w[._]\w\S*")
+NAMES = re.compile(r"(?<!\S)\S*\w[._]\w\S*")
 # 영어로 볼 때 하나라도 있어야 하는 낱말. 다른 라틴 글자 언어에도 흔한 낱말(a, in, is, was, me, to, for 같은 것)은 넣지 않았다.
 # 그런 낱말로 가리면 독일어("Was ist das?"), 네덜란드어("Wat is dit?"), 노르웨이어("for noe")를 영어로 본다.
 # have와 has도 뺐다. 스페인어("¿Has visto …?")와 덴마크어("en have")에 있다
@@ -148,9 +150,13 @@ def turn_line(host, home):
     return lines["매 턴"] if script == "한국어" else lines.get(f"매 턴({script})", lines["매 턴"])
 
 
+def prose_only(text, gap=""):
+    return PARTS.sub(lambda part: part[1] or gap, FENCE.sub(gap, text))
+
+
 def written_in(prompt):
     """사용자가 방금 쓴 글의 언어: "한국어", "영어", "그 밖". 코드, 경로, 이름은 빼고 글자를 센다."""
-    text = NAMES.sub(" ", NOT_PROSE.sub(" ", FENCE.sub(" ", prompt)))
+    text = NAMES.sub(" ", prose_only(prompt, " "))
     hangul, latin = len(HANGUL.findall(text)), len(LATIN.findall(text))
     other = sum(char.isalpha() for char in text) - hangul - latin
     if other > hangul + latin:
@@ -175,7 +181,7 @@ def remember_request(host):
     mark = asked_mark(host)
     if mark is None:
         return
-    if OTHER_LANGUAGE.search(NOT_PROSE.sub("", FENCE.sub("", host.read("prompt") or ""))):
+    if OTHER_LANGUAGE.search(prose_only(host.read("prompt") or "")):
         mark.parent.mkdir(parents=True, exist_ok=True)
         mark.touch()
     elif mark.exists():
@@ -194,7 +200,7 @@ def asked_other(host):
 def stop(host):
     if host.read("already-blocked") or not korean() or asked_other(host):
         return host.idle()
-    prose = NOT_PROSE.sub("", FENCE.sub("", host.read("last-answer") or ""))
+    prose = prose_only(host.read("last-answer") or "")
     hangul, latin = len(HANGUL.findall(prose)), len(LATIN.findall(prose))
     if hangul + latin >= 20 and hangul < KOREAN_SHARE * (hangul + latin):
         return host.block("마지막 답이 한국어가 아니다. 같은 내용을 한국어로 다시 써라.")

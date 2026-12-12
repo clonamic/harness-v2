@@ -68,6 +68,15 @@ ALWAYS_ON_BYTES = 10000  # 바이트. 훅이 넣는 글의 한도가 가장 작�
 KOREAN = "다 고쳤습니다. 확인하지 못한 건 없습니다."
 ENGLISH = "All three items are done and verified."
 FENCED = "```text\n" + ENGLISH + "\n```"
+# 공용 훅과 서버 플러그인의 끝 검사에 같은 입력을 준다.
+PROSE_CASES = [
+    ("a" * 65536, True),
+    (FENCED + " 확인했습니다. [문서](https://example.org/long)와 `some English code`도 봤습니다.", False),
+    (r"수정했습니다. src/long_english_filename.py C:\work\long_english_filename.py", False),
+    ("`code`src/long_english_filename.py " + ENGLISH, True),
+    ("[a](some-file)" + ENGLISH.replace(" ", ""), True),
+    ("경로는 https://example.org/path " + ENGLISH, True),
+]
 # 설정 화면을 띄우지 않고 불러와서 순수 함수를 부른다. 첫 인자는 page.py의 경로다. 꾸러미에 바이트코드를 남기지 않는다.
 PAGE_FUNCTIONS = """
 import importlib.util, json, sys
@@ -672,6 +681,31 @@ process.stdout.write(JSON.stringify(calls));
                 if "prompt-submit" in events:
                     result = hook(plugin, "prompt-submit", self.payload(host, "prompt-submit"), host)
                     self.assertRegex(injected(host, "prompt-submit", result), r"\A[^\n]*한국어[^\n]*\Z", "매 턴 글은 한 줄이다")
+
+    def test_long_words_and_paths_in_prose(self):
+        host = next(h for h in HOSTS if h["host"] == "opencode")
+        plugin = package(host)
+        for text, expected in PROSE_CASES:
+            start = time.monotonic()
+            result = hook(plugin, "stop", self.payload(host, "stop", stop(text)), host)
+            self.assertEqual(blocked(host, "stop", result) is not None, expected)
+            self.assertLess(time.monotonic() - start, 1)
+        (self.home / "harness.json").write_text('{"language":"follow"}', encoding="utf-8")
+        start = time.monotonic()
+        result = hook(plugin, "prompt-submit", {"session_id": "long", "prompt": "a" * 65536}, host)
+        self.assertTrue(injected(host, "prompt-submit", result))
+        self.assertLess(time.monotonic() - start, 1)
+
+    def test_opencode_stop_and_cleanup(self):
+        node = shutil.which("node", path=PATH)
+        if not node:
+            self.skipTest("node가 이 컴퓨터에 없다")
+        plugin = package(next(h for h in HOSTS if h["host"] == "opencode"))
+        result = subprocess.run(
+            [node, ROOT / "checks" / "opencode.mjs", plugin / "index.js"],
+            input=json.dumps(PROSE_CASES), capture_output=True, text=True, timeout=30,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_hook_blocks_only_when_korean_is_missing(self):
         cases = [

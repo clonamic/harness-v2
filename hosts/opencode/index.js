@@ -13,7 +13,9 @@ const MODE_CMD = /^\s*[/$]?(?:[\w-]+:)?clonamic-mode(?:\s|$)/i;
 const SETTING_CMD = /^\s*[/$]?(?:[\w-]+:)?clonamic-mode-setting(?:\s|$)/i;
 const SESSION_KEY_RE = /^[\w-]{1,128}$/;
 const FENCE_RE = /```[\s\S]*?```/g;
-const NOT_PROSE_RE = /`[^`\n]*`|\]\([^)\s]*\)|\b[a-z][a-z0-9+.-]*:\/\/\S+|\S*[/\\]\S*/g;
+const MARKUP = /`[^`\n]*`|\]\([^)\s]*\)/.source;
+// 경로가 아니면 다음 코드·링크 전까지 한 번에 소비한다. 첫 묶음만 본문이다.
+const PARTS_RE = new RegExp(String.raw`${MARKUP}|\S*[/\\]\S*|((?:(?!${MARKUP})\S)+)`, "g");
 const HANGUL_RE = /[가-힣ㄱ-ㅎㅏ-ㅣ]/g;
 const LATIN_RE = /[A-Za-z]/g;
 const KOREAN_SHARE = 0.3;
@@ -101,7 +103,7 @@ function shouldBlockStop(sessionID, lastAnswer, alreadyBlocked) {
   if (alreadyBlocked || !isKoreanLanguageSetting() || consumeAskedOtherLanguage(sessionID)) {
     return false;
   }
-  const prose = lastAnswer.replace(FENCE_RE, "").replace(NOT_PROSE_RE, "");
+  const prose = lastAnswer.replace(FENCE_RE, "").replace(PARTS_RE, "$1");
   const hangul = (prose.match(HANGUL_RE) || []).length;
   const latin = (prose.match(LATIN_RE) || []).length;
   return hangul + latin >= 20 && hangul < KOREAN_SHARE * (hangul + latin);
