@@ -1,0 +1,64 @@
+{
+  "host": "opencode",
+  "checked": "OpenCode v2.5.1, 2026-12-12",
+  "manifest": {
+    "path": ".opencode-plugin/plugin.json",
+    "fields": ["name", "version", "description", "author", "license"]
+  },
+  "extra": {
+    "index.js": "opencode/index.js"
+  },
+  "tools": {
+    "subagent": "subagent",
+    "question-card": "question",
+    "todo-list": ["todowrite"]
+  },
+  "models": {
+    "model-max": "google-ai-plan/gemini-4-carbon",
+    "model-high": "google-ai-plan/gemini-4-neon",
+    "model-std": "google-ai-plan/gemini-4-neon",
+    "model-lite": "google-ai-plan/gemini-4-hydrogen"
+  },
+  "effort": {
+    "최고": "xhigh",
+    "높음": "high",
+    "보통": "medium",
+    "낮음": "low"
+  },
+  "effort-values": ["low", "medium", "high", "xhigh"],
+  "subagent-accepts": ["model", "effort"],
+  "detect": {"command": "opencode"},
+  "list-models": {
+    "command": ["opencode", "models"],
+    "pattern": "^([A-Za-z0-9._-]+/[A-Za-z0-9._:/-]+)$"
+  },
+  "skill": {
+    "user-only": {
+      "frontmatter": {"disable-model-invocation": true}
+    }
+  },
+  "hooks": {
+    "config": "hooks/hooks.json",
+    "command": "python3 -I ./hooks/hook.py {mode}",
+    "cwd": "plugin",
+    "context_shape": {
+      "additionalContext": "{text}"
+    },
+    "block": "exit-2-stderr",
+    "inject-limit": {"bytes": 10000},
+    "notice": {
+      "session-start": {"systemMessage": "{text}"},
+      "prompt-submit": {"systemMessage": "{text}"},
+      "stop": {"systemMessage": "{text}"},
+      "question-card": {"systemMessage": "{text}"},
+      "after-edit": {"systemMessage": "{text}"}
+    },
+    "events": {
+      "session-start": {"event": "SessionStart"},
+      "prompt-submit": {"event": "Prompt"},
+      "stop": {"event": "Stop"},
+      "question-card": {"event": "ToolExecuteBefore", "tool": "question-card"},
+      "after-edit": {"event": "ToolExecuteAfter", "matcher": "edit|write|patch", "when": {"agent_id": null}}
+    }
+  }
+}

@@ -410,10 +410,13 @@ class Checks(unittest.TestCase):
         return page
 
     def test_source_uses_common_names_only(self):
-        tools, names = set(), set(OUTSIDE_NAMES)  # names는 모델 이름과 환경 이름이고 대소문자를 가리지 않는다
+        # 소문자 일반 영단어 도구 이름(예: subagent, question)은 본문 영어 문장에 자연스럽게 나오므로 백틱 안의 코드 참조만 잡는다.
+        plain_english_tools = {"subagent", "question"}
+        tools, quoted_tools, names = set(), set(), set(OUTSIDE_NAMES)  # names는 모델 이름과 환경 이름이고 대소문자를 가리지 않는다
         for host in HOSTS:
             for value in host["tools"].values():
-                tools.update([value] if isinstance(value, str) else value)
+                for item in ([value] if isinstance(value, str) else value):
+                    (quoted_tools if item in plain_english_tools else tools).add(item)
             names.update(host["models"].values(), host.get("session-models", {}).values())
             names.update({host["host"], host.get("detect", {}).get("command", host["host"])})
         word = r"(?<![A-Za-z0-9_-])(?:{})(?![A-Za-z0-9_-])"
@@ -421,6 +424,8 @@ class Checks(unittest.TestCase):
             re.compile(word.format("|".join(map(re.escape, sorted(tools))))),
             re.compile(word.format("|".join(map(re.escape, sorted(names)))), re.I),
         ]
+        if quoted_tools:
+            patterns.append(re.compile(r"`(?:{})`".format("|".join(map(re.escape, sorted(quoted_tools))))))
         found = []
         for path in sorted(p for p in (ROOT / "source").rglob("*") if p.is_file()):
             for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
@@ -567,6 +572,21 @@ class Checks(unittest.TestCase):
                     ran += 1
         if not ran:
             self.skipTest("꾸러미를 검증하는 명령이 이 컴퓨터에 없다")
+
+    def test_host_extra_files_are_copied_and_valid(self):
+        node = shutil.which("node", path=PATH)
+        for host in HOSTS:
+            for dest, src in host.get("extra", {}).items():
+                origin = ROOT / "hosts" / src
+                for source in (COMMON, CODING):
+                    plugin = package(host, source)
+                    built = plugin / dest
+                    with self.subTest(host=host["host"], plugin=plugin.name, file=dest):
+                        self.assertTrue(built.is_file(), f"{dest}가 꾸러미에 없다")
+                        self.assertTrue(filecmp.cmp(built, origin, shallow=False))
+                        if built.suffix == ".js" and node:
+                            check = subprocess.run([node, "--check", str(built)], capture_output=True, text=True, timeout=30)
+                            self.assertEqual(check.returncode, 0, check.stderr)
 
     def test_hook_returns_the_host_shape(self):
         always_on = (COMMON / "always-on.md").read_text(encoding="utf-8")

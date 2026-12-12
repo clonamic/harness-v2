@@ -98,5 +98,33 @@
     "subagent-accepts": [
       "model"
     ]
+  },
+  "opencode": {
+    "models": {
+      "model-max": "google-ai-plan/gemini-4-carbon",
+      "model-high": "google-ai-plan/gemini-4-neon",
+      "model-std": "google-ai-plan/gemini-4-neon",
+      "model-lite": "google-ai-plan/gemini-4-hydrogen"
+    },
+    "effort": {
+      "최고": "xhigh",
+      "높음": "high",
+      "보통": "medium",
+      "낮음": "low"
+    },
+    "detect": {
+      "command": "opencode"
+    },
+    "list-models": {
+      "command": [
+        "opencode",
+        "models"
+      ],
+      "pattern": "^([A-Za-z0-9._-]+/[A-Za-z0-9._:/-]+)$"
+    },
+    "subagent-accepts": [
+      "model",
+      "effort"
+    ]
   }
 }

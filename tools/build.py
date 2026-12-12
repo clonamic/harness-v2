@@ -23,6 +23,7 @@
 - hosts.json. 등급 표(grades.json)가 있는 꾸러미에만 넣는다. 설정이 환경마다 알아야 하는 것을 모든 환경에 대해 담는다.
   hosts/에 파일을 더하면 설정 화면에 그 환경이 나온다.
 - 상시 글. 환경에 always-on.path가 있으면 always-on.md를 그 자리로 옮긴다. 그 환경은 상시 글을 훅이 아니라 그 파일로 읽는다.
+- 환경 전용 파일. 환경에 extra가 있으면 hosts/ 아래의 원본 파일을 꾸러미의 지정한 경로로 복사한다(예: OpenCode 서버 플러그인 진입점).
 - 사용자만 켜는 스킬. 원본의 `user-only: true` 줄을 그 환경의 머리말 표시(skill.user-only.frontmatter)로 바꾼다.
   환경이 표시를 파일로 받으면(skill.user-only.file) 그 스킬 폴더에 파일을 쓴다.
 - 라이선스와 고지. 저장소 맨 위의 LICENSE와 NOTICE를 꾸러미마다 넣는다. 설치는 꾸러미 폴더만 가져가므로 거기에 있어야 한다.
@@ -145,6 +146,11 @@ def build_plugin(source, host, hosts, out_root):
         rule = out / host["always-on"]["path"]
         rule.parent.mkdir(parents=True, exist_ok=True)
         always_on.replace(rule)
+
+    for dest, src in host.get("extra", {}).items():
+        target = out / dest
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(ROOT / "hosts" / src, target)
 
     only = host["skill"]["user-only"]
     mark = "".join(f"{key}: {json.dumps(value)}\n" for key, value in only.get("frontmatter", {}).items())

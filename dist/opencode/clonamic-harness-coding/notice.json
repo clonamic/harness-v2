@@ -1,0 +1,15 @@
+{
+  "plugin": "clonamic-harness-coding",
+  "modes": [
+    "prompt-submit",
+    "after-edit"
+  ],
+  "notice": {
+    "prompt-submit": {
+      "systemMessage": "{text}"
+    },
+    "after-edit": {
+      "systemMessage": "{text}"
+    }
+  }
+}
