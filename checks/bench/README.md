@@ -16,6 +16,8 @@
 | `tasks/patches/` | 손풀이(정답과 오답)와 검토 과제가 쓰는 변경 |
 | `grading.py` | 채점기들이 함께 쓰는 도구 |
 | `bench.py` | 실행기. 세션 띄우기, 가짜 사용자, 원자료 남기기, 다시 채점, 표 |
+| `agy_host.py` | Antigravity(`agy -p`) 실행기 어댑터 |
+| `opencode_host.py` | OpenCode(`opencode run --standalone`) 실행기 어댑터 |
 | `user-cases.json` | `--check-user`가 쓰는 메시지와 기대하는 답. 셋은 실제 세션의 긴 메시지다 |
 | `mk.py` | 손풀이를 만들고 다시 만드는 도구 |
 
@@ -107,7 +109,7 @@ python3.14 checks/bench/bench.py --out ~/bench-out --variant p1=~/pkgs/p1 --vari
 pstack과 mattpocock은 스스로 켜지지 않아서 명령으로 부른다.
 v2 공통+코딩 + 캐묻기는 사용자가 v2의 캐묻기를 직접 부른 경우다. mattpocock의 처음부터 만들기 과제가 `grill-with-docs`를 명령으로 붙인 것과 조건을 맞춘다.
 스킬 명령은 글의 맨 앞에 있어야 해서 켜는 말과 한 메시지에 넣을 수 없다. 그래서 꾸러미가 한 번에 받아도 늘 두 번에 보낸다. 표 이름에 "(두 번 보냄)"은 붙이지 않고, `record.json`의 `mode_on`은 `separate`다. 실행기는 시작할 때 한 줄짜리 켜는 말에 훅이 켜지는지만 본다.
-agy 실행기(`--host agy`)에는 이 구성이 없다. 고르면 지원하지 않는다고 멈춘다.
+agy 실행기(`--host agy`)와 OpenCode 실행기(`--host opencode`)에는 이 구성이 없다. 고르면 지원하지 않는다고 멈춘다.
 v2 맡겨진 세션은 다른 세션이 작업 세션을 따로 띄워 일을 맡기는 길이다. 맡기는 글의 첫 줄(`DELEGATING.md`가 정한 꼴)만 붙이고, 그 길로만 코딩 꾸러미의 글이 닿는다.
 
 v2 공통+코딩을 한 번에 보내는 것은 합쳐질 v2가 받는 꼴이다. 실행기는 시작할 때 꾸러미의 `UserPromptSubmit` 훅을 새 하네스 집에서 그 글로 직접 돌려서, "켜짐"이 나오는지 본다.
@@ -120,6 +122,34 @@ v2 공통+코딩을 한 번에 보내는 것은 합쳐질 v2가 받는 꼴이다
 | bug, bug2 | `/mattpocock-skills:diagnosing-bugs` | 버그 진단 고리 |
 | scratch | `/mattpocock-skills:grill-with-docs` | 만들기 전에 요구를 캐묻는 길 |
 | review, review2 | `/mattpocock-skills:code-review` | 명세와 코드 기준 두 축의 검토 |
+
+### OpenCode 실행기
+
+`--host opencode`로 `opencode run --standalone` 실행기를 쓴다(`opencode_host.py`).
+
+```sh
+python3.14 checks/bench/bench.py --host opencode --out ~/bench-oc --plan
+python3.14 checks/bench/bench.py --host opencode --out ~/bench-oc --task bug --config none --config v2-coding --model 'google-ai-plan/gemini-4-neon#high' --detail
+python3.14 checks/bench/bench.py --host opencode --out ~/bench-oc --model 'google-ai-plan/gemini-4-neon#high' --repeat 3 --jobs 2
+```
+
+- **구성**: `none`, `v2-common`, `v2-coding`, `v2-worker` 넷이다(`agy`와 같다). `pstack`, `matt`, `v2-grill`, `v2-deep`을 고르면 지원하지 않는다고 멈춘다.
+  - `v2-coding`은 `clonamic-mode on` 아래에 과제 글을 붙여 한 턴에 보낸다(꾸러미가 받지 않으면 두 턴으로 나눈다).
+  - `v2-worker`는 격리 설정 폴더의 `plugins/clonamic-harness-coding/worker.md`와 과제별 플레이북(또는 방법)을 첫 줄로 가리킨다.
+  - `--variant 이름=폴더`는 `<폴더>/opencode/` 아래 꾸러미를 읽는다. `+review`의 검토 기본 모델은 `google-ai-plan/gemini-4-carbon#high`다.
+- **모델과 가짜 사용자**: `--model`은 `provider/model#variant` 꼴로 받는다(기본 `google-ai-plan/gemini-4-neon#high`). 폴더 이름에는 `/`를 `__`로 바꿔 쓴다. 가짜 사용자는 기본적으로 OpenCode 안의 `google-ai-plan/gemini-4-hydrogen#low`(도구 전부 차단)로 돌아 Claude 구독을 부르지 않는다.
+- **떨어진 설정과 검증**:
+  - 실행마다 새 임시 폴더를 `OPENCODE_CONFIG_DIR`로 쓰고, `XDG_CONFIG_HOME`도 빈 임시 폴더로 돌리며, `--standalone`으로 사설 서버를 띄운다. 사용자의 `~/.config/opencode/`와 실행 중인 배경 서비스는 건드리지 않는다. 로그인은 자료 폴더(`~/.local/share/opencode`)에서 그대로 읽는다.
+  - `OPENCODE_DISABLE_CLAUDE_CODE=1`로 `~/.claude/CLAUDE.md`와 `~/.claude/skills`를 막는다.
+  - 격리 폴더의 `opencode.json`으로 `question`, `websearch`, `webfetch`, `browser`, `automation`, `generate_image`, `generate_video` 권한과 MCP·웹검색·전역 스킬(`~/.agents/skills` 포함)을 막는다. v2 구성에는 `clonamic-*` 스킬만 연다. 공급자 정책(`provider.use`)은 지정한 모델의 공급자(예: `google-ai-plan`)만 열어 다른 공급자가 불리지 않게 한다.
+  - 비대화 실행은 `--auto --archived`로 권한 묻기 없이 돌고, 끝날 때 만든 세션 기록을 지운다. 하네스 상태 폴더는 실행마다 `CLONAMIC_HARNESS_HOME`으로 따로 둔다.
+  - 시작 전에 `opencode api --standalone get /api/config`로 설정 경로와 `plugins/` 구성을 검증하고, 첫 턴 직후 `/api/experimental/session/<id>/context/raw`와 세션 상태 파일로 `none`(하네스·전역 지침·스킬 0)과 v2 구성(`api/clonamic-always-on` 및 `.json`/`.notified`)이 맞게 들어갔는지 검증한다. 어긋난 실행은 채점하지 않고 실패/오염으로 남긴다.
+- **한도와 동시 실행**: Ultra 한도 소진(`RESOURCE_EXHAUSTED`, `provider.rate-limit`, `429` 등)이 감지되면 새 세션을 띄우지 않고, 해당 실행은 채점하지 않은 채 `한도`로 따로 센다. `--jobs` 기본값은 1이며, OpenCode 실측에서는 3 이하를 권장한다.
+- **한계**:
+  - OpenCode `shell` 도구는 Claude Code의 운영체제 샌드박스(`sandbox-exec`)를 쓰지 않는다. 임시 작업 폴더 안에서 돌되, 외부 네트워크와 파일 시스템 차단은 도구 정책 수준이다.
+  - OpenCode는 `--json-schema` 옵션이 없어 가짜 사용자 분류는 도구를 전부 막은 프롬프트의 JSON 응답을 파싱한다.
+  - `step_finish`의 토큰은 턴·단계별 증분 값이라 실행기가 `cumulative: False`로 합산한다. 구독 요금제(`google-ai-plan`)의 API 환산 비용(`$`)은 0.00으로 찍힌다.
+  - 세션 데이터는 `~/.local/share/opencode/opencode.db`를 함께 쓰므로, 실행마다 `--archived`로 만들고 끝날 때 `/api/session/<id>`로 지운다.
 
 ### 남기는 원자료
 
