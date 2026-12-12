@@ -9,7 +9,7 @@
 환경마다 다른 것은 모두 hosts/<환경>.json에 적혀 있다. 아래에서 "없으면"이라고 적은 열쇠는 없어도 된다.
 - source/shared/. 플러그인들이 함께 쓰는 파일이다. 모든 꾸러미의 같은 자리에 들어간다.
 - 매니페스트. manifest.path에 manifest.fields만 적는다. 판 번호(version)는 plugin.json이 아니라 저장소 맨 위의 VERSION에서 온다.
-  두 플러그인과 네 환경이 같은 번호를 쓴다. 환경은 이 번호가 오를 때만 갱신을 가져온다.
+  두 플러그인과 모든 환경이 같은 번호를 쓴다. 환경은 이 번호가 오를 때만 갱신을 가져온다.
 - 훅 설정. plugin.json의 hooks에 적은 모드 가운데 그 환경의 hooks.events에 있는 것만 건다. 하나도 없으면 파일을 만들지 않는다.
   맨 위 열쇠는 hooks.root다("{plugin}"은 플러그인 이름, 없으면 "hooks").
   항목은 {"matcher", "hooks": [처리기]}다. 매처는 tool(도구 이름 표의 열쇠)이나 matcher(그대로 쓸 글)에서 온다.
