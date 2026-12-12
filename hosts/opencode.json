@@ -49,7 +49,10 @@
     "context_shape": {
       "additionalContext": "{text}"
     },
-    "block": "exit-2-stderr",
+    "block": {
+      "stop": {"decision": "block", "reason": "{text}"},
+      "question-card": {"decision": "block", "reason": "{text}"}
+    },
     "inject-limit": {"bytes": 10000},
     "notice": {
       "session-start": {"systemMessage": "{text}"},

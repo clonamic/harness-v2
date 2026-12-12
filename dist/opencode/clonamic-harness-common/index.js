@@ -6,6 +6,9 @@ import { fileURLToPath } from "node:url";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const HOOK_TIMEOUT_MS = 15_000;
+const MAX_INPUT_BYTES = 1024 * 1024;
+const MAX_OUTPUT_BYTES = 128 * 1024;
+const MAX_STEP_BYTES = 256 * 1024;
 const MAX_CACHE = 512;
 const EDIT_TOOLS = new Set(["edit", "write", "patch"]);
 const ALWAYS_ON_KEY = "clonamic-always-on";
@@ -38,7 +41,7 @@ const HOOK_DUTIES_CODING = {
 const handledStopMessages = new Set();
 
 function harnessHome() {
-  return process.env.CLONAMIC_HARNESS_HOME || path.join(os.homedir(), ".clonamic");
+  return path.resolve(process.env.CLONAMIC_HARNESS_HOME || path.join(os.homedir(), ".clonamic"));
 }
 
 function dutyOf(mode) {
@@ -51,14 +54,20 @@ function buildAdapterNotice(mode, detail) {
   return `clonamic 하네스(${PLUGIN_ID}): 훅 실행이 실패했습니다(${shortDetail}). 빠진 것: ${dutyOf(mode)}. 작업은 막지 않았습니다. 되풀이되면 ${REINSTALL_TEXT}`;
 }
 
-function claimDiskWarned(sessionID) {
+function warnedPath(sessionID) {
   const key = SESSION_KEY_RE.test(sessionID) ? sessionID : "unknown";
-  const sessionsDir = path.join(harnessHome(), "harness", "sessions");
-  const mark = path.join(sessionsDir, `${key}.${PLUGIN_ID}${WARNED_SUFFIX}`);
+  return path.join(harnessHome(), "harness", "sessions", `${key}.${PLUGIN_ID}${WARNED_SUFFIX}`);
+}
+
+function claimDiskWarned(mark) {
+  const sessionsDir = path.dirname(mark);
   try {
-    if (fs.existsSync(mark)) return false;
     fs.mkdirSync(sessionsDir, { recursive: true });
-    fs.writeFileSync(mark, "");
+    fs.writeFileSync(mark, "", { flag: "wx" });
+  } catch (err) {
+    return err.code !== "EEXIST";
+  }
+  try {
     const now = Date.now();
     for (const entry of fs.readdirSync(sessionsDir)) {
       if (!entry.endsWith(WARNED_SUFFIX)) continue;
@@ -67,16 +76,14 @@ function claimDiskWarned(sessionID) {
         if (now - fs.statSync(full).mtimeMs > WARNED_STALE_MS) fs.unlinkSync(full);
       } catch {}
     }
-    return true;
-  } catch {
-    return true;
-  }
+  } catch {}
+  return true;
 }
 
 function isKoreanLanguageSetting() {
   try {
     const raw = fs.readFileSync(path.join(harnessHome(), "harness.json"), "utf8");
-    const parsed = JSON.parse(raw);
+    const parsed = JSON.parse(raw.replace(/^\uFEFF/, ""));
     if (parsed && typeof parsed === "object" && parsed.language === "follow") {
       return false;
     }
@@ -228,82 +235,84 @@ function boundedMapSet(map, key, value) {
 function runHook(mode, payload) {
   return new Promise((resolve) => {
     const empty = { blocked: false, reason: "", text: "", notice: "", fromHost: false };
-    const fail = (detail) => ({
-      blocked: false,
-      reason: "",
-      text: "",
-      notice: buildAdapterNotice(mode, detail),
-      fromHost: false,
-    });
-    let settled = false;
-    const finish = (value) => {
-      if (settled) return;
-      settled = true;
-      resolve(value);
-    };
+    const fail = (detail) => ({ ...empty, notice: buildAdapterNotice(mode, detail) });
+    let input;
+    try {
+      input = JSON.stringify(payload);
+    } catch {
+      return resolve(fail("입력 변환 실패"));
+    }
+    if (Buffer.byteLength(input) > MAX_INPUT_BYTES) return resolve(fail("입력 크기 초과"));
 
     let child;
     try {
       child = spawn("python3", ["-I", "./hooks/hook.py", mode], {
         cwd: HERE,
+        env: { ...process.env, CLONAMIC_HARNESS_HOME: harnessHome() },
         stdio: ["pipe", "pipe", "pipe"],
       });
     } catch (err) {
-      finish(fail(`python3 실행 실패: ${err?.code || err?.message || "오류"}`));
-      return;
+      return resolve(fail(`python3 실행 실패: ${err.code || "오류"}`));
     }
 
     const stdoutChunks = [];
     const stderrChunks = [];
-    const timer = setTimeout(() => {
-      try {
-        child.kill("SIGKILL");
-      } catch {}
-      finish(fail(`시간 초과(${Math.round(HOOK_TIMEOUT_MS / 1000)}초)`));
-    }, HOOK_TIMEOUT_MS);
-    if (timer.unref) timer.unref();
+    let bytes = 0;
+    let failure;
+    function abort(detail) {
+      if (failure) return;
+      failure = fail(detail);
+      child.stdin.destroy();
+      try { child.kill("SIGKILL"); } catch {}
+    }
+    const timer = setTimeout(() => abort(`시간 초과(${HOOK_TIMEOUT_MS / 1000}초)`), HOOK_TIMEOUT_MS);
+    timer.unref?.();
 
-    child.stdout.on("data", (chunk) => stdoutChunks.push(chunk));
-    child.stderr.on("data", (chunk) => stderrChunks.push(chunk));
+    function collect(stream, chunks) {
+      stream.on("error", () => abort("출력 읽기 실패"));
+      stream.on("data", (chunk) => {
+        if (failure) return;
+        bytes += chunk.length;
+        if (bytes > MAX_OUTPUT_BYTES) return abort("출력 크기 초과");
+        chunks.push(chunk);
+      });
+    }
+    collect(child.stdout, stdoutChunks);
+    collect(child.stderr, stderrChunks);
     child.on("error", (err) => {
-      clearTimeout(timer);
-      finish(fail(`python3 실행 실패: ${err?.code || err?.message || "오류"}`));
+      failure ??= fail(`python3 실행 실패: ${err.code || "오류"}`);
     });
     child.on("close", (code) => {
       clearTimeout(timer);
-      const stdout = Buffer.concat(stdoutChunks).toString("utf8").trim();
-      const stderr = Buffer.concat(stderrChunks).toString("utf8").trim();
-      if (code === 2) {
-        finish({ blocked: true, reason: stderr, text: "", notice: "", fromHost: false });
-        return;
-      }
+      if (failure) return resolve(failure);
       if (code !== 0) {
-        const lines = stderr.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
-        const hint = lines.at(-1) || "";
-        const detail = hint ? `종료 코드 ${code}: ${hint}` : `종료 코드 ${code}`;
-        finish(fail(detail));
-        return;
+        // 스크립트를 열지 못해도 Python은 2로 끝난다. 경로가 든 오류 원문은 보내지 않는다.
+        const kind = Buffer.concat(stderrChunks).toString("utf8").match(/^([A-Za-z]+Error):/m)?.[1];
+        return resolve(fail(`종료 코드 ${code}${kind ? " · " + kind : ""}`));
       }
+      const stdout = Buffer.concat(stdoutChunks).toString("utf8").trim();
       if (!stdout) {
-        finish(empty);
-        return;
+        const required = mode === "session-start" || (mode === "prompt-submit" && PLUGIN_ID === "clonamic-harness-common");
+        return resolve(required ? fail("훅 출력 누락") : empty);
       }
       try {
         const parsed = JSON.parse(stdout);
         const notice = typeof parsed.systemMessage === "string" ? parsed.systemMessage : "";
         const text = typeof parsed.additionalContext === "string" ? parsed.additionalContext : "";
-        finish({ blocked: false, reason: "", text, notice, fromHost: Boolean(notice) });
+        const reason = typeof parsed.reason === "string" ? parsed.reason.trim() : "";
+        const blocked = mode === "question-card" && parsed.decision === "block" && !!reason;
+        if (!text && !notice && !blocked) return resolve(fail("훅 출력 형식 오류"));
+        resolve({ blocked, reason, text, notice, fromHost: Boolean(notice) });
       } catch {
-        finish(fail("훅 출력 JSON 파싱 실패"));
+        resolve(fail("훅 출력 JSON 파싱 실패"));
       }
     });
 
+    child.stdin.on("error", () => abort("입력 전달 실패"));
     try {
-      child.stdin.on("error", () => {});
-      child.stdin.end(JSON.stringify(payload ?? {}));
-    } catch (err) {
-      clearTimeout(timer);
-      finish(fail(`입력 전달 실패: ${err?.message || "오류"}`));
+      child.stdin.end(input);
+    } catch {
+      abort("입력 전달 실패");
     }
   });
 }
@@ -401,16 +410,16 @@ export default {
     const stepSawTool = new Set();
     const stepTextBySession = new Map();
 
-    async function emitNotice(sessionID, notice, fromHost) {
-      if (!sessionID || !notice) return;
-      if (notifiedSessions.has(sessionID)) return;
-      if (!fromHost && !claimDiskWarned(sessionID)) {
-        boundedSetAdd(notifiedSessions, sessionID);
-        return;
-      }
-      boundedSetAdd(notifiedSessions, sessionID);
+    // host.py는 알림을 출력할 때 표시를 먼저 만든다. 전송 실패 시 양쪽 모두 예약을 풀어 준다.
+    const sending = new Set();
+    const pending = new Map();
+    async function emitNotice(sessionID, notice, fromHost = false) {
+      if (!sessionID || !notice || notifiedSessions.has(sessionID) || sending.has(sessionID)) return;
+      const mark = warnedPath(sessionID);
+      if (!fromHost && !claimDiskWarned(mark)) return;
+      sending.add(sessionID);
+      notice = notice.replaceAll(harnessHome() + path.sep, "").replaceAll(HERE + path.sep, "");
       console.warn(`[${PLUGIN_ID}] ${notice}`);
-      if (typeof ctx.session?.synthetic !== "function") return;
       try {
         await ctx.session.synthetic({
           sessionID,
@@ -420,9 +429,35 @@ export default {
           delivery: "steer",
           resume: false,
         });
+        pending.delete(sessionID);
+        boundedSetAdd(notifiedSessions, sessionID);
       } catch (err) {
+        try { fs.unlinkSync(mark); } catch {}
+        boundedMapSet(pending, sessionID, notice);
         console.warn(`[${PLUGIN_ID}] notice synthetic failed:`, err?.message || err);
+      } finally {
+        sending.delete(sessionID);
       }
+    }
+
+    const starting = new Map();
+    async function startSession(sid) {
+      let entries;
+      try {
+        entries = await ctx.session.instructions?.entry?.list?.({ sessionID: sid });
+      } catch {}
+      if (!Array.isArray(entries) || !entries.some((e) => e?.key === ALWAYS_ON_KEY)) {
+        const res = await runHook("session-start", { session_id: sid });
+        if (res.notice) await emitNotice(sid, res.notice, res.fromHost);
+        if (!res.text) return;
+        try {
+          await ctx.session.instructions.entry.put({ sessionID: sid, key: ALWAYS_ON_KEY, value: res.text });
+        } catch {
+          boundedMapSet(fallbackAlwaysOnBySession, sid, res.text);
+          return;
+        }
+      }
+      boundedSetAdd(startedSessions, sid);
     }
 
     async function isChildSession(sessionID) {
@@ -447,28 +482,12 @@ export default {
           if (modes.has("stop")) blockedStopThisTurn.delete(sid);
           if (modes.has("after-edit")) afterEditContextBySession.delete(sid);
 
-          if (modes.has("session-start") && !startedSessions.has(sid)) {
-            boundedSetAdd(startedSessions, sid);
-            let alreadyPresent = false;
-            try {
-              const entries = await ctx.session.instructions?.entry?.list?.({ sessionID: sid });
-              alreadyPresent = Array.isArray(entries) && entries.some((e) => e?.key === ALWAYS_ON_KEY);
-            } catch {}
-            if (!alreadyPresent) {
-              const res = await runHook("session-start", { session_id: sid });
-              if (res.notice) await emitNotice(sid, res.notice, res.fromHost);
-              if (res.text) {
-                try {
-                  await ctx.session.instructions.entry.put({
-                    sessionID: sid,
-                    key: ALWAYS_ON_KEY,
-                    value: res.text,
-                  });
-                } catch {
-                  boundedMapSet(fallbackAlwaysOnBySession, sid, res.text);
-                }
-              }
+          if (pending.has(sid)) await emitNotice(sid, pending.get(sid));
+          if (modes.has("session-start") && !startedSessions.has(sid) && !fallbackAlwaysOnBySession.has(sid)) {
+            if (!starting.has(sid)) {
+              starting.set(sid, startSession(sid).finally(() => starting.delete(sid)));
             }
+            await starting.get(sid);
           }
 
           if (modes.has("prompt-submit")) {
@@ -523,7 +542,7 @@ export default {
           const sid = event.sessionID || "";
           const res = await runHook("question-card", {
             session_id: sid,
-            tool_input: event.input || {},
+            tool_input: { questions: event.input?.questions || [] },
           });
           if (res.notice && sid && !(await isChildSession(sid))) {
             await emitNotice(sid, res.notice, res.fromHost);
@@ -543,7 +562,7 @@ export default {
           if (!sid || (await isChildSession(sid))) return;
           const toolInput =
             event.tool === "patch"
-              ? { command: event.input?.patchText || "" }
+              ? { command: (event.input?.patchText || "").match(/^\*\*\* .*$/gm)?.join("\n") || "" }
               : { file_path: event.input?.path || "" };
           const res = await runHook("after-edit", {
             session_id: sid,
@@ -582,6 +601,7 @@ export default {
             childSessionCache.delete(sid);
             startedSessions.delete(sid);
             notifiedSessions.delete(sid);
+            pending.delete(sid);
             fallbackAlwaysOnBySession.delete(sid);
             turnContextBySession.delete(sid);
             afterEditContextBySession.delete(sid);

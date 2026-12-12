@@ -260,7 +260,7 @@ def blocked(host, mode, result):
     if result.stdout == idle(host, mode):
         return None
     assert isinstance(how, dict), f"막지 않았는데 출력이 있다: {result.stdout.decode()}"
-    return filled(how[mode], result.stdout)
+    return filled(how[mode], noticed(host, mode, result)[0])
 
 
 def edit(session, *paths, patch=False):
@@ -615,35 +615,56 @@ class Checks(unittest.TestCase):
         if not opencode:
             self.skipTest("opencode 환경 정의가 없다")
         runner = """
+import assert from "node:assert/strict";
+import fs from "node:fs";
 import { pathToFileURL } from "node:url";
 const mod = (await import(pathToFileURL(process.argv[1]).href)).default;
 const calls = [];
+let failOnce = true;
+let puts = 0;
+let question;
 let promptHook = null;
 const ctx = {
   location: { directory: process.cwd() },
   session: {
     get: async () => ({ id: "s1", parentID: null }),
-    instructions: { entry: { list: async () => [], put: async () => {} } },
+    instructions: { entry: { list: async () => [], put: async () => { puts++; } } },
     hook: async (name, fn) => {
       if (name === "prompt") promptHook = fn;
       return { dispose: async () => {} };
     },
-    synthetic: async (payload) => { calls.push(payload); },
+    synthetic: async (payload) => {
+      if (failOnce) {
+        failOnce = false;
+        throw Error("첫 알림 전송 실패");
+      }
+      calls.push(payload);
+    },
   },
-  tool: { hook: async () => ({ dispose: async () => {} }) },
+  tool: { hook: async (_, fn) => { question = fn; return { dispose: async () => {} }; } },
   skill: { transform: async () => ({ dispose: async () => {} }) },
   command: { transform: async () => ({ dispose: async () => {} }) },
   agent: { transform: async () => ({ dispose: async () => {} }) },
 };
 const cleanup = await mod.setup(ctx);
+const ask = (text) => question({ sessionID: "s1", tool: "question", input: { questions: [{ question: text }] } });
+await ask("무엇을 할까요?");
+if (process.argv[2] === "healthy") await assert.rejects(ask("Which one?"), /질문 카드는 한국어/);
 await promptHook({ sessionID: "s1", prompt: { text: "안녕" } });
+if (process.argv[2] === "missing") {
+  fs.copyFileSync(process.argv[3], new URL("./hooks/hook.py", pathToFileURL(process.argv[1])));
+}
 await promptHook({ sessionID: "s1", prompt: { text: "다시 안녕" } });
+if (["healthy", "missing", "choices.md"].includes(process.argv[2])) assert.equal(puts, 1);
 await cleanup();
 process.stdout.write(JSON.stringify(calls));
 """
         for label, tamper, pattern in (
             ("choices.md", lambda p: (p / "choices.md").unlink(), r"clonamic 하네스\(clonamic-harness-common\).*choices\.md"),
             ("hook.py", lambda p: (p / "hooks" / "hook.py").write_text("def broken(:\n", encoding="utf-8"), r"clonamic 하네스\(clonamic-harness-common\).*훅 실행이 실패했습니다.*SyntaxError"),
+            ("missing", lambda p: (p / "hooks" / "hook.py").unlink(), "종료 코드 2"),
+            ("shape", lambda p: (p / "hooks" / "hook.py").write_text("print('[]')"), "출력 형식 오류"),
+            ("large", lambda p: (p / "hooks" / "hook.py").write_text("print('가' * 100000)"), "출력 크기 초과"),
             ("healthy", lambda p: None, None),
         ):
             with self.subTest(case=label):
@@ -653,7 +674,7 @@ process.stdout.write(JSON.stringify(calls));
                 shutil.rmtree(home, ignore_errors=True)
                 home.mkdir()
                 res = subprocess.run(
-                    [node, "--input-type=module", "-e", runner, str(copy / "index.js")],
+                    [node, "--input-type=module", "-e", runner, copy / "index.js", label, package(opencode) / "hooks/hook.py"],
                     env={**os.environ, "CLONAMIC_HARNESS_HOME": str(home), "PATH": PATH},
                     capture_output=True,
                     text=True,
@@ -667,6 +688,7 @@ process.stdout.write(JSON.stringify(calls));
                     self.assertEqual(len(calls), 1, calls)
                     self.assertFalse(calls[0]["resume"])
                     self.assertRegex(calls[0]["description"], pattern)
+                    self.assertNotIn(str(self.scratch), calls[0]["text"])
                     self.assertEqual(calls[0]["metadata"], {"source": "clonamic-harness-common", "kind": "hook-notice"})
                     self.assertTrue((home / "harness" / "sessions" / "s1.clonamic-harness-common.warned").is_file())
 
