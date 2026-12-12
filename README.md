@@ -2,7 +2,7 @@
 
 AI 코딩 에이전트가 한국어로 일하는 사람의 방식에 맞춰 일하게 하는 작업 규칙 묶음이다. 형식은 플러그인이고 Claude Code, Antigravity, OpenCode에서 쓴다. Codex와 Grok Build의 꾸러미도 함께 있지만 실제 세션으로는 아직 확인하지 못했다. [pstack](https://github.com/cursor/plugins/tree/main/pstack)을 바탕으로 삼고 [mattpocock/skills](https://github.com/mattpocock/skills)를 참고해, 실제 세션으로 재면서 고쳐 쓰고 있다.
 
-지금은 0.2.0이고 개발 중이다. 판마다 바뀐 것은 [변경 기록](CHANGELOG.md)에 있다. Claude Code와 Antigravity에서는 2026-12-09부터 실제 작업에 쓰고 있다. 설치하기 전에 아래 [잰 것과 못 잰 것](#잰-것과-못-잰-것), [아직 약한 곳](#아직-약한-곳)을 먼저 읽기를 권한다. 이 글은 단계가 끝날 때마다 고친다(마지막으로 고친 날: 2026-12-12).
+지금은 0.3.0이고 개발 중이다. 판마다 바뀐 것은 [변경 기록](CHANGELOG.md)에 있다. Claude Code와 Antigravity에서는 2026-12-09부터 실제 작업에 쓰고 있다. 설치하기 전에 아래 [잰 것과 못 잰 것](#잰-것과-못-잰-것), [아직 약한 곳](#아직-약한-곳)을 먼저 읽기를 권한다. 이 글은 단계가 끝날 때마다 고친다(마지막으로 고친 날: 2026-12-12).
 
 ## 무엇을 하나
 
