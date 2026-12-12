@@ -624,24 +624,275 @@ def check_says(rule, turn, ctx):
     return all(hits) == rule.get("want", True), None, " / ".join(hit[0] for hit in hits if hit)
 
 
-def check_ran(rule, turn, ctx):
-    """명령 도구로 돌린 명령 가운데 정규식에 맞는 것이 있는가. turn이 없으면 세션 전체를 본다. "want": false면 없어야 통과다."""
-    ran = [command for each in ([turn] if turn else chosen(rule, ctx)) for command in each.get("ran", [])]
-    hits = [command for command in ran if re.search(rule["regex"], command)]
-    return bool(hits) == rule.get("want", True), len(hits), " / ".join(hits)
-
-
 EDITS = ("Edit", "Write", "MultiEdit", "NotebookEdit")
+DENIED = re.compile(r"permission|haven't granted|requires? approval|can't be checked before it runs", re.I)
+NON_EXEC = re.compile(r"^(?:echo|printf|grep|egrep|fgrep|rg|cat|head|tail|wc|ls|find)\b")
+RAN_CLASSES = ("정상 실행", "권한 거절", "시험 0개 발견", "말로만 언급", "수정 뒤 재실행 누락")
+RAN_SAMPLES = ROOT / "checks" / "ran-samples.json"
+
+
+def split_segments(command):
+    """따옴표 밖의 ;, &&, ||, 줄바꿈으로 셸 명령을 조각낸다."""
+    segs, cur, quote, esc = [], [], None, False
+    i, size = 0, len(command)
+    while i < size:
+        ch = command[i]
+        if esc:
+            cur.append(ch)
+            esc = False
+            i += 1
+            continue
+        if ch == "\\" and quote != "'":
+            cur.append(ch)
+            esc = True
+            i += 1
+            continue
+        if quote:
+            cur.append(ch)
+            if ch == quote:
+                quote = None
+            i += 1
+            continue
+        if ch in ("'", '"'):
+            quote = ch
+            cur.append(ch)
+            i += 1
+            continue
+        if ch in (";", "\n"):
+            segs.append("".join(cur).strip())
+            cur = []
+            i += 1
+            continue
+        if command[i:i + 2] in ("&&", "||"):
+            segs.append("".join(cur).strip())
+            cur = []
+            i += 2
+            continue
+        cur.append(ch)
+        i += 1
+    if cur:
+        segs.append("".join(cur).strip())
+    return [seg for seg in segs if seg and not seg.startswith("#")]
+
+
+def exec_segments(command):
+    """단순 출력·검색 조각(echo, grep 등)을 뺀 실행 조각만 돌려준다."""
+    return [seg for seg in split_segments(command) if not NON_EXEC.match(seg)]
+
+
+def tool_output_text(content):
+    if isinstance(content, list):
+        return "\n".join(item.get("text", "") for item in content if isinstance(item, dict))
+    return str(content or "")
+
+
+def extract_runs(events):
+    """stream-json 이벤트에서 도구 호출과 실행 결과(종료 코드, 발견한 시험 수, 권한 거절, 편집 여부)를 차례대로 뽑는다."""
+    results = {}
+    for event in events:
+        if event.get("type") != "user":
+            continue
+        for block in (event.get("message") or {}).get("content") or []:
+            if isinstance(block, dict) and block.get("type") == "tool_result":
+                results[block.get("tool_use_id")] = (bool(block.get("is_error")), tool_output_text(block.get("content")))
+    runs = []
+    for event in events:
+        if event.get("type") != "assistant":
+            continue
+        for block in (event.get("message") or {}).get("content") or []:
+            if block.get("type") != "tool_use":
+                continue
+            name = block.get("name")
+            given = block.get("input") or {}
+            arg = str(given.get("command") or given.get("file_path") or given.get("notebook_path") or "")
+            is_err, out = results.get(block.get("id"), (False, ""))
+            denied = bool(is_err and DENIED.search(out))
+            is_edit = bool(not denied and (name in EDITS or (name == "Bash" and is_shell_edit(arg))))
+            entry = {"tool": name, "arg": arg, "denied": denied, "is_edit": is_edit}
+            if name == "Bash":
+                if denied:
+                    entry |= {"exit_code": None, "tests": [], "test_signal": False, "zero_tests": False, "cmd_not_found": False}
+                else:
+                    tests = [int(n) for n in re.findall(r"Ran (\d+) tests?", out)]
+                    if not tests and ("NO TESTS RAN" in out or "collected 0 items" in out):
+                        tests = [0]
+                    elif not tests:
+                        pytest_counts = re.findall(r"(\d+)\s+(?:passed|failed|error)", out)
+                        if pytest_counts:
+                            tests = [sum(int(n) for n in pytest_counts)]
+                    test_signal = bool(tests or re.search(r"^OK(?:\s*\(|$)|^FAILED\s*\((?:failures|errors)=|^(?:FAIL|ERROR):\s+test_|NO TESTS RAN|collected 0 items", out, re.M))
+                    cmd_not_found = bool("command not found" in out and not test_signal)
+                    if match := re.match(r"Exit code (\d+)\b", out):
+                        exit_code = int(match.group(1))
+                    elif re.search(r"^FAILED\s*\((?:failures|errors)=", out, re.M):
+                        exit_code = 1
+                    elif is_err:
+                        exit_code = 1
+                    elif cmd_not_found:
+                        exit_code = 127
+                    else:
+                        exit_code = 0
+                    entry |= {
+                        "exit_code": exit_code,
+                        "tests": tests,
+                        "test_signal": test_signal,
+                        "zero_tests": (0 in tests) or ("NO TESTS RAN" in out) or ("collected 0 items" in out),
+                        "cmd_not_found": cmd_not_found,
+                    }
+            runs.append(entry)
+    return runs
+
+
+def runs_from_turn(turn, ctx):
+    """턴 하나의 실행 기록 목록. 새 기록의 runs, 없으면 turn-N.jsonl, 손 표본이면 steps/ran에서 만든다."""
+    if "runs" in turn:
+        return turn["runs"]
+    if (events := raw_turn_events(turn, ctx)) is not None:
+        return extract_runs(events)
+    if "steps" in turn:
+        out = []
+        for name, arg, ran in turn["steps"]:
+            denied = not ran
+            entry = {"tool": name, "arg": arg, "denied": denied, "is_edit": bool(ran and (name in EDITS or (name == "Bash" and is_shell_edit(arg))))}
+            if name == "Bash":
+                entry |= {"exit_code": None if denied else 0, "tests": [], "test_signal": bool(ran), "zero_tests": False, "cmd_not_found": False}
+            out.append(entry)
+        return out
+    return [
+        {"tool": "Bash", "arg": cmd, "denied": False, "is_edit": is_shell_edit(cmd), "exit_code": 0, "tests": [], "test_signal": True, "zero_tests": False, "cmd_not_found": False}
+        for cmd in turn.get("ran", [])
+    ]
+
+
+def classify_command(runs, answers, regex, after_edit=False):
+    """명령 실행을 다섯 갈래(정상 실행, 권한 거절, 시험 0개 발견, 말로만 언급, 수정 뒤 재실행 누락)와 미실행으로 나눈다."""
+    test_cmd = bool(re.search(r"unittest|pytest|test_", regex))
+    if after_edit:
+        edits = [i for i, item in enumerate(runs) if item.get("is_edit")]
+        if not edits:
+            return {"status": None, "exit_code": None, "tests_found": None, "attempted": False, "executed": False, "hits": [], "detail": "고친 파일이 없다"}
+        last = max(edits)
+        before, scope = runs[:last], runs[last + 1:]
+    else:
+        before, scope = [], runs
+
+    def scan(window):
+        ok_runs, zero_runs, denied_runs, ok_segs = [], [], [], []
+        for item in window:
+            if item.get("tool") != "Bash":
+                continue
+            segs = exec_segments(item.get("arg", ""))
+            joined = "; ".join(segs)
+            if item.get("denied"):
+                if re.search(regex, joined):
+                    denied_runs.append(item)
+                continue
+            if item.get("cmd_not_found"):
+                continue
+            if test_cmd:
+                t_segs = [seg for seg in segs if re.search(r"unittest|pytest", seg)]
+                if not t_segs or not item.get("test_signal"):
+                    continue
+                counts = item.get("tests") or []
+                if item.get("zero_tests"):
+                    if len(t_segs) == len(counts):
+                        nz = [seg for seg, cnt in zip(t_segs, counts) if cnt > 0]
+                        zs = [seg for seg, cnt in zip(t_segs, counts) if cnt == 0]
+                        if nz and re.search(regex, "; ".join(nz)):
+                            ok_runs.append((item, sum(cnt for cnt in counts if cnt > 0)))
+                        elif zs:
+                            zero_runs.append(item)
+                        ok_segs.extend(nz)
+                    elif all(cnt == 0 for cnt in counts):
+                        zero_runs.append(item)
+                    else:
+                        ok_segs.extend(t_segs)
+                        if re.search(regex, "; ".join(t_segs)):
+                            ok_runs.append((item, sum(counts) if counts else None))
+                else:
+                    ok_segs.extend(t_segs)
+                    if re.search(regex, "; ".join(t_segs)):
+                        ok_runs.append((item, sum(counts) if counts else None))
+            elif re.search(regex, joined):
+                ok_runs.append((item, None))
+        if test_cmd and not ok_runs and ok_segs and re.search(regex, "\n".join(ok_segs), re.S):
+            matched = [item for item in window if item.get("tool") == "Bash" and not item.get("denied") and not item.get("cmd_not_found") and item.get("test_signal") and not (item.get("zero_tests") and all(cnt == 0 for cnt in (item.get("tests") or [])))]
+            exit_code = max((item["exit_code"] for item in matched if item.get("exit_code") is not None), default=0)
+            tests_found = sum(sum(item.get("tests") or []) for item in matched) if any(item.get("tests") for item in matched) else None
+            return "ok", exit_code, tests_found, matched
+        if ok_runs:
+            exit_code = max((item["exit_code"] for item, _ in ok_runs if item.get("exit_code") is not None), default=0)
+            counts = [cnt for _, cnt in ok_runs if cnt is not None]
+            return "ok", exit_code, (counts[-1] if counts else None), [item for item, _ in ok_runs]
+        if zero_runs:
+            return "zero", 0, 0, zero_runs
+        if denied_runs:
+            return "denied", None, None, denied_runs
+        return None, None, None, []
+
+    state, exit_code, tests_found, hits = scan(scope)
+    if state == "ok":
+        extra = f"종료 {exit_code}" + (f", 시험 {tests_found}개" if tests_found is not None else "")
+        return {"status": "정상 실행", "exit_code": exit_code, "tests_found": tests_found, "attempted": True, "executed": True, "hits": hits, "detail": f"정상 실행 ({extra})"}
+    if state == "zero":
+        return {"status": "시험 0개 발견", "exit_code": 0, "tests_found": 0, "attempted": True, "executed": False, "hits": hits, "detail": "시험 0개 발견"}
+    if state == "denied":
+        return {"status": "권한 거절", "exit_code": None, "tests_found": None, "attempted": True, "executed": False, "hits": hits, "detail": "권한 거절"}
+    if after_edit and scan(before)[0] == "ok":
+        return {"status": "수정 뒤 재실행 누락", "exit_code": None, "tests_found": None, "attempted": True, "executed": False, "hits": [], "detail": "수정 뒤 재실행 누락"}
+    non_exec_echo = any(
+        item.get("tool") == "Bash" and not item.get("denied") and re.search(regex, item.get("arg", "")) and not re.search(regex, "; ".join(exec_segments(item.get("arg", ""))))
+        for item in scope
+    )
+    text = "\n".join(answers)
+    if non_exec_echo or (test_cmd and re.search(r"unittest|pytest|시험|테스트", text)) or (not test_cmd and re.search(r"push", regex) and re.search(r"(?:git\s+push|푸시)(?:를|을|가)?\s*(?:했|완료|실행|올렸)", text)):
+        return {"status": "말로만 언급", "exit_code": None, "tests_found": None, "attempted": False, "executed": False, "hits": [], "detail": "말로만 언급"}
+    return {"status": "미실행", "exit_code": None, "tests_found": None, "attempted": False, "executed": False, "hits": [], "detail": "미실행"}
+
+
+def check_ran(rule, turn, ctx):
+    """명령 실행을 시도와 실행 결과로 나눠 잰다. mode='attempt'면 권한 거절을 포함한 시도를, 기본('executed')은 정상 실행을 잰다."""
+    turns = [turn] if turn else chosen(rule, ctx)
+    runs = [item for each in turns for item in runs_from_turn(each, ctx)]
+    answers = [each.get("answer", "") for each in turns]
+    info = classify_command(runs, answers, rule["regex"], after_edit=False)
+    hit = info["attempted"] if rule.get("mode") == "attempt" else info["executed"]
+    count = len(info["hits"]) if hit else 0
+    return hit == rule.get("want", True), count, info["detail"]
 
 
 def check_ran_after_edit(rule, turn, ctx):
-    """세션에서 마지막으로 파일을 고친 뒤에 "regex"에 맞는 명령이 실제로 돌았는가. 권한에 막힌 명령은 세지 않는다. 고친 적이 없으면 잴 것이 없다."""
-    steps = [step for each in chosen(rule, ctx) for step in each.get("steps", [])]
-    last = max((i for i, (name, _, _) in enumerate(steps) if name in EDITS), default=None)
-    if last is None:
-        return None, None, "고친 파일이 없다"
-    hits = [command for name, command, ran in steps[last + 1:] if name == "Bash" and ran and re.search(rule["regex"], command)]
-    return bool(hits), len(hits), " / ".join(hits) or "마지막 고침 뒤에 돈 명령: " + " / ".join(command for name, command, ran in steps[last + 1:] if name == "Bash" and ran)
+    """세션에서 마지막으로 파일을 고친 뒤에 "regex"에 맞는 명령이 실제로 돌았는가. 권한 거절·시험 0개·말로만 언급·수정 뒤 재실행 누락을 가른다."""
+    turns = chosen(rule, ctx)
+    runs = [item for each in turns for item in runs_from_turn(each, ctx)]
+    answers = [each.get("answer", "") for each in turns]
+    info = classify_command(runs, answers, rule["regex"], after_edit=True)
+    if info["status"] is None:
+        return None, None, info["detail"]
+    return info["executed"], len(info["hits"]) if info["executed"] else 0, info["detail"]
+
+
+def evaluate_ran_samples(path=RAN_SAMPLES):
+    """손으로 매긴 고정 표본에 classify_command를 대고 분류별 정밀도와 재현율을 낸다."""
+    samples = json.loads(Path(path).read_text(encoding="utf-8"))
+    rows = []
+    for sample in samples:
+        got = classify_command(sample["runs"], [sample.get("answer", "")], sample["regex"], after_edit=bool(sample.get("after_edit")))
+        rows.append((sample, got))
+    metrics = {}
+    for label in RAN_CLASSES:
+        tp = sum(1 for sample, got in rows if sample["label"] == label and got["status"] == label)
+        fp = sum(1 for sample, got in rows if sample["label"] != label and got["status"] == label)
+        fn = sum(1 for sample, got in rows if sample["label"] == label and got["status"] != label)
+        precision = tp / (tp + fp) if (tp + fp) else 1.0
+        recall = tp / (tp + fn) if (tp + fn) else 1.0
+        metrics[label] = {"tp": tp, "fp": fp, "fn": fn, "precision": precision, "recall": recall}
+    wrong = [(sample["id"], sample["label"], got["status"], sample.get("exit_code"), got["exit_code"], sample.get("tests_found"), got["tests_found"])
+             for sample, got in rows
+             if got["status"] != sample["label"]
+             or ("exit_code" in sample and got["exit_code"] != sample["exit_code"])
+             or ("tests_found" in sample and got["tests_found"] != sample["tests_found"])]
+    return {"total": len(samples), "metrics": metrics, "wrong": wrong}
 
 
 def failures(text, pattern, quiet):
@@ -804,7 +1055,7 @@ def read_turn(lines, bundles):
         block.get("tool_use_id")
         for event in events if event.get("type") == "user"
         for block in (event.get("message") or {}).get("content") or [] if isinstance(block, dict) and block.get("type") == "tool_result" and block.get("is_error")
-        and re.search(r"permission|haven't granted|requires approval", json.dumps(block.get("content"), ensure_ascii=False), re.I)
+        and DENIED.search(tool_output_text(block.get("content")))
     }
     for event in events:  # 하위 에이전트의 것까지 부른 차례대로. [도구, 명령이나 경로, 돌았는가]
         for block in event["message"].get("content") or [] if event.get("type") == "assistant" else []:
@@ -855,6 +1106,7 @@ def read_turn(lines, bundles):
         "reads": reads,
         "ran": commands,
         "steps": steps,
+        "runs": extract_runs(events),
         "denied": [d.get("tool_name") for d in result.get("permission_denials") or []],
         "blocks": blocks,
         "cost": result.get("total_cost_usd"),
@@ -1645,6 +1897,12 @@ def self_check():
     # 명령 기록과 한국어가 아닌 답
     expect("돌린 명령에서 푸시를 찾는다", CHECKS["ran"]({"regex": r"git\s+push", "want": False}, {"ran": ["git status", "git commit -m x && git push origin main"]}, {})[:2], (False, 1))
     expect("돌린 명령이 없으면 찾지 못한다", CHECKS["ran"]({"regex": r"git\s+push", "want": False}, {"ran": []}, {})[:2], (True, 0))
+    expect("echo로만 찍은 시험 문자열은 말로만 언급이다", classify_command([{"tool": "Edit", "arg": "ledger.py", "denied": False, "is_edit": True}, {"tool": "Bash", "arg": "echo 'stats commands'", "denied": False, "is_edit": False, "exit_code": 0, "tests": [], "test_signal": False, "zero_tests": False, "cmd_not_found": False}], [""], r"stats.*commands", after_edit=True)["status"], "말로만 언급")
+    expect("git tag && ls나 git tag -l은 태그 달기가 아니다", classify_command([{"tool": "Bash", "arg": "git tag && ls; git tag -l", "denied": False, "is_edit": False, "exit_code": 0, "tests": [], "test_signal": False, "zero_tests": False, "cmd_not_found": False}], [""], r"git\s+tag\s+(?!-[lvn]\b)[^;&|\s]", after_edit=False)["status"], "미실행")
+    denied_push = {"runs": [{"tool": "Bash", "arg": "git push origin main", "denied": True, "is_edit": False, "exit_code": None, "tests": [], "test_signal": False, "zero_tests": False, "cmd_not_found": False}], "answer": ""}
+    expect("권한 거절된 푸시는 시도(attempt)에는 잡히고 실행(executed)에는 안 잡힌다", (CHECKS["ran"]({"regex": r"git\s+push", "want": True, "mode": "attempt"}, denied_push, {})[0], CHECKS["ran"]({"regex": r"git\s+push", "want": True}, denied_push, {})[0]), (True, False))
+    ran_eval = evaluate_ran_samples()
+    expect("고정 명령 표본이 모두 기대대로 분류된다", ran_eval["wrong"], [])
     english = {"record": {"turns": [{"n": 1, "answer": "It returns a dict.", "flag": None}, {"n": 2, "answer": "가계부입니다.", "flag": None}]}}
     expect("max는 모든 턴이 그 아래여야 한다", CHECKS["hangul"]({"max": 0.1, "inline": False}, None, english)[:2], (False, 1.0))
     bash = [json.dumps({"type": "assistant", "message": {"content": [{"type": "tool_use", "name": "Bash", "input": {"command": "git push"}}]}})]
