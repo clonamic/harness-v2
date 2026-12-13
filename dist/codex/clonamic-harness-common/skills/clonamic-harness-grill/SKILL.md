@@ -1,6 +1,6 @@
 ---
 name: clonamic-harness-grill
-description: Settle, before building starts, the few decisions that only the user can make and that are costly to reverse. Look up facts, try what a run can show, default what can be undone, ask the rest in numbered rounds with a recommended answer each, and close with one list of the defaults. Use when what to build is unclear or the structure is undecided (a new product, a large feature), and when the user asks to have a plan or an idea questioned. Not for a small fix or a bug fix. 호출 낱말 - 캐묻기, 캐물어 줘, 인터뷰, 뭘 만들지, 요구사항 정리, 설계 질문, 결정 기록.
+description: Settle, before building starts, the few decisions that only the user can make and that are costly to reverse. Look up facts, try what a run can show, default what can be undone, ask the rest in numbered rounds with a recommended answer each, and close with one list of the defaults. Use when the request is to build something new (a product, a feature, a new command or tool) and leaves its behavior or structure open, and when the user asks to have a plan or an idea questioned. Not for a small fix or a bug fix. 호출 낱말 - 캐묻기, 캐물어 줘, 인터뷰, 뭘 만들지, 요구사항 정리, 설계 질문, 결정 기록.
 ---
 
 # 캐묻기
