@@ -26,6 +26,7 @@ node_modules/
 !dist/
 # the agy package ships its always-on text as rules/AGENTS.md (a global ignore may list AGENTS.md)
 !dist/**/AGENTS.md
+# clonamic-git: publish dist/agy/clonamic-harness-common/rules/AGENTS.md
 
 # tests stay local; they are not shipped
 tests/
@@ -36,6 +37,10 @@ test/
 .codex/
 .cursor/
 .grok/
+/.gemini/
+/.opencode/
+/CLAUDE.local.md
+/GEMINI.md
 local_docs/
 
 # local data and archives
