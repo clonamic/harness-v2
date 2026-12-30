@@ -1,0 +1,25 @@
+# 곳간 설정. 환경 변수(GOGAN_DB, GOGAN_HOST, GOGAN_PORT, GOGAN_API_TOKEN, GOGAN_OUTBOX)가 이 파일보다 먼저다.
+
+[storage]
+path = "var/gogan.db"
+
+[api]
+host = "127.0.0.1"
+port = 8080
+token = ""
+
+[alerts]
+# 유통기한 알림을 며칠 전부터 낼지
+expiry_warn_days = 14
+
+[reorder]
+usage_window_days = 30
+
+[jobs]
+outbox_dir = "var/outbox"
+snapshot_hour = 1
+
+[jobs.interval_minutes]
+snapshot = 1440
+reorder = 1440
+expiry = 1440

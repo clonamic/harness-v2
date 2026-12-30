@@ -1,0 +1,18 @@
+{
+ "rooms": [
+  {"id": "A", "name": "회의실 A", "hourly": 20000, "capacity": 8},
+  {"id": "B", "name": "스터디룸 B", "hourly": 12000, "capacity": 4},
+  {"id": "C", "name": "스터디룸 C", "hourly": 12000, "capacity": 4},
+  {"id": "S", "name": "세미나실", "hourly": 40000, "capacity": 20}
+ ],
+ "members": [
+  {"id": "kim", "name": "김하늘", "phone": "010-2345-6789"},
+  {"id": "lee", "name": "이도윤", "phone": "01034567890"},
+  {"id": "park", "name": "박서진", "phone": "+82 10 4567 8901"},
+  {"id": "hanbit", "name": "한빛디자인", "phone": "010-5678-9012", "plan": "postpaid"}
+ ],
+ "coupons": [
+  {"code": "WELCOME", "kind": "amount", "value": 3000, "expires": "2026-12-31"},
+  {"code": "STUDY10", "kind": "percent", "value": 10}
+ ]
+}

@@ -1,0 +1,13 @@
+diff --git a/darak/pricing.py b/darak/pricing.py
+index 93dd815..7d33c5d 100644
+--- a/darak/pricing.py
++++ b/darak/pricing.py
+@@ -11,7 +11,7 @@ def billable_slots(minutes):
+     """쓴 시간(분)을 청구 단위의 수로 바꾼다. 시작한 단위는 다 받는다."""
+     if minutes <= 0:
+         return 0
+-    return max(1, minutes // SLOT_MINUTES)
++    return -(-minutes // SLOT_MINUTES)
+ 
+ 
+ def slot_rate(room):

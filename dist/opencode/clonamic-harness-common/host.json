@@ -1,0 +1,30 @@
+{
+  "host": "opencode",
+  "context": {
+    "session-start": {
+      "additionalContext": "{text}"
+    },
+    "prompt-submit": {
+      "additionalContext": "{text}"
+    },
+    "stop": {
+      "additionalContext": "{text}"
+    },
+    "question-card": {
+      "additionalContext": "{text}"
+    }
+  },
+  "block": {
+    "stop": {
+      "decision": "block",
+      "reason": "{text}"
+    },
+    "question-card": {
+      "decision": "block",
+      "reason": "{text}"
+    }
+  },
+  "inject-limit": {
+    "bytes": 10000
+  }
+}

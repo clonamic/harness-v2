@@ -1,0 +1,45 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 -I ./hooks/hook.py session-start"
+          }
+        ]
+      }
+    ],
+    "Prompt": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 -I ./hooks/hook.py prompt-submit"
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 -I ./hooks/hook.py stop"
+          }
+        ]
+      }
+    ],
+    "ToolExecuteBefore": [
+      {
+        "matcher": "question",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 -I ./hooks/hook.py question-card"
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,5 @@
+__pycache__/
+*.py[cod]
+var/
+*.db
+.DS_Store

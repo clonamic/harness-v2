@@ -1,0 +1,85 @@
+{
+  "host": "agy",
+  "context": {
+    "session-start": {
+      "injectSteps": [
+        {
+          "systemMessage": {
+            "systemMessage": "{text}"
+          }
+        }
+      ]
+    },
+    "prompt-submit": {
+      "injectSteps": [
+        {
+          "systemMessage": {
+            "systemMessage": "{text}"
+          }
+        }
+      ]
+    },
+    "stop": {
+      "injectSteps": [
+        {
+          "systemMessage": {
+            "systemMessage": "{text}"
+          }
+        }
+      ]
+    },
+    "question-card": {
+      "injectSteps": [
+        {
+          "systemMessage": {
+            "systemMessage": "{text}"
+          }
+        }
+      ]
+    }
+  },
+  "when": {
+    "prompt-submit": {
+      "invocationNum": 0
+    }
+  },
+  "main-only": {
+    "prompt-submit": [
+      "conversationId",
+      "rootConversationId"
+    ],
+    "stop": [
+      "conversationId",
+      "rootConversationId"
+    ]
+  },
+  "idle": {
+    "session-start": {},
+    "prompt-submit": {},
+    "stop": {}
+  },
+  "block": {
+    "stop": {
+      "decision": "continue",
+      "reason": "{text}"
+    },
+    "question-card": {
+      "decision": "deny",
+      "reason": "{text}"
+    }
+  },
+  "input": {
+    "prompt": "lastUserInput",
+    "session": "conversationId",
+    "already-blocked": "executionNum",
+    "last-answer": {
+      "transcript": "transcriptPath",
+      "where": {
+        "type": "PLANNER_RESPONSE"
+      },
+      "text": "content"
+    },
+    "tool-input": "toolCall.args"
+  },
+  "always-on": "rules/AGENTS.md"
+}

@@ -1,0 +1,10 @@
+{
+  "clonamic-harness-coding": {
+    "PreInvocation": [
+      {
+        "type": "command",
+        "command": "python3 -I ./hooks/hook.py prompt-submit"
+      }
+    ]
+  }
+}

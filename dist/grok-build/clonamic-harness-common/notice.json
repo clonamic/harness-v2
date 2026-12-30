@@ -1,0 +1,15 @@
+{
+  "plugin": "clonamic-harness-common",
+  "modes": [
+    "stop",
+    "question-card"
+  ],
+  "notice": {
+    "stop": {
+      "systemMessage": "{text}"
+    },
+    "question-card": {
+      "systemMessage": "{text}"
+    }
+  }
+}

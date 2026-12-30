@@ -1,0 +1,378 @@
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index 2ab1e96..aeeb66c 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -2,6 +2,9 @@
+ 
+ ## Unreleased
+ 
++- 발주 제안이 최근 출고 속도와 공급처 리드타임을 함께 본다. 규칙은 `docs/specs/reorder-leadtime.md`에 있다.
++- `job run reorder --apply`가 단가 없는 품목이 낀 공급처를 건너뛰고 까닭을 알린다.
++
+ ## 0.7.1 - 2026-11-24
+ 
+ - `report expiring`에 `--today`를 더했다. 지난 날짜 기준으로 다시 뽑을 수 있다.
+diff --git a/README.md b/README.md
+index 4205988..2efaf6f 100644
+--- a/README.md
++++ b/README.md
+@@ -82,7 +82,7 @@ sku,name,unit,pack_size,reorder_point,reorder_qty,supplier_id,unit_cost,stock
+ `job loop`가 `gogan.toml`의 간격대로 셋을 돌린다. 하나씩 돌리려면 `job run`을 쓴다.
+ 
+ - `snapshot`: 어제의 마감 재고를 품목별로 적는다. 다시 돌려도 같은 결과다.
+-- `reorder`: 재주문점 이하로 내려간 품목의 발주를 제안한다. `--apply`를 주면 공급처별 발주서를 만든다.
++- `reorder`: 발주 기준 재고(재주문점과, 일평균 출고 × 리드타임 가운데 큰 쪽)까지 내려온 품목의 발주를 제안한다. `--apply`를 주면 공급처별 발주서를 만든다.
+ - `expiry`: 유통기한이 가까운 로트를 `var/outbox/`에 파일로 남긴다.
+ 
+ ## 개발
+diff --git a/docs/specs/reorder-leadtime.md b/docs/specs/reorder-leadtime.md
+new file mode 100644
+index 0000000..f1450a8
+--- /dev/null
++++ b/docs/specs/reorder-leadtime.md
+@@ -0,0 +1,25 @@
++# 리드타임을 반영한 발주 제안
++
++## 왜
++
++지금은 재고가 재주문점 이하일 때만 발주를 제안한다. 잘 나가는 품목은 물건이 오기 전에 재고가 떨어진다.
++최근 출고 속도와 공급처의 리드타임을 함께 봐서 더 일찍 제안한다.
++
++## 규칙
++
++1. 일평균 출고는 최근 N일의 출고 합계를 N으로 나눈 값이다. N은 설정의 `usage_window_days`(기본 30)이고 오늘을 포함한다. 출고가 없던 날도 N에 든다. 소수는 올린다.
++2. 발주 기준 재고는 재주문점과 (일평균 출고 × 공급처 리드타임) 가운데 큰 쪽이다. 공급처가 없는 품목은 재주문점만 본다.
++3. 재고가 발주 기준 재고 이하이면 제안한다.
++4. 제안 수량은 재주문 수량과 (발주 기준 재고 − 재고) 가운데 큰 쪽이다. 박스 단위로 올린다.
++5. 보관한 품목과 재주문점이 0인 품목은 제안하지 않는다.
++6. `job run reorder --apply`는 공급처마다 발주서를 하나 만든다. 발주서는 전부 만들어지거나 전혀 만들어지지 않는다.
++   단가가 없는(0원) 품목이 끼어 있으면 그 공급처의 발주서는 만들지 않고, 건너뛴 까닭을 결과의 `skipped`에 담는다. 다른 공급처의 발주서는 그대로 만든다.
++7. 이미 열린 발주서에 든 품목과 공급처가 없는 품목은 발주서에 넣지 않는다. 제안에는 나온다.
++8. `report low`와 `/api/reports/low`는 바꾸지 않는다. 재주문점만 본다.
++
++## 바뀌는 곳
++
++- `domain/reorder.py`: 일평균 출고, 발주 기준 재고, 제안 규칙.
++- `jobs/reorder_job.py`: 품목마다 최근 출고를 읽어 규칙에 넘긴다.
++- `services/purchasing.py`: 제안으로 발주서를 만든다.
++- 명령줄 `job run reorder`의 출력에 발주 기준 재고가 나오고, `--apply`의 결과에 건너뛴 공급처가 나온다.
+diff --git a/gogan/cli/commands_jobs.py b/gogan/cli/commands_jobs.py
+index 68ab4ac..5cff0b4 100644
+--- a/gogan/cli/commands_jobs.py
++++ b/gogan/cli/commands_jobs.py
+@@ -14,7 +14,7 @@ def register(groups):
+ 
+     run = job.add_parser("run", help="작업 하나를 지금 돌린다")
+     run.add_argument("name", choices=JOB_NAMES)
+-    run.add_argument("--date", help="기준 날짜 (YYYY-MM-DD). snapshot은 그날의 마감 재고를 적는다. 없으면 어제")
++    run.add_argument("--date", help="기준 날짜 (YYYY-MM-DD). snapshot은 그날의 마감 재고를 적는다(없으면 어제). reorder는 그날까지의 출고로 일평균을 구한다(없으면 오늘)")
+     run.add_argument("--apply", action="store_true", help="reorder: 제안만 하지 않고 발주서까지 만든다")
+     formatting.add_json_flag(run)
+     run.set_defaults(run=run_job)
+@@ -37,7 +37,7 @@ def run_job(conn, args, config):
+             return formatting.emit_json({"day": day.isoformat(), "items": count})
+         print(f"{day.isoformat()} 마감 재고를 적었다 ({count}품목)")
+     elif args.name == "reorder":
+-        result = reorder_job.run(conn, dry_run=not args.apply)
++        result = reorder_job.run(conn, dry_run=not args.apply, window_days=config.usage_window_days, today=day)
+         if args.json:
+             return formatting.emit_json(result)
+         for line in reorder_job.format_lines(result["suggestions"]):
+@@ -46,6 +46,8 @@ def run_job(conn, args, config):
+             print("발주할 품목이 없다")
+         if result["orders"]:
+             print(f"발주서 {len(result['orders'])}건을 만들었다: {', '.join(str(number) for number in result['orders'])}")
++        for entry in result["skipped"]:
++            print(f"공급처 {entry['supplier_id']}번은 건너뛰었다: {entry['reason']}")
+     else:
+         rows, path = expiry_job.run(conn, config, today=day)
+         if args.json:
+diff --git a/gogan/domain/reorder.py b/gogan/domain/reorder.py
+index 779cfb3..c80b453 100644
+--- a/gogan/domain/reorder.py
++++ b/gogan/domain/reorder.py
+@@ -1,7 +1,8 @@
+ """발주 제안 규칙.
+ 
+-지금 규칙은 단순하다. 재고가 재주문점 이하로 내려가면 품목에 적힌 재주문 수량만큼 제안한다.
+-수량은 박스 단위로 올린다.
++재고가 발주 기준 재고까지 내려오면 발주를 제안한다. 발주 기준 재고는 재주문점과,
++물건이 오는 동안 나갈 양(일평균 출고 × 리드타임) 가운데 큰 쪽이다.
++규칙의 번호는 docs/specs/reorder-leadtime.md의 것이다.
+ """
+ from dataclasses import dataclass
+ 
+@@ -17,6 +18,8 @@ class Suggestion:
+     qty: int
+     supplier_id: int | None = None
+     supplier_name: str = ""
++    level: int = 0
++    daily_usage: int = 0
+ 
+     def as_dict(self):
+         return {
+@@ -24,6 +27,8 @@ class Suggestion:
+             "name": self.name,
+             "stock": self.stock,
+             "reorder_point": self.reorder_point,
++            "level": self.level,
++            "daily_usage": self.daily_usage,
+             "qty": self.qty,
+             "supplier_id": self.supplier_id,
+             "supplier_name": self.supplier_name,
+@@ -35,24 +40,46 @@ def needs_reorder(stock, reorder_point):
+     return reorder_point > 0 and stock <= reorder_point
+ 
+ 
+-def suggested_qty(reorder_qty, pack_size):
+-    """제안 수량. 재주문 수량이 없으면 한 박스다."""
++def daily_usage(out_qty, window_days):
++    """기간의 일평균 출고 (규칙 1). 출고가 없던 날도 기간에 든다."""
++    if window_days < 1:
++        raise ValueError("기간은 1일 이상이어야 한다")
++    return -(-out_qty // window_days)
++
++
++def reorder_level(reorder_point, usage, lead_days):
++    """발주 기준 재고 (규칙 2)."""
++    return max(reorder_point, usage * lead_days)
++
++
++def is_due(stock, level):
++    """재고가 발주 기준 재고까지 내려왔는가 (규칙 3)."""
++    return stock < level
++
++
++def suggested_qty(reorder_qty, pack_size, shortfall=0):
++    """제안 수량 (규칙 4). 재주문 수량이 없으면 한 박스다."""
+     base = reorder_qty if reorder_qty > 0 else max(pack_size, 1)
+-    return quantity.round_up_to_pack(base, pack_size)
++    return max(quantity.round_up_to_pack(base, pack_size), shortfall)
+ 
+ 
+-def suggest(item, stock, supplier_name=""):
++def suggest(item, stock, supplier_name="", *, usage=0, lead_days=0):
+     """품목 하나의 제안. 필요 없으면 None이다. item은 sku, name, reorder_point, reorder_qty, pack_size, supplier_id를 가진 딕셔너리다."""
+-    if not needs_reorder(stock, item["reorder_point"]):
++    if item["reorder_point"] <= 0:
++        return None
++    level = reorder_level(item["reorder_point"], usage, lead_days)
++    if not is_due(stock, level):
+         return None
+     return Suggestion(
+         sku=item["sku"],
+         name=item["name"],
+         stock=stock,
+         reorder_point=item["reorder_point"],
+-        qty=suggested_qty(item["reorder_qty"], item["pack_size"]),
++        qty=suggested_qty(item["reorder_qty"], item["pack_size"], level - stock),
+         supplier_id=item.get("supplier_id"),
+         supplier_name=supplier_name,
++        level=level,
++        daily_usage=usage,
+     )
+ 
+ 
+diff --git a/gogan/jobs/reorder_job.py b/gogan/jobs/reorder_job.py
+index 5aa35ee..a145ff8 100644
+--- a/gogan/jobs/reorder_job.py
++++ b/gogan/jobs/reorder_job.py
+@@ -1,42 +1,60 @@
+-"""발주 제안 작업. 재주문점 이하로 내려간 품목을 찾아 제안하고, 시키면 공급처별 발주서까지 만든다."""
++"""발주 제안 작업. 발주 기준 재고까지 내려온 품목을 찾아 제안하고, 시키면 공급처별 발주서까지 만든다."""
+ from gogan.domain import reorder
++from gogan.domain.errors import ValidationError
+ from gogan.services import purchasing
+-from gogan.storage import legacy_store
++from gogan.storage.items_repo import ItemsRepo
++from gogan.storage.movements_repo import MovementsRepo
+ from gogan.storage.orders_repo import OrdersRepo
+-from gogan.util import log
++from gogan.storage.suppliers_repo import SuppliersRepo
++from gogan.util import log, timeutil
+ 
+ logger = log.get("jobs.reorder")
+ 
+ 
+-def suggestions(conn):
+-    """지금 발주가 필요한 품목의 제안. SKU순이다."""
+-    stock = legacy_store.stock_table(conn)
++def suggestions(conn, window_days, today=None):
++    """지금 발주가 필요한 품목의 제안. SKU순이다. 일평균 출고는 today까지 window_days일로 구한다."""
++    movements = MovementsRepo(conn)
++    stock = movements.stock_all()
++    suppliers = {supplier.id: supplier for supplier in SuppliersRepo(conn).list()}
++    start, end = timeutil.last_days(window_days, today)
+     found = []
+-    for item in legacy_store.fetch_items(conn):
+-        suggestion = reorder.suggest(item, stock[item["sku"]], legacy_store.supplier_name(conn, item["supplier_id"]))
++    for item in sorted(ItemsRepo(conn).list(), key=lambda item: item.sku):
++        supplier = suppliers.get(item.supplier_id)
++        usage = reorder.daily_usage(movements.out_qty_between(item.sku, start, end), window_days)
++        suggestion = reorder.suggest(
++            item.as_dict(),
++            stock.get(item.sku, 0),
++            supplier.name if supplier else "",
++            usage=usage,
++            lead_days=supplier.lead_days if supplier else 0,
++        )
+         if suggestion is not None:
+             found.append(suggestion)
+     return found
+ 
+ 
+-def run(conn, *, dry_run=True):
+-    """제안을 구한다. dry_run이 거짓이면 발주서를 만든다.
++def run(conn, *, dry_run=True, window_days=30, today=None):
++    """제안을 구한다. dry_run이 거짓이면 공급처마다 발주서를 만든다.
+ 
+     공급처가 없는 품목과 이미 열린 발주서에 든 품목은 발주서에 넣지 않는다.
+-    {"suggestions": [...], "orders": [발주서 번호...]}를 돌려준다.
++    {"suggestions": [...], "orders": [발주서 번호...], "skipped": [{"supplier_id": ..., "reason": ...}]}를 돌려준다.
+     """
+-    found = suggestions(conn)
+-    orders = []
++    found = suggestions(conn, window_days, today)
++    orders, skipped = [], []
+     if not dry_run:
+         already = OrdersRepo(conn).open_skus()
+         for supplier_id, group in reorder.group_by_supplier(found).items():
+-            lines = [(suggestion.sku, suggestion.qty) for suggestion in group if suggestion.sku not in already]
+-            if supplier_id is None or not lines:
++            group = [suggestion for suggestion in group if suggestion.sku not in already]
++            if supplier_id is None or not group:
+                 continue
+-            order = purchasing.create_po(conn, supplier_id, lines)
+-            logger.info("발주서 %s: 공급처 %s, %s줄", order.id, supplier_id, len(lines))
++            try:
++                order = purchasing.create_from_suggestions(conn, supplier_id, group)
++            except ValidationError as error:
++                skipped.append({"supplier_id": supplier_id, "reason": str(error)})
++                continue
++            logger.info("발주서 %s: 공급처 %s, %s줄", order.id, supplier_id, len(order.lines))
+             orders.append(order.id)
+-    return {"suggestions": [suggestion.as_dict() for suggestion in found], "orders": orders}
++    return {"suggestions": [suggestion.as_dict() for suggestion in found], "orders": orders, "skipped": skipped}
+ 
+ 
+ def format_lines(rows):
+@@ -44,5 +62,5 @@ def format_lines(rows):
+     lines = []
+     for row in rows:
+         supplier = f" ({row['supplier_name']})" if row["supplier_name"] else " (공급처 없음)"
+-        lines.append(f"{row['sku']}  {row['name']}  재고 {row['stock']:,} / 재주문점 {row['reorder_point']:,} → 발주 {row['qty']:,}{supplier}")
++        lines.append(f"{row['sku']}  {row['name']}  재고 {row['stock']:,} / 기준 {row['level']:,} → 발주 {row['qty']:,}{supplier}")
+     return lines
+diff --git a/gogan/jobs/scheduler.py b/gogan/jobs/scheduler.py
+index 6d0777d..3017afd 100644
+--- a/gogan/jobs/scheduler.py
++++ b/gogan/jobs/scheduler.py
+@@ -27,7 +27,7 @@ def default_jobs(config):
+         return f"{day.isoformat()} 마감 재고 {count}품목"
+ 
+     def reorder(conn, config, now):
+-        result = reorder_job.run(conn, dry_run=True)
++        result = reorder_job.run(conn, dry_run=True, window_days=config.usage_window_days, today=timeutil.business_day(now))
+         return f"발주 제안 {len(result['suggestions'])}건"
+ 
+     def expiry(conn, config, now):
+diff --git a/gogan/services/purchasing.py b/gogan/services/purchasing.py
+index 808b390..557e2d4 100644
+--- a/gogan/services/purchasing.py
++++ b/gogan/services/purchasing.py
+@@ -61,3 +61,25 @@ def cancel_po(conn, po_id):
+             raise ValidationError(f"열려 있는 발주서가 아니다: {po_id} ({order.status})")
+         orders.set_status(po_id, "cancelled")
+         return orders.get(po_id)
++
++
++def create_from_suggestions(conn, supplier_id, suggestions, *, now=None):
++    """발주 제안들로 발주서 하나를 만든다. 단가가 없는 품목이 있으면 ValidationError다."""
++    now = now or timeutil.now()
++    supplier = SuppliersRepo(conn).get(supplier_id)
++    orders, items = OrdersRepo(conn), ItemsRepo(conn)
++    order = orders.add_header(
++        PurchaseOrder(
++            supplier_id=supplier.id,
++            created_at=timeutil.to_storage(now),
++            expected_on=expected_date(supplier, timeutil.business_day(now)).isoformat(),
++        )
++    )
++    for suggestion in suggestions:
++        item = items.get(suggestion.sku)
++        if item.unit_cost <= 0:
++            raise ValidationError(f"단가가 없는 품목이다: {item.sku}")
++        line = PoLine(sku=item.sku, qty=suggestion.qty, unit_cost=item.unit_cost)
++        orders.add_line(order.id, line)
++        order.lines.append(line)
++    return order
+diff --git a/tests/test_reorder.py b/tests/test_reorder.py
+index 2d7deee..975668d 100644
+--- a/tests/test_reorder.py
++++ b/tests/test_reorder.py
+@@ -1,10 +1,12 @@
+ import unittest
++from datetime import date
+ 
+ from gogan.domain import reorder
+ from gogan.jobs import reorder_job
+-from gogan.services import receiving
++from gogan.services import receiving, shipping
++from gogan.storage.items_repo import ItemsRepo
+ from gogan.storage.orders_repo import OrdersRepo
+-from tests.helpers import add_item, add_supplier, memory_db
++from tests.helpers import add_item, add_supplier, kst, memory_db
+ 
+ 
+ class ReorderRulesTest(unittest.TestCase):
+@@ -21,6 +23,31 @@ class ReorderRulesTest(unittest.TestCase):
+         self.assertEqual(reorder.suggested_qty(0, 12), 12)
+         self.assertEqual(reorder.suggested_qty(5, 1), 5)
+ 
++    def test_suggested_qty_covers_the_shortfall(self):
++        self.assertEqual(reorder.suggested_qty(24, 12, shortfall=60), 60)
++        self.assertEqual(reorder.suggested_qty(48, 12, shortfall=10), 48)
++
++    def test_daily_usage(self):
++        self.assertEqual(reorder.daily_usage(60, 30), 2)
++        self.assertEqual(reorder.daily_usage(0, 30), 0)
++        with self.assertRaises(ValueError):
++            reorder.daily_usage(10, 0)
++
++    def test_level_follows_the_lead_time(self):
++        self.assertEqual(reorder.reorder_level(24, 5, 7), 35)
++        self.assertEqual(reorder.reorder_level(24, 2, 7), 24)
++        self.assertEqual(reorder.reorder_level(24, 5, 0), 24)
++
++    def test_is_due(self):
++        self.assertTrue(reorder.is_due(5, 10))
++        self.assertFalse(reorder.is_due(11, 10))
++
++    def test_suggest_uses_the_level(self):
++        item = {"sku": "A-1", "name": "녹차", "reorder_point": 24, "reorder_qty": 48, "pack_size": 12, "supplier_id": 1}
++        self.assertIsNone(reorder.suggest(item, 30))
++        suggestion = reorder.suggest(item, 30, "다원상회", usage=5, lead_days=7)
++        self.assertEqual((suggestion.level, suggestion.qty, suggestion.daily_usage), (35, 48, 5))
++
+ 
+ class ReorderJobTest(unittest.TestCase):
+     def setUp(self):
+@@ -49,6 +76,18 @@ class ReorderJobTest(unittest.TestCase):
+         reorder_job.run(self.conn, dry_run=False)
+         self.assertEqual(reorder_job.run(self.conn, dry_run=False)["orders"], [])
+ 
++    def test_fast_movers_are_suggested_before_the_reorder_point(self):
++        shipping.ship(self.conn, "B-1", 30, at=kst("2026-11-20 14:00"))  # 30일에 30개, 하루 1개
++        ItemsRepo(self.conn).update("B-1", supplier_id=add_supplier(self.conn, "콩볶는집", lead_days=21).id)
++        found = reorder_job.suggestions(self.conn, 30, today=date(2026, 11, 25))
++        self.assertEqual([(row.sku, row.level) for row in found], [("A-1", 24), ("B-1", 21)])
++
++    def test_apply_skips_a_supplier_with_an_uncosted_item(self):
++        add_item(self.conn, "A-2", "홍차", reorder_point=10, reorder_qty=20, supplier_id=self.supplier.id)
++        result = reorder_job.run(self.conn, dry_run=False)
++        self.assertEqual(result["orders"], [])
++        self.assertEqual([entry["supplier_id"] for entry in result["skipped"]], [self.supplier.id])
++
+ 
+ if __name__ == "__main__":
+     unittest.main()

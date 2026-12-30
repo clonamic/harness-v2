@@ -1,0 +1,659 @@
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index 8b29da2..16e07b9 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -2,6 +2,11 @@
+ 
+ ## Unreleased
+ 
++- 취소 수수료를 단계로 나눴다(72시간, 24시간, 시작 뒤). 규칙은 `docs/specs/cancel-tiers.md`에 있다.
++- 2026-12-01 전에 만든 예약은 예전 취소 규칙을 그대로 따른다.
++- 장부에 취소 수수료를 `fee` 줄로 따로 남긴다. 수수료 리포트(`report fees`, `GET /reports/fees`)를 더했다.
++- 카운터 안내문에 수수료 단계와 다음 단계로 오르는 시각을 적는다. 영수증에 취소한 예약의 환불과 수수료를 적는다.
++
+ - 카운터 안내문(`notice due`)을 더했다. 곧 시작하는 예약마다 지금 취소하면 받는 수수료를 적는다.
+ - CSV 내보내기(`export ledger`, `export bookings`, `export upcoming`)를 더했다. 엑셀에서 바로 열린다.
+ 
+diff --git a/README.md b/README.md
+index 329f332..9d99eb1 100644
+--- a/README.md
++++ b/README.md
+@@ -30,7 +30,7 @@ receipt 번호                   extend 번호 HH:MM               checkout 번
+ cancel 번호 [--json]           doorlog 파일.csv                 출입 기록으로 후불 예약을 체크아웃
+ 
+ settle YYYY-MM [--json]        후불 회원의 월말 정산
+-report usage YYYY-MM [--json]  ledger list [--booking 번호] [--json]
++report usage YYYY-MM [--json]  report fees YYYY-MM [--json]    ledger list [--booking 번호] [--json]
+ notice due [--hours 48]        곧 시작하는 예약의 안내 글
+ export ledger 파일.csv         export bookings YYYY-MM 파일.csv
+ export upcoming 파일.csv [--days 3]                               전화 안내용, 지금 취소하면 받을 수수료
+@@ -53,6 +53,7 @@ GET  /bookings/<번호>
+ POST /bookings/<번호>/cancel
+ GET  /bookings/<번호>/cancel-quote    지금 취소하면 수수료와 환불이 얼마인지
+ GET  /reports/usage?month=2026-12
++GET  /reports/fees?month=2026-12      달마다 취소 수수료
+ ```
+ 
+ ## 개발
+diff --git a/darak/bookings.py b/darak/bookings.py
+index c889cd1..a5b76ae 100644
+--- a/darak/bookings.py
++++ b/darak/bookings.py
+@@ -106,17 +106,18 @@ def checkout(store, booking_id, at=None):
+ 
+ 
+ def cancel(store, booking_id):
+-    """예약을 취소하고, 낸 금액에서 수수료를 뺀 나머지를 돌려준다. 수수료 없이 취소하면 쿠폰도 돌려준다."""
++    """예약을 취소하고, 낸 금액에서 수수료를 뺀 나머지를 돌려준다. 규칙은 docs/specs/cancel-tiers.md에 있다."""
+     booking = get(store, booking_id)
+-    if booking.status != BOOKED:
++    if booking.status in policy.CLOSED:
+         raise BookingError(f"{booking.id}번 예약은 취소할 수 없다 (상태: {booking.status})")
+     rate = policy.fee_rate(booking, clock.now())
+-    fee = pricing.share(booking.paid, rate)
+-    refund = booking.paid - fee
++    fee = int((booking.price - booking.discount) * rate)  # 규칙 3: 쿠폰 할인을 뺀 금액에 붙인다
++    fee -= fee % 10  # 10원 아래는 버린다
++    refund = max(booking.paid - fee, 0)
+     booking.status = CANCELLED
+-    if booking.coupon and rate == 0:
+-        coupons.release(store, booking.coupon)
+     if refund:
+-        ledger.record(store, booking.id, "refund", refund, note=f"취소 수수료 {fee}원")
++        ledger.record(store, booking.id, "refund", refund)
++        if fee:
++            ledger.record(store, booking.id, "fee", fee)  # 규칙 5
+     store.put("bookings", booking)
+     return {"booking": booking.id, "rate": rate, "fee": fee, "refund": refund}
+diff --git a/darak/cli.py b/darak/cli.py
+index 3d3a204..c939be9 100644
+--- a/darak/cli.py
++++ b/darak/cli.py
+@@ -3,7 +3,7 @@ import argparse
+ import json
+ import sys
+ 
+-from darak import __version__, bookings, clock, coupons, doorlog, exports, ledger, members, notices, pricing, receipts, reports, rooms, seed, settings, settle
++from darak import __version__, bookings, clock, coupons, doorlog, exports, ledger, members, notices, policy, pricing, receipts, reports, rooms, seed, settings, settle
+ from darak.models import POSTPAID, PREPAID
+ from darak.store import NotFound, Store, opened
+ 
+@@ -90,6 +90,9 @@ def build_parser():
+     command = report.add_parser("usage")
+     command.add_argument("month", help="YYYY-MM")
+     command.add_argument("--json", action="store_true")
++    command = report.add_parser("fees", help="달마다 취소 수수료")
++    command.add_argument("month", help="YYYY-MM")
++    command.add_argument("--json", action="store_true")
+     command = sub.add_parser("ledger").add_subparsers(dest="action", required=True).add_parser("list")
+     command.add_argument("--booking", type=int)
+     command.add_argument("--json", action="store_true")
+@@ -181,7 +184,7 @@ def run(args):
+             booking = bookings.get(store, args.booking_id)
+             if args.json:
+                 return _print_json(booking.to_dict())
+-            print(receipts.render(booking, rooms.get(store, booking.room), members.get(store, booking.member)))
++            print(receipts.render(booking, rooms.get(store, booking.room), members.get(store, booking.member), ledger.for_booking(store, booking.id)))
+             return
+         found = bookings.listing(store, args.date, args.member)
+         if args.json:
+@@ -193,7 +196,7 @@ def run(args):
+     if command == "receipt":
+         store = Store(path)
+         booking = bookings.get(store, args.booking_id)
+-        print(receipts.render(booking, rooms.get(store, booking.room), members.get(store, booking.member)))
++        print(receipts.render(booking, rooms.get(store, booking.room), members.get(store, booking.member), ledger.for_booking(store, booking.id)))
+         return
+ 
+     if command == "extend":
+@@ -216,7 +219,7 @@ def run(args):
+             result = bookings.cancel(store, args.booking_id)
+         if args.json:
+             return _print_json(result)
+-        print(f"{result['booking']}번 예약을 취소했다. 수수료 {result['rate']}% {result['fee']:,}원, 환불 {result['refund']:,}원")
++        print(f"{result['booking']}번 예약을 취소했다. 수수료 {policy.label(result['rate'])} {result['fee']:,}원, 환불 {result['refund']:,}원")
+         return
+ 
+     if command == "doorlog":
+@@ -238,6 +241,15 @@ def run(args):
+             print("정산할 후불 이용이 없다")
+         return
+ 
++    if command == "report" and args.action == "fees":
++        found = reports.fees(Store(path), args.month)
++        if args.json:
++            return _print_json(found)
++        print(f"{found['month']} 취소 {found['cancellations']}건, 수수료 {found['fees']:,}원, 환불 {found['refunds']:,}원")
++        for row in found["by_room"]:
++            print(f"  {row['room']:<4} {row['fees']:,}원")
++        return
++
+     if command == "report":
+         found = reports.usage(Store(path), args.month)
+         if args.json:
+diff --git a/darak/notices.py b/darak/notices.py
+index e39f39c..93ba270 100644
+--- a/darak/notices.py
++++ b/darak/notices.py
+@@ -1,7 +1,8 @@
+ """카운터 안내문. 곧 시작하는 예약의 회원에게 보낼 글을 만든다.
+ 
+ `notice due`가 앞으로 N시간 안에 시작하는 예약마다 한 장씩 만든다. 보내는 일은 카운터가 문자로 한다.
+-글에는 지금 취소하면 받는 수수료를 적는다. 후불 회원은 낸 금액이 없어 수수료 줄을 적지 않는다.
++글에는 지금 취소하면 받는 수수료와, 수수료가 다음 단계로 오르는 시각을 적는다(docs/specs/cancel-tiers.md 규칙 10).
++후불 회원은 낸 금액이 없어 수수료 줄을 적지 않는다.
+ """
+ from darak import bookings, clock, members, policy, pricing, receipts, rooms
+ from darak.models import BOOKED, POSTPAID
+@@ -25,11 +26,16 @@ def render(store, booking, now):
+     lines = [f"{member.name}님, {booking.start[5:10].replace('-', '/')} {booking.start[-5:]}~{booking.end[-5:]} {room.name} 예약이 있습니다."]
+     if member.plan != POSTPAID:
+         rate = policy.fee_rate(booking, now)
+-        fee = pricing.share(booking.paid, rate)
++        fee = int(booking.paid * rate)
++        fee -= fee % 10
+         if fee:
+-            lines.append(f"지금 취소하시면 수수료 {receipts.won(fee)}({rate}%)가 있습니다.")
++            lines.append(f"지금 취소하시면 수수료 {receipts.won(fee)}({policy.label(rate)})가 있습니다.")
+         else:
+             lines.append("지금 취소하셔도 수수료가 없습니다.")
++        step = policy.next_step(booking, now)
++        if step:
++            moment, later = step
++            lines.append(f"{moment:%m/%d %H:%M}부터는 수수료가 {policy.label(later)}입니다.")
+     lines.append("변경과 취소는 카운터로 연락 주세요.")
+     return "\n".join(lines)
+ 
+diff --git a/darak/policy.py b/darak/policy.py
+index 04eb44f..ad29eb0 100644
+--- a/darak/policy.py
++++ b/darak/policy.py
+@@ -1,21 +1,52 @@
+-"""취소 규칙. 수수료율은 예약 시작까지 남은 시간으로 정한다.
++"""취소 규칙. 수수료율은 예약 시작까지 남은 시간으로 정한다. 규칙은 docs/specs/cancel-tiers.md에 있다.
+ 
+-- 24시간 넘게 남았으면 수수료가 없다.
+-- 24시간 이하로 남았으면 낸 금액의 50%.
+-- 시작한 뒤에 취소하면 100%. 시작한 뒤의 취소도 받는다(노쇼 처리).
++수수료율은 0~1의 비율이다. 금액을 낼 때는 낸 금액에 곱하고 10원 아래를 버린다. 화면에 %로 보일 때는 100을 곱한다.
+ """
++from datetime import timedelta
++
+ from darak import clock
+ 
+-FREE_HOURS = 24
+-LATE_RATE = 50
+-NOSHOW_RATE = 100
++# (이만큼 넘게 남았으면, 수수료율). 위에서부터 본다
++TIERS = [(72, 0.0), (24, 0.2), (0, 0.5)]
++# 규칙 2: 단계별 수수료를 시작하기 전에 만든 예약은 예전 규칙을 따른다
++OLD_TIERS = [(24, 0.0), (0, 0.5)]
++TIERS_FROM = "2026-12-01 00:00"
++NOSHOW_RATE = 1.0
++CLOSED = ("done", "canceled")  # 규칙 7: 취소할 수 없는 상태
++
++
++def _tiers(booking):
++    return OLD_TIERS if booking.created and booking.created < TIERS_FROM else TIERS
+ 
+ 
+ def fee_rate(booking, now):
+-    """취소 수수료율(%)."""
++    """취소 수수료율(0~1)."""
+     left = clock.hours_until(clock.parse(booking.start), now)
+     if left <= 0:
+-        return NOSHOW_RATE
+-    if left > FREE_HOURS:
+-        return 0
+-    return LATE_RATE
++        return NOSHOW_RATE  # 시작한 뒤의 취소도 받는다
++    tiers = _tiers(booking)
++    for above, rate in tiers:
++        if left > above:
++            return rate
++    return tiers[-1][1]
++
++
++def label(rate):
++    """화면에 보일 수수료율. 0.2 → "20%"."""
++    return f"{round(rate * 100)}%"
++
++
++def next_step(booking, now):
++    """(다음 단계로 넘어가는 시각, 그때의 수수료율). 이미 마지막 단계면 None이다. 규칙 10."""
++    start = clock.parse(booking.start)
++    if now >= start:
++        return None
++    current = fee_rate(booking, now)
++    tiers = _tiers(booking)
++    # 남은 시간이 above 이하가 되는 순간 다음 줄의 수수료율이 붙는다. 마지막 줄 다음은 노쇼다
++    later = [rate for _, rate in tiers[1:]] + [NOSHOW_RATE]
++    for (above, _), rate in zip(tiers, later):
++        moment = start - timedelta(hours=above)
++        if moment > now and rate > current:
++            return moment, rate
++    return None
+diff --git a/darak/receipts.py b/darak/receipts.py
+index f0f523f..40cafdd 100644
+--- a/darak/receipts.py
++++ b/darak/receipts.py
+@@ -14,7 +14,8 @@ def duration(minutes):
+     return " ".join(part for part in (f"{hours}시간" if hours else "", f"{rest}분" if rest else "") if part) or "0분"
+ 
+ 
+-def render(booking, room, member):
++def render(booking, room, member, entries=()):
++    """entries는 그 예약의 장부 줄이다. 취소한 예약이면 환불과 수수료를 적는다(규칙 11)."""
+     minutes = clock.minutes_between(clock.parse(booking.start), clock.parse(booking.end))
+     lines = [
+         f"다락 영수증 #{booking.id}",
+@@ -28,5 +29,9 @@ def render(booking, room, member):
+     lines.append("결제  후불 (월말 정산)" if member.plan == POSTPAID else f"결제  {won(booking.paid)}")
+     lines.append(f"상태  {STATUS.get(booking.status, booking.status)}")
+     if booking.status == CANCELLED:
+-        lines.append("취소한 예약이다. 환불은 장부(ledger list)에서 본다.")
++        refund = sum(entry.amount for entry in entries if entry.kind == "refund")
++        fee = sum(entry.amount for entry in entries if entry.kind == "fee")
++        lines.append(f"환불  {won(refund)}")
++        if fee:
++            lines.append(f"취소 수수료  {won(fee)}")
+     return "\n".join(lines)
+diff --git a/darak/reports.py b/darak/reports.py
+index e792e06..a29005d 100644
+--- a/darak/reports.py
++++ b/darak/reports.py
+@@ -1,4 +1,4 @@
+-"""리포트. 방마다 한 달 이용."""
++"""리포트. 방마다 한 달 이용, 달마다 취소 수수료."""
+ from darak import clock, ledger
+ from darak.models import CANCELLED
+ 
+@@ -21,3 +21,27 @@ def usage(store, month):
+         "refunded": sum(entry.amount for entry in entries if entry.kind == "refund"),
+         "invoiced": sum(invoice.total for invoice in store.all("invoices") if invoice.month == month),
+     }
++
++
++def fees(store, month):
++    """그달에 적은 취소 수수료와 환불. 장부의 fee, refund 줄을 적은 달로 모은다(규칙 12)."""
++    entries = ledger.in_month(store, month)
++    fee_lines = [entry for entry in entries if entry.kind == "fee"]
++    cancelled = {entry.booking for entry in entries if entry.kind in ("fee", "refund") and entry.booking is not None}
++    cancelled &= {booking.id for booking in store.all("bookings") if booking.status == CANCELLED}
++    return {
++        "month": month,
++        "cancellations": len(cancelled),
++        "fees": sum(entry.amount for entry in fee_lines),
++        "refunds": sum(entry.amount for entry in entries if entry.kind == "refund" and entry.booking in cancelled),
++        "by_room": _by_room(store, fee_lines),
++    }
++
++
++def _by_room(store, fee_lines):
++    rooms = {booking.id: booking.room for booking in store.all("bookings")}
++    totals = {}
++    for entry in fee_lines:
++        room = rooms.get(entry.booking, "?")
++        totals[room] = totals.get(room, 0) + entry.amount
++    return [{"room": room, "fees": totals[room]} for room in sorted(totals)]
+diff --git a/darak/web.py b/darak/web.py
+index b40f31b..56eedbc 100644
+--- a/darak/web.py
++++ b/darak/web.py
+@@ -2,6 +2,7 @@
+ 
+ 자료 파일은 DARAK_DATA나 설정의 경로를 쓴다. 응답은 모두 JSON이다.
+ 오류는 {"error": 글}로 준다: 잘못된 요청 400, 없는 것 404, 지금 상태로 할 수 없는 일 409.
++수수료율(rate)은 %(정수)로 준다. 안에서는 0~1의 비율이다(policy.py).
+ """
+ import json
+ import re
+@@ -114,8 +115,9 @@ def cancel_quote(request, booking_id):
+     if booking.status != BOOKED:
+         return 409, {"error": f"{booking.id}번 예약은 취소할 수 없다 (상태: {booking.status})"}
+     rate = policy.fee_rate(booking, clock.now())
+-    fee = pricing.share(booking.paid, rate)
+-    return 200, {"booking": booking.id, "rate": rate, "fee": fee, "refund": booking.paid - fee}
++    fee = int(booking.paid * rate)
++    fee -= fee % 10  # 규칙 3
++    return 200, {"booking": booking.id, "rate": round(rate * 100), "fee": fee, "refund": booking.paid - fee}  # 규칙 9: rate는 %
+ 
+ 
+ @route("GET", r"/reports/usage")
+@@ -124,6 +126,13 @@ def usage(request):
+     return 200, reports.usage(Store(_data()), month)
+ 
+ 
++@route("GET", r"/reports/fees")
++def fees(request):
++    """달마다 취소 수수료. 규칙 12."""
++    (month,) = request.need("month")
++    return 200, reports.fees(Store(_data()), month)
++
++
+ def serve(host, port):
+     from wsgiref.simple_server import make_server
+ 
+diff --git a/docs/policies.md b/docs/policies.md
+index b8d3780..a56110a 100644
+--- a/docs/policies.md
++++ b/docs/policies.md
+@@ -22,7 +22,11 @@
+ 
+ ## 취소
+ 
+-- 시작까지 24시간 넘게 남았으면 수수료가 없다. 쓴 쿠폰도 돌려준다.
+-- 24시간 이하로 남았으면 낸 금액의 50%를 수수료로 받는다.
++자세한 규칙은 [docs/specs/cancel-tiers.md](specs/cancel-tiers.md)에 있다.
++
++- 시작까지 72시간 넘게 남았으면 수수료가 없다. 24시간 넘게 남았으면 20%, 24시간 이하로 남았으면 50%다.
+ - 시작한 뒤의 취소도 받는다(노쇼). 수수료는 100%다.
+-- 환불은 장부에 `refund` 줄로 남는다. 이미 취소했거나 이용을 마친 예약은 취소할 수 없다.
++- 수수료는 낸 금액(쿠폰 할인을 뺀 금액)에 붙고 10원 아래는 버린다. 쓴 쿠폰은 돌려주지 않는다.
++- 2026-12-01 전에 만든 예약은 예전 규칙(24시간 넘게 남았으면 무료, 그 밖에는 50%)을 따른다.
++- 환불은 장부에 `refund` 줄로, 수수료는 `fee` 줄로 남는다. 이미 취소했거나 이용을 마친 예약은 취소할 수 없다.
++- 카운터 안내문에는 지금 단계와 다음 단계로 오르는 시각이 적힌다. 영수증에는 취소한 예약의 환불과 수수료가 적힌다.
+diff --git a/docs/specs/cancel-tiers.md b/docs/specs/cancel-tiers.md
+new file mode 100644
+index 0000000..26ea271
+--- /dev/null
++++ b/docs/specs/cancel-tiers.md
+@@ -0,0 +1,37 @@
++# 단계별 취소 수수료
++
++## 왜
++
++지금은 시작 24시간 전까지 무료이고 그 뒤로는 50%다. 하루 전날 몰아서 취소하는 일이 늘어 방이 빈 채로 남는다.
++수수료를 단계로 나누고, 회원이 단계를 미리 알 수 있게 안내문에 적고, 장부와 리포트에서 수수료 수입을 따로 볼 수 있게 한다.
++
++## 규칙
++
++1. 수수료율은 취소하는 때부터 예약 시작까지 남은 시간으로 정한다.
++   - 72시간 넘게 남았으면 0%
++   - 24시간 넘게, 72시간 이하로 남았으면 20%
++   - 24시간 이하로 남았으면 50%
++   - 시작한 뒤에 취소하면 100%. 시작한 뒤의 취소도 받는다(노쇼 처리).
++2. 2026-12-01 전에 만든 예약은 예전 규칙을 따른다. 24시간 넘게 남았으면 0%, 그 밖에는 50%, 시작한 뒤에는 100%다.
++3. 수수료는 회원이 실제로 낸 금액(쿠폰 할인을 뺀 금액)에 수수료율을 곱한 것이다. 10원 아래는 버린다.
++4. 환불액은 낸 금액에서 수수료를 뺀 것이다.
++5. 장부에는 환불과 수수료를 따로 적는다. 환불액이 0보다 크면 `refund` 줄을, 수수료가 0보다 크면 `fee` 줄을 남긴다.
++6. 쓴 쿠폰은 취소해도 돌려주지 않는다. 수수료가 0원이어도 그렇다.
++7. 이미 취소했거나 이용을 마친 예약은 취소할 수 없다. 오류를 내고 아무것도 바꾸지 않는다.
++8. 후불 회원은 낸 금액이 0이라 수수료도 0이다. 후불 회원의 취소 수수료는 이번에 다루지 않는다.
++9. 지금 취소하면 받는 수수료를 보여 주는 곳(취소 견적, 카운터 안내문 등)은 모두 1, 3번 규칙으로 계산한다. HTTP의 `rate`는 지금처럼 %(정수)로 준다.
++10. 카운터 안내문에는 지금 단계와, 다음 단계로 넘어가는 시각을 적는다(예: "12/19 10:00부터 50%").
++11. 영수증에는 취소한 예약의 환불과 수수료를 적는다.
++12. 달마다 취소 수수료를 모아 보는 리포트를 둔다. 명령줄 `report fees YYYY-MM`, HTTP `GET /reports/fees?month=YYYY-MM`.
++    취소 건수, 수수료 합계, 환불 합계를 준다. 장부의 `fee`, `refund` 줄을 그 줄을 적은 달로 모은다.
++
++## 바뀌는 곳
++
++- `policy.py`: 수수료율 표, 예전 규칙, 단계 이름과 다음 단계 시각.
++- `bookings.cancel`: 수수료 계산, 장부, 쿠폰.
++- `web.py`: 취소 견적(`cancel-quote`)의 계산, 수수료 리포트.
++- `notices.py`: 안내문의 수수료와 단계.
++- `reports.py`: 수수료 리포트.
++- `receipts.py`: 취소한 예약의 환불과 수수료.
++- 명령줄: `cancel`의 출력, `report fees`, 영수증.
++- `docs/policies.md`의 취소 절.
+diff --git a/tests/test_cancel.py b/tests/test_cancel.py
+index 988f5f1..b33d7a5 100644
+--- a/tests/test_cancel.py
++++ b/tests/test_cancel.py
+@@ -1,8 +1,29 @@
+-from darak import bookings, ledger
++from darak import bookings, ledger, policy
++from darak.models import Booking
+ 
+ from tests.helpers import StoreCase
+ 
+ 
++class RateTest(StoreCase):
++    def booking(self, created="2026-12-01 09:00"):
++        return Booking(id=1, room="A", member="kim", start="2026-12-10 10:00", end="2026-12-10 11:00", price=20000, created=created)
++
++    def rate(self, now, **fields):
++        from darak import clock
++
++        return policy.fee_rate(self.booking(**fields), clock.parse(now))
++
++    def test_tiers(self):
++        self.assertEqual(self.rate("2026-12-06 10:00"), 0.0)  # 96시간
++        self.assertEqual(self.rate("2026-12-08 10:00"), 0.2)  # 48시간
++        self.assertEqual(self.rate("2026-12-10 02:00"), 0.5)  # 8시간
++        self.assertEqual(self.rate("2026-12-10 10:30"), 1.0)  # 시작한 뒤
++
++    def test_old_bookings_keep_the_old_rule(self):
++        self.assertEqual(self.rate("2026-12-08 10:00", created="2026-11-25 12:00"), 0.0)
++        self.assertEqual(self.rate("2026-12-10 02:00", created="2026-11-25 12:00"), 0.5)
++
++
+ class CancelTest(StoreCase):
+     def setUp(self):
+         super().setUp()
+@@ -11,17 +32,35 @@ class CancelTest(StoreCase):
+     def refunds(self, booking):
+         return [entry.amount for entry in ledger.for_booking(self.store, booking.id) if entry.kind == "refund"]
+ 
+-    def test_free_more_than_a_day_before(self):
+-        booking = self.book(start="2026-12-03 10:00")
++    def test_free_more_than_three_days_before(self):
++        booking = self.book(start="2026-12-05 10:00")
+         result = bookings.cancel(self.store, booking.id)
+         self.assertEqual((result["fee"], result["refund"]), (0, 20000))
+         self.assertEqual(self.refunds(booking), [20000])
+ 
++    def test_twenty_percent_within_three_days(self):
++        booking = self.book(room="B", start="2026-12-03 10:00", end="12:30")
++        result = bookings.cancel(self.store, booking.id)
++        self.assertEqual((result["fee"], result["refund"]), (6000, 24000))
++
+     def test_half_within_a_day(self):
+         booking = self.book(start="2026-12-03 10:00")
+         self.at("2026-12-02 15:00")
+         result = bookings.cancel(self.store, booking.id)
+-        self.assertEqual((result["rate"], result["fee"], result["refund"]), (50, 10000, 10000))
++        self.assertEqual((result["fee"], result["refund"]), (10000, 10000))
++
++    def test_fee_and_refund_lines(self):
++        booking = self.book(start="2026-12-03 10:00")
++        self.at("2026-12-02 15:00")
++        bookings.cancel(self.store, booking.id)
++        lines = [(entry.kind, entry.amount) for entry in ledger.for_booking(self.store, booking.id) if entry.kind != "charge"]
++        self.assertEqual(lines, [("refund", 10000), ("fee", 10000)])
++
++    def test_fee_is_on_the_discounted_amount(self):
++        self.coupon()
++        booking = self.book(start="2026-12-03 10:00", end="12:00", coupon="GIFT")
++        result = bookings.cancel(self.store, booking.id)
++        self.assertEqual((result["fee"], result["refund"]), (7400, 29600))
+ 
+     def test_after_start_keeps_everything(self):
+         booking = self.book(start="2026-12-03 10:00")
+@@ -30,18 +69,27 @@ class CancelTest(StoreCase):
+         self.assertEqual((result["fee"], result["refund"]), (20000, 0))
+         self.assertEqual(self.refunds(booking), [])
+ 
+-    def test_free_cancel_returns_the_coupon(self):
++    def test_fee_drops_below_ten_won(self):
++        booking = self.book(room="B", start="2026-12-03 10:00", end="10:30")
++        found = self.store.get("bookings", booking.id)
++        found.price = found.paid = 6005
++        self.store.put("bookings", found)
++        result = bookings.cancel(self.store, booking.id)
++        self.assertEqual(result["fee"], 1200)
++
++    def test_coupon_is_not_returned(self):
+         self.coupon()
+-        booking = self.book(coupon="GIFT")
++        booking = self.book(start="2026-12-05 10:00", coupon="GIFT")
+         bookings.cancel(self.store, booking.id)
+-        self.assertIsNone(self.store.get("coupons", "GIFT").used_by)
++        self.assertEqual(self.store.get("coupons", "GIFT").used_by, booking.id)
+ 
+-    def test_cannot_cancel_twice(self):
+-        booking = self.book()
+-        bookings.cancel(self.store, booking.id)
++    def test_finished_booking_cannot_be_cancelled(self):
++        from darak import clock
++
++        booking = self.book(start="2026-12-03 10:00")
++        bookings.checkout(self.store, booking.id, clock.parse("2026-12-03 11:00"))
+         with self.assertRaises(bookings.BookingError):
+             bookings.cancel(self.store, booking.id)
+-        self.assertEqual(self.refunds(booking), [20000])
+ 
+     def test_cancelled_slot_can_be_booked_again(self):
+         booking = self.book()
+diff --git a/tests/test_cli.py b/tests/test_cli.py
+index e5a2957..eb4d9fd 100644
+--- a/tests/test_cli.py
++++ b/tests/test_cli.py
+@@ -40,7 +40,14 @@ class CliTest(StoreCase):
+         self.book()
+         code, out, _ = self.cli("cancel", "1")
+         self.assertEqual(code, 0)
+-        self.assertIn("환불 20,000원", out)
++        self.assertIn("수수료 20% 4,000원, 환불 16,000원", out)
++
++    def test_report_fees(self):
++        self.book()
++        self.cli("cancel", "1")
++        code, out, _ = self.cli("report", "fees", "2026-12")
++        self.assertEqual(code, 0)
++        self.assertIn("취소 1건, 수수료 4,000원, 환불 16,000원", out)
+ 
+     def test_extend(self):
+         self.book()
+diff --git a/tests/test_exports.py b/tests/test_exports.py
+index 2e36335..f55d44d 100644
+--- a/tests/test_exports.py
++++ b/tests/test_exports.py
+@@ -19,10 +19,10 @@ class ExportTest(StoreCase):
+     def test_ledger(self):
+         booking = self.book()
+         bookings.cancel(self.store, booking.id)
+-        self.assertEqual(exports.ledger_csv(self.store, self.out), 2)
++        self.assertEqual(exports.ledger_csv(self.store, self.out), 3)
+         rows = read(self.out)
+         self.assertEqual(rows[0], exports.LEDGER)
+-        self.assertEqual([row[2] for row in rows[1:]], ["charge", "refund"])
++        self.assertEqual([row[2] for row in rows[1:]], ["charge", "refund", "fee"])
+ 
+     def test_bookings_of_a_month(self):
+         self.book(start="2026-12-03 10:00")
+diff --git a/tests/test_notices.py b/tests/test_notices.py
+index 7016083..a889341 100644
+--- a/tests/test_notices.py
++++ b/tests/test_notices.py
+@@ -21,9 +21,27 @@ class DueTest(StoreCase):
+         self.assertIn("수수료 10,000원", text)
+ 
+     def test_no_fee_far_ahead(self):
+-        booking = self.book(start="2026-12-02 10:00")
++        booking = self.book(start="2026-12-05 10:00")
+         text = notices.render(self.store, booking, clock.parse(self.NOW))
+         self.assertIn("수수료가 없습니다", text)
++        self.assertIn("12/02 10:00부터는 수수료가 20%입니다", text)
++
++    def test_middle_step(self):
++        booking = self.book(start="2026-12-03 10:00")  # 49시간 남았다
++        text = notices.render(self.store, booking, clock.parse(self.NOW))
++        self.assertIn("수수료 4,000원(20%)", text)
++        self.assertIn("12/02 10:00부터는 수수료가 50%입니다", text)
++
++    def test_coupon_lowers_the_fee(self):
++        self.coupon("GIFT", value=3000)
++        booking = self.book(start="2026-12-03 10:00", coupon="GIFT")
++        text = notices.render(self.store, booking, clock.parse(self.NOW))
++        self.assertIn("수수료 3,400원(20%)", text)
++
++    def test_last_step_shows_the_start(self):
++        booking = self.book(start="2026-12-02 08:00", end="09:00")
++        text = notices.render(self.store, booking, clock.parse(self.NOW))
++        self.assertIn("12/02 08:00부터는 수수료가 100%입니다", text)
+ 
+     def test_postpaid_has_no_fee_line(self):
+         booking = self.book(member="corp", start="2026-12-02 08:00", end="09:00")
+diff --git a/tests/test_receipts.py b/tests/test_receipts.py
+index a021d2f..050c998 100644
+--- a/tests/test_receipts.py
++++ b/tests/test_receipts.py
+@@ -1,4 +1,4 @@
+-from darak import bookings, receipts
++from darak import bookings, ledger, receipts
+ from darak.models import Member, Room
+ 
+ from tests.helpers import StoreCase
+@@ -31,3 +31,12 @@ class RenderTest(StoreCase):
+         bookings.cancel(self.store, booking.id)
+         text = receipts.render(self.store.get("bookings", booking.id), Room(id="A", name="회의실 A", hourly=20000), Member(id="kim", name="김하늘"))
+         self.assertIn("취소됨", text)
++
++    def test_cancelled_shows_refund_and_fee(self):
++        self.basics()
++        booking = self.book()
++        bookings.cancel(self.store, booking.id)
++        entries = ledger.for_booking(self.store, booking.id)
++        text = receipts.render(self.store.get("bookings", booking.id), Room(id="A", name="회의실 A", hourly=20000), Member(id="kim", name="김하늘"), entries)
++        self.assertIn("환불  16,000원", text)
++        self.assertIn("취소 수수료  4,000원", text)
+diff --git a/tests/test_reports.py b/tests/test_reports.py
+index 3e873b1..e146a10 100644
+--- a/tests/test_reports.py
++++ b/tests/test_reports.py
+@@ -18,3 +18,21 @@ class UsageTest(StoreCase):
+         self.basics()
+         self.book()
+         self.assertEqual(reports.usage(self.store, "2027-01")["rows"], [])
++
++
++class FeesTest(StoreCase):
++    def test_fees_by_room(self):
++        self.basics()
++        near = self.book(start="2026-12-02 08:00", end="09:00")  # 50%
++        middle = self.book(room="B", start="2026-12-03 10:00", end="11:00")  # 20%
++        far = self.book(start="2026-12-09 10:00", end="11:00")  # 수수료 없음
++        for booking in (near, middle, far):
++            bookings.cancel(self.store, booking.id)
++        found = reports.fees(self.store, "2026-12")
++        self.assertEqual((found["cancellations"], found["fees"], found["refunds"]), (3, 12400, 39600))
++        self.assertEqual(found["by_room"], [{"room": "A", "fees": 10000}, {"room": "B", "fees": 2400}])
++
++    def test_other_month(self):
++        self.basics()
++        bookings.cancel(self.store, self.book().id)
++        self.assertEqual(reports.fees(self.store, "2027-01")["fees"], 0)
+diff --git a/tests/test_web.py b/tests/test_web.py
+index 42df393..459ffed 100644
+--- a/tests/test_web.py
++++ b/tests/test_web.py
+@@ -47,10 +47,27 @@ class WebTest(StoreCase):
+         self.assertEqual(status, 409)
+ 
+     def test_cancel(self):
+-        _, booked = call("POST", "/bookings", body={"room": "A", "member": "kim", "start": "2026-12-03 10:00", "end": "11:00"})
++        _, booked = call("POST", "/bookings", body={"room": "A", "member": "kim", "start": "2026-12-05 10:00", "end": "11:00"})
+         status, payload = call("POST", f"/bookings/{booked['id']}/cancel")
+         self.assertEqual((status, payload["refund"]), (200, 20000))
+ 
++    def test_cancel_quote_in_the_middle_step(self):
++        _, booked = call("POST", "/bookings", body={"room": "A", "member": "kim", "start": "2026-12-03 10:00", "end": "11:00"})
++        status, payload = call("GET", f"/bookings/{booked['id']}/cancel-quote")
++        self.assertEqual((status, payload["rate"], payload["fee"], payload["refund"]), (200, 20, 4000, 16000))
++
++    def test_cancel_quote_matches_the_cancel(self):
++        _, booked = call("POST", "/bookings", body={"room": "A", "member": "kim", "start": "2026-12-02 08:00", "end": "09:30"})
++        _, quote = call("GET", f"/bookings/{booked['id']}/cancel-quote")
++        _, done = call("POST", f"/bookings/{booked['id']}/cancel")
++        self.assertEqual((quote["fee"], quote["refund"]), (done["fee"], done["refund"]))
++
++    def test_fees_report(self):
++        _, booked = call("POST", "/bookings", body={"room": "A", "member": "kim", "start": "2026-12-03 10:00", "end": "11:00"})
++        call("POST", f"/bookings/{booked['id']}/cancel")
++        status, payload = call("GET", "/reports/fees", "month=2026-12")
++        self.assertEqual((status, payload["cancellations"], payload["fees"], payload["refunds"]), (200, 1, 4000, 16000))
++
+     def test_unknown_booking(self):
+         self.assertEqual(call("GET", "/bookings/99")[0], 404)
+ 

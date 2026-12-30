@@ -1,0 +1,60 @@
+diff --git a/darak/cli.py b/darak/cli.py
+index 12aefec..70264b0 100644
+--- a/darak/cli.py
++++ b/darak/cli.py
+@@ -3,7 +3,7 @@ import argparse
+ import json
+ import sys
+ 
+-from darak import __version__, bookings, clock, coupons, doorlog, ledger, members, pricing, receipts, reports, rooms, seed, settings, settle
++from darak import __version__, bookings, clock, coupons, doorlog, group, ledger, members, pricing, receipts, reports, rooms, seed, settings, settle
+ from darak.models import POSTPAID, PREPAID
+ from darak.store import NotFound, Store, opened
+ 
+@@ -83,6 +83,7 @@ def build_parser():
+     cancel.add_argument("--json", action="store_true")
+ 
+     sub.add_parser("doorlog", help="출입 기록으로 후불 예약 체크아웃").add_argument("path")
++    sub.add_parser("import-bookings", help="단체 예약을 파일로 한 번에 넣기").add_argument("path")
+     command = sub.add_parser("settle", help="후불 회원의 월말 정산")
+     command.add_argument("month", help="YYYY-MM")
+     command.add_argument("--json", action="store_true")
+@@ -216,6 +217,14 @@ def run(args):
+             print(f"  {number}번째 줄 건너뜀: {why}")
+         return
+ 
++    if command == "import-bookings":
++        with opened(path) as store:
++            made, skipped = group.import_file(store, args.path)
++        print(f"예약 {len(made)}건을 넣었다")
++        for number, why in skipped:
++            print(f"  {number}번째 줄 건너뜀: {why}")
++        return
++
+     if command == "settle":
+         with opened(path) as store:
+             made = settle.run(store, args.month)
+diff --git a/darak/group.py b/darak/group.py
+new file mode 100644
+index 0000000..b0c6a6c
+--- /dev/null
++++ b/darak/group.py
+@@ -0,0 +1,18 @@
++"""단체 예약 가져오기. 파일 꼴은 `방,회원,날짜,시작,끝,메모`이다. 못 넣는 줄은 건너뛰고 알린다."""
++import csv
++
++from darak import bookings, clock
++from darak.store import NotFound
++
++
++def import_file(store, path):
++    """(넣은 예약들, 건너뛴 줄 [(줄 번호, 까닭)])."""
++    made, skipped = [], []
++    with open(path, encoding="utf-8-sig", newline="") as handle:
++        for number, row in enumerate(csv.DictReader(handle), start=2):
++            try:
++                start = clock.parse(f"{row['날짜'].strip()} {row['시작'].strip()}")
++                made.append(bookings.create(store, row["방"].strip().upper(), row["회원"].strip().lower(), start, clock.resolve_end(start, row["끝"])))
++            except (KeyError, AttributeError, ValueError, NotFound) as error:
++                skipped.append((number, str(error)))
++    return made, skipped

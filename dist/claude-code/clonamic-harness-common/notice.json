@@ -1,0 +1,23 @@
+{
+  "plugin": "clonamic-harness-common",
+  "modes": [
+    "session-start",
+    "prompt-submit",
+    "stop",
+    "question-card"
+  ],
+  "notice": {
+    "session-start": {
+      "systemMessage": "{text}"
+    },
+    "prompt-submit": {
+      "systemMessage": "{text}"
+    },
+    "stop": {
+      "systemMessage": "{text}"
+    },
+    "question-card": {
+      "systemMessage": "{text}"
+    }
+  }
+}

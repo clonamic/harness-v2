@@ -1,0 +1,25 @@
+{
+  "hooks": {
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 -I \"${GROK_PLUGIN_ROOT}/hooks/hook.py\" stop"
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "ask_user_question",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 -I \"${GROK_PLUGIN_ROOT}/hooks/hook.py\" question-card"
+          }
+        ]
+      }
+    ]
+  }
+}

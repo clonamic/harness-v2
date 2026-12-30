@@ -1,0 +1,25 @@
+{
+  "hooks": {
+    "Prompt": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 -I ./hooks/hook.py prompt-submit"
+          }
+        ]
+      }
+    ],
+    "ToolExecuteAfter": [
+      {
+        "matcher": "edit|write|patch",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 -I ./hooks/hook.py after-edit"
+          }
+        ]
+      }
+    ]
+  }
+}

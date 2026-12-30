@@ -1,0 +1,76 @@
+clonamic harness v2
+Copyright (c) 2026 clonamic
+MIT 라이선스로 배포한다. 전문은 LICENSE에 있다.
+
+이 꾸러미는 아래 두 저작물을 바탕으로 한다.
+
+1. pstack (Lauren Tan, MIT)
+   https://github.com/cursor/plugins/tree/main/pstack
+   코딩 플러그인(clonamic-harness-coding)의 바탕이다. 원칙, 플레이북, 방법 글은
+   pstack 0.15.50의 글을 옮겨 고쳐 쓰고 이 하네스의 규칙을 넣어 재구성했다.
+
+2. mattpocock/skills (Matt Pocock, MIT)
+   https://github.com/mattpocock/skills
+   코딩 플러그인의 방법 글 열한 편과 공통 플러그인(clonamic-harness-common)의
+   캐묻기 스킬은 mattpocock-skills 1.3.2의 글을 같은 방식으로 옮겼다.
+
+전체 구조와 공통 플러그인의 나머지(의도 줄, 멈추는 문, 보고, 등급)는 새로 만들었다.
+글마다의 출처는 저장소의 docs/글-쓰기-규칙.md 7장에 있다.
+
+This package is based on the two works below. The coding plugin is built on
+pstack: its principles, playbooks, and methods were adapted from pstack 0.15.50
+and reworked with this harness's own rules. Eleven method texts and the grill
+skill were adapted from mattpocock-skills 1.3.2. Both are MIT licensed, and
+their notices follow in full.
+
+--------------------------------------------------------------------------------
+pstack
+--------------------------------------------------------------------------------
+
+MIT License
+
+Copyright (c) 2026 Lauren Tan
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+--------------------------------------------------------------------------------
+mattpocock/skills
+--------------------------------------------------------------------------------
+
+MIT License
+
+Copyright (c) 2026 Matt Pocock
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

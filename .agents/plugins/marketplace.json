@@ -1,0 +1,8 @@
+{
+  "name": "clonamic-harness",
+  "interface": {"displayName": "Clonamic Harness"},
+  "plugins": [
+    {"name": "clonamic-harness-common", "source": {"source": "local", "path": "./dist/codex/clonamic-harness-common"}},
+    {"name": "clonamic-harness-coding", "source": {"source": "local", "path": "./dist/codex/clonamic-harness-coding"}}
+  ]
+}

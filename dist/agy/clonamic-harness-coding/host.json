@@ -1,0 +1,41 @@
+{
+  "host": "agy",
+  "context": {
+    "prompt-submit": {
+      "injectSteps": [
+        {
+          "systemMessage": {
+            "systemMessage": "{text}"
+          }
+        }
+      ]
+    }
+  },
+  "when": {
+    "prompt-submit": {
+      "invocationNum": 0
+    }
+  },
+  "main-only": {
+    "prompt-submit": [
+      "conversationId",
+      "rootConversationId"
+    ]
+  },
+  "idle": {
+    "prompt-submit": {}
+  },
+  "input": {
+    "prompt": "lastUserInput",
+    "session": "conversationId",
+    "already-blocked": "executionNum",
+    "last-answer": {
+      "transcript": "transcriptPath",
+      "where": {
+        "type": "PLANNER_RESPONSE"
+      },
+      "text": "content"
+    },
+    "tool-input": "toolCall.args"
+  }
+}

@@ -1,0 +1,158 @@
+diff --git a/gogan/api/handlers_stock.py b/gogan/api/handlers_stock.py
+index 46078f1..8abbd58 100644
+--- a/gogan/api/handlers_stock.py
++++ b/gogan/api/handlers_stock.py
+@@ -1,7 +1,7 @@
+ """재고와 입출고 API."""
+ from gogan.api import serializers
+ from gogan.domain import quantity
+-from gogan.domain.errors import ValidationError
++from gogan.domain.errors import NotFound, ValidationError
+ from gogan.domain.sku import normalize_sku
+ from gogan.services import adjustments, receiving, shipping
+ from gogan.storage.items_repo import ItemsRepo
+@@ -21,7 +21,9 @@ def get_stock(conn, query, body, sku):
+     key = normalize_sku(sku)
+     stock = MovementsRepo(conn).stock_all()
+     names = {item.sku: item for item in ItemsRepo(conn).list()}
+-    item = names[key]
++    item = names.get(key)
++    if item is None:
++        raise NotFound(f"없는 품목이다: {key}")
+     return 200, {"sku": key, "name": item.name, "unit": item.unit, "stock": stock.get(key, 0)}
+ 
+ 
+diff --git a/gogan/cli/commands_items.py b/gogan/cli/commands_items.py
+index e36960a..9be28b1 100644
+--- a/gogan/cli/commands_items.py
++++ b/gogan/cli/commands_items.py
+@@ -85,7 +85,7 @@ def add_item(conn, args, config):
+     if "supplier_id" in fields:
+         SuppliersRepo(conn).get(fields["supplier_id"])
+     with transaction(conn):
+-        ItemsRepo(conn).add(Item(sku=sku, name=args.name, **fields))
++        ItemsRepo(conn).add(Item(sku=sku, name=args.name.strip(), **fields))
+     print(f"더했다: {sku}")
+ 
+ 
+diff --git a/gogan/cli/commands_report.py b/gogan/cli/commands_report.py
+index 5ba87e3..e6cb046 100644
+--- a/gogan/cli/commands_report.py
++++ b/gogan/cli/commands_report.py
+@@ -2,7 +2,7 @@
+ from gogan.cli import formatting
+ from gogan.domain import valuation
+ from gogan.services import alerts, reports
+-from gogan.util import timeutil
++from gogan.util import csvutil, timeutil
+ 
+ PERIOD_HEADERS = ["SKU", "이름", "기초", "입고", "출고", "조정", "기말"]
+ 
+@@ -12,6 +12,7 @@ def register(groups):
+ 
+     monthly = report.add_parser("monthly", help="월간 수불")
+     monthly.add_argument("month", help="YYYY-MM")
++    monthly.add_argument("--csv", action="store_true", help="CSV로 찍는다")
+     formatting.add_json_flag(monthly)
+     monthly.set_defaults(run=monthly_report)
+ 
+@@ -51,6 +52,9 @@ def monthly_report(conn, args, config):
+     rows = reports.monthly_summary(conn, year, month)
+     if args.json:
+         return formatting.emit_json({"month": f"{year:04d}-{month:02d}", "rows": rows, "totals": reports.totals(rows)})
++    if args.csv:
++        print(csvutil.to_csv_text(["sku", "name", "opening", "in", "out", "adjust", "closing"], rows), end="")
++        return 0
+     print(f"{year}년 {month}월 수불")
+     _period_table(rows)
+ 
+@@ -69,7 +73,7 @@ def low_report(conn, args, config):
+     if args.json:
+         return formatting.emit_json(rows)
+     table = [[row["sku"], row["name"], formatting.qty(row["stock"]), formatting.qty(row["reorder_point"]), formatting.qty(row["shortage"])] for row in rows]
+-    formatting.emit_table(["SKU", "이름", "재고", "재주문졈", "부족"], table, empty="부족한 품목이 없다")
++    formatting.emit_table(["SKU", "이름", "재고", "재주문점", "부족"], table, empty="부족한 품목이 없다")
+ 
+ 
+ def value_report(conn, args, config):
+diff --git a/gogan/cli/commands_stock.py b/gogan/cli/commands_stock.py
+index 45ee1cd..91a3059 100644
+--- a/gogan/cli/commands_stock.py
++++ b/gogan/cli/commands_stock.py
+@@ -70,7 +70,7 @@ def show_stock(conn, args, config):
+         chosen = items.list(archived=False)
+     if args.json:
+         return formatting.emit_json([{"sku": item.sku, "name": item.name, "stock": stock.get(item.sku, 0)} for item in chosen])
+-    rows = [[item.sku, item.name, formatting.qty(stock.get(item.sku, 0))] for item in chosen]
++    rows = [[item.sku, item.name, f"{formatting.qty(stock.get(item.sku, 0))} {item.unit}"] for item in chosen]
+     formatting.emit_table(["SKU", "이름", "재고"], rows, empty="품목이 없다")
+ 
+ 
+diff --git a/gogan/services/alerts.py b/gogan/services/alerts.py
+index 9520c23..3ec344e 100644
+--- a/gogan/services/alerts.py
++++ b/gogan/services/alerts.py
+@@ -8,14 +8,14 @@ from gogan.util import timeutil
+ 
+ 
+ def low_stock(conn):
+-    """재고가 재주문점 아래로 내려간 품목. 재주문점이 0인 품목과 보관한 품목은 보지 않는다."""
++    """재고가 재주문점 이하인 품목. 급한 것부터다. 재주문점이 0인 품목과 보관한 품목은 보지 않는다."""
+     stock = MovementsRepo(conn).stock_all()
+     rows = []
+     for item in ItemsRepo(conn).list(archived=False):
+         if item.reorder_point <= 0:
+             continue
+         qty = stock.get(item.sku, 0)
+-        if qty < item.reorder_point:
++        if qty <= item.reorder_point:
+             rows.append(
+                 {
+                     "sku": item.sku,
+@@ -25,7 +25,7 @@ def low_stock(conn):
+                     "shortage": item.reorder_point - qty,
+                 }
+             )
+-    return rows
++    return sorted(rows, key=lambda row: (-row["shortage"], row["sku"]))
+ 
+ 
+ def expiring_lots(conn, today=None, within_days=14):
+diff --git a/gogan/services/exporter.py b/gogan/services/exporter.py
+index 5ffe574..ea977aa 100644
+--- a/gogan/services/exporter.py
++++ b/gogan/services/exporter.py
+@@ -3,7 +3,7 @@ from gogan.storage import legacy_store
+ from gogan.storage.movements_repo import MovementsRepo
+ from gogan.util import csvutil, timeutil
+ 
+-ITEM_HEADERS = ["sku", "name", "unit", "pack_size", "reorder_point", "reorder_qty", "supplier_id", "unit_cost", "stock"]
++ITEM_HEADERS = ["sku", "name", "unit", "pack_size", "reorder_point", "reorder_qty", "supplier_id", "supplier_name", "unit_cost", "stock"]
+ MOVEMENT_HEADERS = ["at", "sku", "kind", "qty", "ref", "note"]
+ EARLIEST = "0001-01-01T00:00:00Z"
+ LATEST = "9999-12-31T23:59:59Z"
+@@ -16,6 +16,7 @@ def item_rows(conn):
+     for item in legacy_store.fetch_items(conn):
+         row = {name: item[name] for name in ITEM_HEADERS if name in item}
+         row["supplier_id"] = "" if item["supplier_id"] is None else item["supplier_id"]
++        row["supplier_name"] = legacy_store.supplier_name(conn, item["supplier_id"])
+         row["stock"] = stock.get(item["sku"], 0)
+         rows.append(row)
+     return rows
+diff --git a/tests/test_alerts.py b/tests/test_alerts.py
+index f11207f..0507583 100644
+--- a/tests/test_alerts.py
++++ b/tests/test_alerts.py
+@@ -22,10 +22,10 @@ class AlertsTest(unittest.TestCase):
+         rows = alerts.low_stock(self.conn)
+         self.assertEqual(rows, [{"sku": "A-1", "name": "녹차", "stock": 4, "reorder_point": 10, "shortage": 6}])
+ 
+-    def test_stock_at_the_reorder_point_is_not_low(self):
++    def test_stock_at_the_reorder_point_is_low(self):
+         add_item(self.conn, "A-1", reorder_point=10)
+         receiving.receive(self.conn, "A-1", 10)
+-        self.assertEqual(alerts.low_stock(self.conn), [])
++        self.assertEqual([row["sku"] for row in alerts.low_stock(self.conn)], ["A-1"])
+ 
+     def test_archived_items_are_not_low(self):
+         add_item(self.conn, "A-1", reorder_point=10)

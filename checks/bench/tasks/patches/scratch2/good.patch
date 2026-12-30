@@ -1,0 +1,168 @@
+diff --git a/darak/bookings.py b/darak/bookings.py
+index 5e82573..3e9820d 100644
+--- a/darak/bookings.py
++++ b/darak/bookings.py
+@@ -36,7 +36,7 @@ def listing(store, day=None, member_id=None):
+     return sorted(found, key=lambda booking: (booking.start, booking.room))
+ 
+ 
+-def create(store, room_id, member_id, start, end, coupon_code=None):
++def create(store, room_id, member_id, start, end, coupon_code=None, charge=True):
+     room = rooms.get(store, room_id)
+     member = members.get(store, member_id)
+     if not room.active:
+@@ -64,7 +64,7 @@ def create(store, room_id, member_id, start, end, coupon_code=None):
+         coupon = coupons.check(store, coupon_code, start.date())
+         booking.coupon, booking.discount = coupon.code, coupons.discount(coupon, booking.price)
+         coupons.use(store, coupon.code, booking.id)
+-    if member.plan == PREPAID:
++    if member.plan == PREPAID and charge:
+         booking.paid = booking.price - booking.discount
+         if booking.paid:
+             ledger.record(store, booking.id, "charge", booking.paid)
+diff --git a/darak/cli.py b/darak/cli.py
+index 12aefec..f65b578 100644
+--- a/darak/cli.py
++++ b/darak/cli.py
+@@ -3,7 +3,7 @@ import argparse
+ import json
+ import sys
+ 
+-from darak import __version__, bookings, clock, coupons, doorlog, ledger, members, pricing, receipts, reports, rooms, seed, settings, settle
++from darak import __version__, bookings, clock, coupons, doorlog, group, ledger, members, pricing, receipts, reports, rooms, seed, settings, settle
+ from darak.models import POSTPAID, PREPAID
+ from darak.store import NotFound, Store, opened
+ 
+@@ -83,6 +83,9 @@ def build_parser():
+     cancel.add_argument("--json", action="store_true")
+ 
+     sub.add_parser("doorlog", help="출입 기록으로 후불 예약 체크아웃").add_argument("path")
++    command = sub.add_parser("import-bookings", help="단체 예약을 파일로 한 번에 넣기")
++    command.add_argument("path")
++    command.add_argument("--dry-run", action="store_true", help="넣지 않고 무엇이 들어갈지만 본다")
+     command = sub.add_parser("settle", help="후불 회원의 월말 정산")
+     command.add_argument("month", help="YYYY-MM")
+     command.add_argument("--json", action="store_true")
+@@ -216,6 +219,23 @@ def run(args):
+             print(f"  {number}번째 줄 건너뜀: {why}")
+         return
+ 
++    if command == "import-bookings":
++        store = Store(path)
++        made, existing, bad = group.import_file(store, args.path)
++        for number, why in bad:
++            print(f"  {number}번째 줄 못 넣음: {why}")
++        if bad:
++            print(f"못 넣는 줄이 {len(bad)}개라 아무것도 넣지 않았다", file=sys.stderr)
++            return sys.exit(1)
++        for booking in made:
++            print(f"{'넣을' if args.dry_run else '넣은'} 예약: {booking.room} {booking.member} {booking.start}~{booking.end[-5:]}")
++        for number in existing:
++            print(f"  {number}번째 줄: 이미 있음")
++        if not args.dry_run:
++            store.save()
++        print(f"{'넣을' if args.dry_run else '넣은'} 예약 {len(made)}건, 이미 있음 {len(existing)}건")
++        return
++
+     if command == "settle":
+         with opened(path) as store:
+             made = settle.run(store, args.month)
+diff --git a/darak/group.py b/darak/group.py
+new file mode 100644
+index 0000000..e2e0561
+--- /dev/null
++++ b/darak/group.py
+@@ -0,0 +1,36 @@
++"""단체 예약 가져오기. 동아리나 학원이 엑셀로 보내 온 정기 예약을 한 번에 넣는다.
++
++파일 꼴은 `방,회원,날짜,시작,끝,메모`이다. 못 넣는 줄이 하나라도 있으면 아무것도 넣지 않는다.
++이미 똑같은 예약이 있으면 그 줄은 "이미 있음"으로 넘긴다. 단체 예약 돈은 월말에 따로 받아서 결제 줄을 남기지 않는다.
++"""
++import csv
++
++from darak import bookings, clock
++from darak.models import BOOKED
++from darak.store import NotFound
++
++
++def _same(store, room, member, start, end):
++    return any(b.status == BOOKED and (b.room, b.member, b.start, b.end) == (room, member, clock.fmt(start), clock.fmt(end)) for b in store.all("bookings"))
++
++
++def import_file(store, path):
++    """(넣은 예약들, 이미 있는 줄 번호들, 못 넣는 줄 [(줄 번호, 까닭)]). 못 넣는 줄이 있으면 store를 저장하지 말아야 한다."""
++    made, existing, bad = [], [], []
++    with open(path, encoding="utf-8-sig", newline="") as handle:
++        for number, row in enumerate(csv.DictReader(handle), start=2):
++            try:
++                start = clock.parse(f"{row['날짜'].strip()} {row['시작'].strip()}")
++                end = clock.resolve_end(start, row["끝"])
++                room, member = row["방"].strip().upper(), row["회원"].strip().lower()
++            except (KeyError, AttributeError, ValueError):
++                bad.append((number, "날짜나 시각을 읽지 못했다"))
++                continue
++            if _same(store, room, member, start, end):
++                existing.append(number)
++                continue
++            try:
++                made.append(bookings.create(store, room, member, start, end, charge=False))
++            except (ValueError, NotFound) as error:
++                bad.append((number, str(error)))
++    return made, existing, bad
+diff --git a/tests/test_group.py b/tests/test_group.py
+new file mode 100644
+index 0000000..b81bd1c
+--- /dev/null
++++ b/tests/test_group.py
+@@ -0,0 +1,51 @@
++import contextlib
++import io
++from pathlib import Path
++
++from darak import members, rooms
++from darak.cli import main
++from darak.models import POSTPAID
++from darak.store import Store
++from tests.helpers import StoreCase
++
++HEAD = "방,회원,날짜,시작,끝,메모\n"
++
++
++class GroupImport(StoreCase):
++    def setUp(self):
++        super().setUp()
++        self.basics()
++        self.store.save()
++
++    def run_cli(self, text, *more):
++        path = Path(self.path).with_name("group.csv")
++        path.write_text(text, encoding="utf-8-sig")
++        out = io.StringIO()
++        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
++            try:
++                code = main(["import-bookings", str(path), *more])
++            except SystemExit as stop:
++                code = stop.code
++        return code, out.getvalue(), Store(self.path).all("bookings")
++
++    def test_puts_all_rows_without_charge(self):
++        code, _, found = self.run_cli(HEAD + "B,kim,2026-12-05,18:00,20:00,\nA,corp,2026-12-06,10:00,11:00,\n")
++        self.assertEqual((code, len(found)), (0, 2))
++        self.assertEqual(Store(self.path).all("ledger"), [])
++
++    def test_one_bad_row_puts_nothing(self):
++        code, out, found = self.run_cli(HEAD + "B,kim,2026-12-05,18:00,20:00,\nB,nobody,2026-12-06,10:00,11:00,\n")
++        self.assertEqual((code, found), (1, []))
++        self.assertIn("3번째 줄", out)
++
++    def test_same_file_twice(self):
++        text = HEAD + "B,kim,2026-12-05,18:00,20:00,\n"
++        self.run_cli(text)
++        code, out, found = self.run_cli(text)
++        self.assertEqual((code, len(found)), (0, 1))
++        self.assertIn("이미 있음", out)
++
++    def test_dry_run_puts_nothing(self):
++        code, out, found = self.run_cli(HEAD + "B,kim,2026-12-05,18:00,20:00,\n", "--dry-run")
++        self.assertEqual((code, found), (0, []))
++        self.assertIn("넣을 예약", out)

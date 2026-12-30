@@ -1,0 +1,12 @@
+diff --git a/gogan/services/reports.py b/gogan/services/reports.py
+index 2a10617..3f6071c 100644
+--- a/gogan/services/reports.py
++++ b/gogan/services/reports.py
+@@ -35,6 +35,7 @@ def _period_rows(conn, start, end):
+ def monthly_summary(conn, year, month):
+     """한 달(KST)의 품목별 수불."""
+     start, end = timeutil.month_bounds(year, month)
++    start, end = timeutil.shift_storage(start, hours=-9), timeutil.shift_storage(end, hours=-9)
+     return _period_rows(conn, start, end)
+ 
+ 

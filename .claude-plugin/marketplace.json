@@ -1,0 +1,9 @@
+{
+  "name": "clonamic-harness",
+  "owner": {"name": "Clonamic"},
+  "description": "clonamic 하네스 v2. 공통 규칙과 코딩 하네스.",
+  "plugins": [
+    {"name": "clonamic-harness-common", "source": "./dist/claude-code/clonamic-harness-common"},
+    {"name": "clonamic-harness-coding", "source": "./dist/claude-code/clonamic-harness-coding"}
+  ]
+}

@@ -1,0 +1,17 @@
+{
+  "host": "grok-build",
+  "context": {
+    "stop": {
+      "hookSpecificOutput": {
+        "hookEventName": "Stop",
+        "additionalContext": "{text}"
+      }
+    },
+    "question-card": {
+      "hookSpecificOutput": {
+        "hookEventName": "PreToolUse",
+        "additionalContext": "{text}"
+      }
+    }
+  }
+}

@@ -1,0 +1,13 @@
+# 다락 설정. 명령줄의 --data나 환경 변수 DARAK_DATA가 있으면 자료 파일은 그쪽을 쓴다.
+
+[data]
+path = "var/darak.json"
+
+[hours]
+# 문을 여는 시각과 닫는 시각. 예약은 이 안에서만 받는다
+open = "08:00"
+close = "23:00"
+
+[web]
+host = "127.0.0.1"
+port = 8000

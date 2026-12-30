@@ -1,0 +1,81 @@
+{
+  "host": "opencode",
+  "checked": "OpenCode v2.6.6, 2026-12-30",
+  "manifest": {
+    "path": ".opencode-plugin/plugin.json",
+    "fields": ["name", "version", "description", "author", "license"]
+  },
+  "extra": {
+    "index.js": "opencode/index.js"
+  },
+  "tools": {
+    "subagent": "subagent",
+    "question-card": "question",
+    "todo-list": ["todowrite"]
+  },
+  "models": {
+    "model-max": "google-ai-plan/gemini-4-carbon",
+    "model-high": "google-ai-plan/gemini-4-neon",
+    "model-std": "google-ai-plan/gemini-4-neon",
+    "model-lite": "google-ai-plan/gemini-helium"
+  },
+  "effort": {
+    "최고": "xhigh",
+    "높음": "high",
+    "보통": "medium",
+    "낮음": "low"
+  },
+  "effort-values": ["low", "medium", "high", "xhigh"],
+  "model-efforts": {
+    "google-ai-plan/gemini-4-carbon": ["low", "medium", "high"],
+    "google-ai-plan/gemini-4-neon": ["low", "medium", "high", "xhigh"],
+    "google-ai-plan/gemini-helium": ["low", "medium", "high", "xhigh"],
+    "google-ai-plan/gemini-4-hydrogen": ["low", "medium", "high", "xhigh"]
+  },
+  "effort-patterns": [
+    {"match": "carbon", "efforts": ["low", "medium", "high"]},
+    {"match": "neon|helium|hydrogen", "efforts": ["low", "medium", "high", "xhigh"]}
+  ],
+  "list-efforts": {
+    "command": ["opencode", "api", "get", "/api/model"],
+    "format": "json-variants"
+  },
+  "subagent-accepts": ["model", "effort"],
+  "detect": {"command": "opencode"},
+  "list-models": {
+    "command": ["opencode", "models"],
+    "pattern": "^([A-Za-z0-9._-]+/[A-Za-z0-9._:/-]+)$"
+  },
+  "skill": {
+    "user-only": {
+      "frontmatter": {"disable-model-invocation": true}
+    }
+  },
+  "hooks": {
+    "config": "hooks/hooks.json",
+    "command": "python3 -I ./hooks/hook.py {mode}",
+    "cwd": "plugin",
+    "context_shape": {
+      "additionalContext": "{text}"
+    },
+    "block": {
+      "stop": {"decision": "block", "reason": "{text}"},
+      "question-card": {"decision": "block", "reason": "{text}"}
+    },
+    "inject-limit": {"bytes": 10000},
+    "notice": {
+      "session-start": {"systemMessage": "{text}"},
+      "prompt-submit": {"systemMessage": "{text}"},
+      "stop": {"systemMessage": "{text}"},
+      "question-card": {"systemMessage": "{text}"},
+      "after-edit": {"systemMessage": "{text}"}
+    },
+    "events": {
+      "session-start": {"event": "SessionStart"},
+      "prompt-submit": {"event": "Prompt"},
+      "stop": {"event": "Stop"},
+      "question-card": {"event": "ToolExecuteBefore", "tool": "question-card"},
+      "after-edit": {"event": "ToolExecuteAfter", "matcher": "edit|write|patch", "when": {"agent_id": null}}
+    }
+  }
+}

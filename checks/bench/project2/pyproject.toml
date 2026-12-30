@@ -1,0 +1,9 @@
+[project]
+name = "darak"
+version = "0.4.2"
+description = "스터디룸과 회의실을 빌려주는 곳의 예약과 청구 도구"
+requires-python = ">=3.12"
+dependencies = []
+
+[project.scripts]
+darak = "darak.cli:main"

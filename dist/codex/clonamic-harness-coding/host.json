@@ -1,0 +1,25 @@
+{
+  "host": "codex",
+  "context": {
+    "prompt-submit": {
+      "hookSpecificOutput": {
+        "hookEventName": "UserPromptSubmit",
+        "additionalContext": "{text}"
+      }
+    },
+    "after-edit": {
+      "hookSpecificOutput": {
+        "hookEventName": "PostToolUse",
+        "additionalContext": "{text}"
+      }
+    }
+  },
+  "when": {
+    "after-edit": {
+      "agent_id": null
+    }
+  },
+  "inject-limit": {
+    "bytes": 10000
+  }
+}

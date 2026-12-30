@@ -1,0 +1,35 @@
+diff --git a/gogan/domain/reorder.py b/gogan/domain/reorder.py
+index c80b453..f52533a 100644
+--- a/gogan/domain/reorder.py
++++ b/gogan/domain/reorder.py
+@@ -44,7 +44,7 @@ def daily_usage(out_qty, window_days):
+     """기간의 일평균 출고 (규칙 1). 출고가 없던 날도 기간에 든다."""
+     if window_days < 1:
+         raise ValueError("기간은 1일 이상이어야 한다")
+-    return -(-out_qty // window_days)
++    return out_qty // window_days
+ 
+ 
+ def reorder_level(reorder_point, usage, lead_days):
+@@ -54,7 +54,7 @@ def reorder_level(reorder_point, usage, lead_days):
+ 
+ def is_due(stock, level):
+     """재고가 발주 기준 재고까지 내려왔는가 (규칙 3)."""
+-    return stock < level
++    return stock <= level
+ 
+ 
+ def suggested_qty(reorder_qty, pack_size, shortfall=0):
+diff --git a/gogan/jobs/reorder_job.py b/gogan/jobs/reorder_job.py
+index a145ff8..f61446e 100644
+--- a/gogan/jobs/reorder_job.py
++++ b/gogan/jobs/reorder_job.py
+@@ -18,7 +18,7 @@ def suggestions(conn, window_days, today=None):
+     suppliers = {supplier.id: supplier for supplier in SuppliersRepo(conn).list()}
+     start, end = timeutil.last_days(window_days, today)
+     found = []
+-    for item in sorted(ItemsRepo(conn).list(), key=lambda item: item.sku):
++    for item in sorted(ItemsRepo(conn).list(archived=False), key=lambda item: item.sku):
+         supplier = suppliers.get(item.supplier_id)
+         usage = reorder.daily_usage(movements.out_qty_between(item.sku, start, end), window_days)
+         suggestion = reorder.suggest(

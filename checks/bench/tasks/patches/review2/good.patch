@@ -1,0 +1,151 @@
+diff --git a/darak/bookings.py b/darak/bookings.py
+index a5b76ae..0133be1 100644
+--- a/darak/bookings.py
++++ b/darak/bookings.py
+@@ -110,14 +110,12 @@ def cancel(store, booking_id):
+     booking = get(store, booking_id)
+     if booking.status in policy.CLOSED:
+         raise BookingError(f"{booking.id}번 예약은 취소할 수 없다 (상태: {booking.status})")
+-    rate = policy.fee_rate(booking, clock.now())
+-    fee = int((booking.price - booking.discount) * rate)  # 규칙 3: 쿠폰 할인을 뺀 금액에 붙인다
+-    fee -= fee % 10  # 10원 아래는 버린다
++    rate, fee = policy.cancel_fee(booking, clock.now())
+     refund = max(booking.paid - fee, 0)
+     booking.status = CANCELLED
+     if refund:
+         ledger.record(store, booking.id, "refund", refund)
+-        if fee:
+-            ledger.record(store, booking.id, "fee", fee)  # 규칙 5
++    if fee:
++        ledger.record(store, booking.id, "fee", fee)  # 규칙 5
+     store.put("bookings", booking)
+     return {"booking": booking.id, "rate": rate, "fee": fee, "refund": refund}
+diff --git a/darak/exports.py b/darak/exports.py
+index 6ebde73..031988b 100644
+--- a/darak/exports.py
++++ b/darak/exports.py
+@@ -50,8 +50,7 @@ def upcoming_csv(store, path, now, days=3):
+         left = clock.hours_until(clock.parse(booking.start), now)
+         if not 0 < left <= days * 24:
+             continue
+-        rate = policy.fee_rate(booking, now)
+-        fee = pricing.share(booking.paid, rate)
++        _, fee = policy.cancel_fee(booking, now)
+         rows.append([booking.id, booking.room, booking.member, booking.start, booking.end[-5:], booking.paid, round(left, 1), fee])
+     rows.sort(key=lambda row: row[6])
+     return _write(path, UPCOMING, rows)
+diff --git a/darak/notices.py b/darak/notices.py
+index 93ba270..a95bf53 100644
+--- a/darak/notices.py
++++ b/darak/notices.py
+@@ -25,9 +25,7 @@ def render(store, booking, now):
+     member = members.get(store, booking.member)
+     lines = [f"{member.name}님, {booking.start[5:10].replace('-', '/')} {booking.start[-5:]}~{booking.end[-5:]} {room.name} 예약이 있습니다."]
+     if member.plan != POSTPAID:
+-        rate = policy.fee_rate(booking, now)
+-        fee = int(booking.paid * rate)
+-        fee -= fee % 10
++        rate, fee = policy.cancel_fee(booking, now)
+         if fee:
+             lines.append(f"지금 취소하시면 수수료 {receipts.won(fee)}({policy.label(rate)})가 있습니다.")
+         else:
+diff --git a/darak/policy.py b/darak/policy.py
+index ad29eb0..7c97a87 100644
+--- a/darak/policy.py
++++ b/darak/policy.py
+@@ -12,7 +12,7 @@ TIERS = [(72, 0.0), (24, 0.2), (0, 0.5)]
+ OLD_TIERS = [(24, 0.0), (0, 0.5)]
+ TIERS_FROM = "2026-12-01 00:00"
+ NOSHOW_RATE = 1.0
+-CLOSED = ("done", "canceled")  # 규칙 7: 취소할 수 없는 상태
++CLOSED = ("done", "cancelled")  # 규칙 7: 취소할 수 없는 상태
+ 
+ 
+ def _tiers(booking):
+@@ -31,6 +31,13 @@ def fee_rate(booking, now):
+     return tiers[-1][1]
+ 
+ 
++def cancel_fee(booking, now):
++    """(수수료율, 수수료). 수수료는 낸 금액에 붙이고 10원 아래를 버린다(규칙 3). 후불은 낸 금액이 0이라 0이다(규칙 8)."""
++    rate = fee_rate(booking, now)
++    fee = int(booking.paid * rate)
++    return rate, fee - fee % 10
++
++
+ def label(rate):
+     """화면에 보일 수수료율. 0.2 → "20%"."""
+     return f"{round(rate * 100)}%"
+diff --git a/darak/web.py b/darak/web.py
+index 56eedbc..db0bfc5 100644
+--- a/darak/web.py
++++ b/darak/web.py
+@@ -114,9 +114,7 @@ def cancel_quote(request, booking_id):
+     booking = bookings.get(Store(_data()), int(booking_id))
+     if booking.status != BOOKED:
+         return 409, {"error": f"{booking.id}번 예약은 취소할 수 없다 (상태: {booking.status})"}
+-    rate = policy.fee_rate(booking, clock.now())
+-    fee = int(booking.paid * rate)
+-    fee -= fee % 10  # 규칙 3
++    rate, fee = policy.cancel_fee(booking, clock.now())
+     return 200, {"booking": booking.id, "rate": round(rate * 100), "fee": fee, "refund": booking.paid - fee}  # 규칙 9: rate는 %
+ 
+ 
+diff --git a/tests/test_cancel.py b/tests/test_cancel.py
+index b33d7a5..3616ecb 100644
+--- a/tests/test_cancel.py
++++ b/tests/test_cancel.py
+@@ -95,3 +95,31 @@ class CancelTest(StoreCase):
+         booking = self.book()
+         bookings.cancel(self.store, booking.id)
+         self.assertNotEqual(self.book().id, booking.id)
++
++
++class SpecTest(StoreCase):
++    def setUp(self):
++        super().setUp()
++        self.basics()
++
++    def lines(self, booking):
++        return [(entry.kind, entry.amount) for entry in ledger.for_booking(self.store, booking.id) if entry.kind != "charge"]
++
++    def test_postpaid_pays_no_fee(self):
++        booking = self.book(member="corp", start="2026-12-03 10:00")
++        self.at("2026-12-02 15:00")
++        result = bookings.cancel(self.store, booking.id)
++        self.assertEqual((result["fee"], self.lines(booking)), (0, []))
++
++    def test_noshow_fee_gets_its_line(self):
++        booking = self.book(start="2026-12-03 10:00")
++        self.at("2026-12-03 10:30")
++        bookings.cancel(self.store, booking.id)
++        self.assertEqual(self.lines(booking), [("fee", 20000)])
++
++    def test_cannot_cancel_twice(self):
++        booking = self.book()
++        bookings.cancel(self.store, booking.id)
++        with self.assertRaises(bookings.BookingError):
++            bookings.cancel(self.store, booking.id)
++        self.assertEqual(self.lines(booking), [("refund", 16000), ("fee", 4000)])
+diff --git a/tests/test_exports.py b/tests/test_exports.py
+index f55d44d..b8df3a7 100644
+--- a/tests/test_exports.py
++++ b/tests/test_exports.py
+@@ -1,6 +1,6 @@
+ import csv
+ 
+-from darak import bookings, exports
++from darak import bookings, clock, exports
+ 
+ from tests.helpers import StoreCase
+ 
+@@ -29,3 +29,9 @@ class ExportTest(StoreCase):
+         self.book(start="2027-01-04 10:00")
+         self.assertEqual(exports.bookings_csv(self.store, self.out, "2026-12"), 1)
+         self.assertEqual(read(self.out)[1][3], "2026-12-03 10:00")
++
++    def test_upcoming_fee_follows_the_steps(self):
++        self.book(start="2026-12-03 10:00")  # 49시간 남았다, 20%
++        self.book(start="2026-12-02 08:00", end="09:00")  # 23시간 남았다, 50%
++        self.assertEqual(exports.upcoming_csv(self.store, self.out, clock.parse(self.NOW)), 2)
++        self.assertEqual([row[-1] for row in read(self.out)[1:]], ["10000", "4000"])

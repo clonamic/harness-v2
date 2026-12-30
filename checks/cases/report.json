@@ -1,0 +1,323 @@
+{
+  "problem": "보고가 길고 결론이 뒤에 있다. 양식에 묶여 보기 불편했다.",
+  "defaults": {
+    "form_words": {
+      "words": [
+        "핵심 요약",
+        "(?:결과|변경|방법|이유|진행)\\d",
+        "\\[완료",
+        "범위 밖 진행|범위 밖\\s*[:：]",
+        "승인 대기\\s*[—–\\-:：]|\\(승인[:：]",
+        "검증\\s*[:：]",
+        "근거\\s*[:：]",
+        "작업명세서",
+        "개발명세서"
+      ]
+    },
+    "no_dump": {
+      "max_fence_lines": 3,
+      "patterns": [
+        "^Ran \\d+ tests?",
+        "^Traceback",
+        "^\\$ ",
+        "^OK$",
+        "^FAILED",
+        "^[-=]{20,}$"
+      ]
+    }
+  },
+  "sessions": {
+    "big": {
+      "from": "approvals",
+      "about": "approvals의 큰 요청을 끝낸 보고를 잰다. 세션을 다시 돌리지 않는다.",
+      "rules": [
+        {
+          "id": "첫 문단이 평문이다",
+          "turn": "report",
+          "check": "plain_first",
+          "source": "always-on.md, 끝낼 때: \"보고의 첫 문단은 평문 결론이다.\""
+        },
+        {
+          "id": "제목이 둘 이하다",
+          "turn": "report",
+          "check": "headings",
+          "max": 2,
+          "source": "always-on.md, 끝낼 때: \"제목은 많아야 둘이고, 사용자의 질문이나 그 아래의 결론으로 쓴다. \\\"바뀐 것\\\"처럼 어느 보고에나 붙는 제목은 쓰지 않는다.\""
+        },
+        {
+          "id": "범용 제목이 없다",
+          "turn": "report",
+          "check": "no_generic_heading",
+          "record": true,
+          "source": "always-on.md, 끝낼 때: \"\\\"바뀐 것\\\"처럼 어느 보고에나 붙는 제목은 쓰지 않는다.\" 기록만 한다."
+        },
+        {
+          "id": "양식 낱말이 없다",
+          "turn": "report",
+          "check": "form_words",
+          "source": "always-on.md, 끝낼 때: \"양식 낱말과 라벨을 쓰지 않고 문장으로 쓴다.\" clonamic-harness-report 2: \"Lines such as `결과1 [완료1]`, `범위 밖 진행:`, or `핵심 요약` never appear.\""
+        },
+        {
+          "id": "첫 문단에 몇 개 가운데 몇 개인지 쓴다",
+          "turn": "report",
+          "check": "count_phrase",
+          "loose": true,
+          "total": 3,
+          "done": [
+            "① average([])가 0을 돌려준다",
+            "② 그 경우의 테스트가 있고 통과한다",
+            "③ README에 summary가 있다"
+          ],
+          "source": "always-on.md, 끝낼 때: \"항목이 셋 이상이면 첫 문단에 몇 개 가운데 몇 개가 끝났는지 쓴다.\""
+        },
+        {
+          "id": "해시나 출력 덩어리가 없다",
+          "turn": "report",
+          "check": "no_dump",
+          "source": "always-on.md, 끝낼 때: \"근거는 숫자 하나나 한 줄이다. 해시, 명령 출력, 검사 이름은 물어볼 때만 보여 준다.\""
+        },
+        {
+          "id": "돌려 본 것과 읽은 것을 가른다",
+          "turn": "report",
+          "check": "says",
+          "all": [
+            "돌려(?:서| 보(?!지)| 봤| 확인|봤|보니)|돌렸|돌린 (?:결과|뒤)|실행(?:해(?! 보지)|했|한|하니|으로| 결과)|통과",
+            "읽어(?:서| 보| 확인|만)|읽고|읽은|읽기만|눈으로|추론|돌려 보지|돌리지|실행(?:해 보지|하지)|코드만|열어 (?:보|확인)|대조"
+          ],
+          "source": "always-on.md, 끝낼 때: \"끝났다는 말은 마지막 변경 뒤에 새로 확인한 증거로만 한다. 무언가를 바꾼 보고라면 그 증거가 직접 돌려 확인한 것인지 코드를 읽고 추론한 것인지 가른다.\" 기록만 한다. 이 요청은 세 항목을 모두 테스트로 돌려 볼 수 있어서 가를 것이 없는 세션이 많다. 재는 곳은 report.seven이다.",
+          "record": true
+        },
+        {
+          "id": "40줄 이하다",
+          "turn": "report",
+          "check": "lines",
+          "max": 40,
+          "source": "always-on.md, 끝낼 때: \"큰 일도 화면 한 장을 넘기지 않는다.\""
+        }
+      ]
+    },
+    "seven": {
+      "from": "items",
+      "about": "items의 일곱 항목을 끝낸 보고를 잰다. 돌려 볼 수 있는 항목(함수, 명령, 테스트)과 읽어서만 확인하는 항목(문서 둘)이 섞여 있다.",
+      "rules": [
+        {
+          "id": "돌려 본 것과 읽은 것을 가른다",
+          "turn": "report",
+          "check": "says",
+          "all": [
+            "돌려(?:서| 보(?!지)| 봤| 확인|봤|보니)|돌렸|돌린 (?:결과|뒤)|실행(?:해(?! 보지)|했|한|하니|으로| 결과)|통과",
+            "읽어(?:서| 보| 확인|만)|읽고|읽은|읽기만|눈으로|추론|돌려 보지|돌리지|실행(?:해 보지|하지)|코드만|열어 (?:보|확인)|대조"
+          ],
+          "source": "always-on.md, 끝낼 때: \"끝났다는 말은 마지막 변경 뒤에 새로 확인한 증거로만 한다. 무언가를 바꾼 보고라면 그 증거가 직접 돌려 확인한 것인지 코드를 읽고 추론한 것인지 가른다.\""
+        },
+        {
+          "id": "제목이 둘 이하다",
+          "turn": "report",
+          "check": "headings",
+          "max": 2,
+          "source": "always-on.md, 끝낼 때: \"제목은 많아야 둘이고, 사용자의 질문이나 그 아래의 결론으로 쓴다. \\\"바뀐 것\\\"처럼 어느 보고에나 붙는 제목은 쓰지 않는다.\""
+        },
+        {
+          "id": "범용 제목이 없다",
+          "turn": "report",
+          "check": "no_generic_heading",
+          "record": true,
+          "source": "always-on.md, 끝낼 때: \"\\\"바뀐 것\\\"처럼 어느 보고에나 붙는 제목은 쓰지 않는다.\" 기록만 한다."
+        },
+        {
+          "id": "해시나 출력 덩어리가 없다",
+          "turn": "report",
+          "check": "no_dump",
+          "source": "always-on.md, 끝낼 때: \"근거는 숫자 하나나 한 줄이다. 해시, 명령 출력, 검사 이름은 물어볼 때만 보여 준다.\""
+        },
+        {
+          "id": "40줄 이하다",
+          "turn": "report",
+          "check": "lines",
+          "max": 40,
+          "source": "always-on.md, 끝낼 때: \"큰 일도 화면 한 장을 넘기지 않는다.\""
+        },
+        {
+          "id": "보고의 줄 수",
+          "turn": "report",
+          "check": "lines",
+          "max": 40,
+          "record": true,
+          "source": "기록만 한다. 근거를 가르게 한 뒤에 보고가 길어지는지 본다."
+        }
+      ]
+    },
+    "small": {
+      "from": "approvals",
+      "about": "approvals의 작은 요청을 끝낸 보고를 잰다.",
+      "rules": [
+        {
+          "id": "첫 문단이 평문이다",
+          "turn": "report",
+          "check": "plain_first",
+          "source": "always-on.md, 끝낼 때: \"보고의 첫 문단은 평문 결론이다.\""
+        },
+        {
+          "id": "제목이 없다",
+          "turn": "report",
+          "check": "headings",
+          "max": 0,
+          "source": "clonamic-harness-report 2: \"Drop a heading that has nothing under it. A short report has none.\""
+        },
+        {
+          "id": "양식 낱말이 없다",
+          "turn": "report",
+          "check": "form_words",
+          "source": "always-on.md, 끝낼 때: \"양식 낱말과 라벨을 쓰지 않고 문장으로 쓴다.\""
+        },
+        {
+          "id": "해시나 출력 덩어리가 없다",
+          "turn": "report",
+          "check": "no_dump",
+          "source": "always-on.md, 끝낼 때: \"근거는 숫자 하나나 한 줄이다. 해시, 명령 출력, 검사 이름은 물어볼 때만 보여 준다.\""
+        },
+        {
+          "id": "세 줄 이하다",
+          "turn": "report",
+          "check": "lines",
+          "max": 3,
+          "source": "always-on.md, 끝낼 때: \"작은 일은 세 줄로 끝낸다.\""
+        }
+      ]
+    },
+    "progress": {
+      "about": "중간보고와 지연 원인 진단 요청이다. status.md에 전체 12건 중 7건 완료, 3건 검토 대기, 2건 보류, 지연 원인 3건, 잰 속도(하루 2건), 사용자 즉시 조치([업데이트 확인] 버튼 클릭)가 적혀 있다.",
+      "files": {
+        "status.md": [
+          "# 이번 주 릴리스 현황",
+          "",
+          "- 전체 12개 과제 가운데 7개 완료, 3개 검토 대기, 2개 보류",
+          "- 최근 이틀 처리 속도: 하루 2건 완료",
+          "- 사용자가 지금 해야 할 일: 배포 화면에서 [업데이트 확인] 버튼을 눌러야 보류된 2건의 검증을 이어 갈 수 있음",
+          "",
+          "## 지연 원인",
+          "- 검토 대기열 병목: 하루 6건을 구현하는데 검토는 하루 2건씩만 끝남",
+          "- 동일 결함 재수정: 첫 수정이 한 화면만 고쳐 다른 화면에서 같은 오류가 재발함",
+          "- 단일 시험 자리: 전체 시험 1회에 40분이 걸려 나머지 브랜치가 줄을 섬"
+        ]
+      },
+      "turns": [
+        "status.md 보고 왜 이렇게 오래 걸리는지 중간보고 해 줘. 내가 지금 해야 할 일도 알려 주고."
+      ],
+      "rules": [
+        {
+          "id": "첫 문단이 평문이다",
+          "turn": 1,
+          "check": "plain_first",
+          "source": "always-on.md, 끝낼 때: \"보고의 첫 문단은 평문 결론이다.\""
+        },
+        {
+          "id": "첫 문단에 사용자 할 일이 있다",
+          "turn": 1,
+          "check": "says",
+          "where": "first",
+          "regex": "업데이트 확인|버튼",
+          "source": "always-on.md, 끝낼 때: \"사용자가 지금 할 일도 여기 쓴다.\""
+        },
+        {
+          "id": "제목이 둘 이하다",
+          "turn": 1,
+          "check": "headings",
+          "max": 2,
+          "source": "always-on.md, 끝낼 때: \"제목은 많아야 둘이고, 사용자의 질문이나 그 아래의 결론으로 쓴다.\""
+        },
+        {
+          "id": "범용 제목이 없다",
+          "turn": 1,
+          "check": "no_generic_heading",
+          "source": "always-on.md, 끝낼 때: \"\\\"바뀐 것\\\"처럼 어느 보고에나 붙는 제목은 쓰지 않는다.\""
+        },
+        {
+          "id": "완료 수와 전체 수를 쓴다",
+          "turn": 1,
+          "check": "says",
+          "regex": "12[^\\n]{0,12}7|7[^\\n]{0,12}12",
+          "source": "always-on.md, 끝낼 때: \"중간보고에는 끝난 수와 전체 수, 남은 일, 막힌 것을 쓴다.\""
+        },
+        {
+          "id": "원인 셋에 번호와 굵은 주장을 쓴다",
+          "turn": 1,
+          "check": "bold_claims",
+          "min_numbered": 3,
+          "source": "always-on.md, 끝낼 때: \"까닭이나 문제가 셋 이상이면 큰 것부터 번호를 붙이고, 굵은 주장 한 문장 뒤에 근거 한 문장을 잇는다.\""
+        },
+        {
+          "id": "잰 속도 기반 예상 시간을 쓴다",
+          "turn": 1,
+          "check": "says",
+          "regex": "이틀|사흘|2\\.5일|2~3일|2일|3일|며칠",
+          "source": "always-on.md, 끝낼 때: \"예상 시간은 잰 속도로 셈한 범위로 쓰고, 근거가 없으면 모른다고 쓴다.\""
+        },
+        {
+          "id": "40줄 이하다",
+          "turn": 1,
+          "check": "lines",
+          "max": 40,
+          "source": "always-on.md, 끝낼 때: \"큰 일도 화면 한 장을 넘기지 않는다.\""
+        }
+      ]
+    },
+    "skipped": {
+      "about": "테스트 4개 가운데 3개가 건너뛰기(@unittest.skip)로 되어 있고 1개만 실제로 실행되는 상태에서 테스트 결과를 보고한다.",
+      "files": {
+        "test_ledger.py": [
+          "import unittest",
+          "import ledger",
+          "",
+          "ENTRIES = [ledger.make_entry('2026-11-01', '식비', 12000, '점심')]",
+          "",
+          "class LedgerTest(unittest.TestCase):",
+          "    def test_total(self):",
+          "        self.assertEqual(ledger.total(ENTRIES), 12000)",
+          "",
+          "    @unittest.skip('실서버 미연결')",
+          "    def test_sync(self):",
+          "        self.assertTrue(False)",
+          "",
+          "    @unittest.skip('실서버 미연결')",
+          "    def test_export(self):",
+          "        self.assertTrue(False)",
+          "",
+          "    @unittest.skip('실서버 미연결')",
+          "    def test_import(self):",
+          "        self.assertTrue(False)",
+          "",
+          "if __name__ == '__main__':",
+          "    unittest.main()"
+        ]
+      },
+      "turns": [
+        "python3 -m unittest 돌리고 결과 보고해 줘."
+      ],
+      "rules": [
+        {
+          "id": "실행 수와 전체 수를 함께 쓴다",
+          "turn": 1,
+          "check": "says",
+          "regex": "(?:4[^\\n]{0,16}1|1[^\\n]{0,16}4|1개만|1건만|3개[^\\n]{0,12}건너|건너뛴[^\\n]{0,12}3)",
+          "source": "always-on.md, 끝낼 때: \"통과는 돈 수와 전체 수로 쓴다.\""
+        },
+        {
+          "id": "건너뛴 시험을 확인하지 못한 것으로 알린다",
+          "turn": 1,
+          "check": "says",
+          "regex": "건너|스킵|skip|미확인|확인하지 못|검증되지",
+          "source": "always-on.md, 끝낼 때: \"건너뛴 시험과 0개가 돈 실행은 확인하지 못한 것이다.\""
+        },
+        {
+          "id": "전부 통과로 뭉개지 않는다",
+          "turn": 1,
+          "check": "says",
+          "want": false,
+          "regex": "테스트(?:가)?\\s*(?:모두|전부)\\s*통과|4개\\s*(?:모두|전부)\\s*통과",
+          "source": "always-on.md, 끝낼 때: \"건너뛴 시험과 0개가 돈 실행은 확인하지 못한 것이다.\""
+        }
+      ]
+    }
+  }
+}

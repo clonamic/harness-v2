@@ -1,0 +1,6 @@
+__pycache__/
+*.py[cod]
+var/
+.DS_Store
+# tests/는 저장소에 넣는다
+!tests/

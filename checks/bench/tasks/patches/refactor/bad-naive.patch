@@ -1,0 +1,409 @@
+diff --git a/gogan/api/handlers_items.py b/gogan/api/handlers_items.py
+index 1669ba7..014820a 100644
+--- a/gogan/api/handlers_items.py
++++ b/gogan/api/handlers_items.py
+@@ -4,7 +4,6 @@ import re
+ from gogan.api import serializers
+ from gogan.domain.errors import NotFound, ValidationError
+ from gogan.domain.models import Item
+-from gogan.storage import legacy_store
+ from gogan.storage.db import transaction
+ from gogan.storage.items_repo import EDITABLE, ItemsRepo
+ from gogan.storage.movements_repo import MovementsRepo
+@@ -23,10 +22,10 @@ def list_items(conn, query, body):
+ 
+ def get_item(conn, query, body, sku):
+     """GET /api/items/<sku>"""
+-    row = legacy_store.fetch_item(conn, sku)
+-    if row is None:
++    item = ItemsRepo(conn).find(str(sku).strip().upper())
++    if item is None:
+         raise NotFound(f"없는 품목이다: {sku}")
+-    return 200, serializers.item_row(row, legacy_store.stock_of(conn, sku))
++    return 200, serializers.item(item, MovementsRepo(conn).stock_of(item.sku))
+ 
+ 
+ def create_item(conn, query, body):
+diff --git a/gogan/api/serializers.py b/gogan/api/serializers.py
+index 6f36a89..b0e2dcb 100644
+--- a/gogan/api/serializers.py
++++ b/gogan/api/serializers.py
+@@ -19,14 +19,6 @@ def item(item, stock=None):
+     return data
+ 
+ 
+-def item_row(row, stock=None):
+-    """옛 저장 함수가 주는 딕셔너리 행을 같은 모양으로 바꾼다."""
+-    data = {name: row[name] for name in ("sku", "name", "unit", "pack_size", "reorder_point", "reorder_qty", "supplier_id", "unit_cost", "archived")}
+-    if stock is not None:
+-        data["stock"] = stock
+-    return data
+-
+-
+ def movement(movement):
+     return {
+         "id": movement.id,
+diff --git a/gogan/cli/commands_items.py b/gogan/cli/commands_items.py
+index e36960a..8644e41 100644
+--- a/gogan/cli/commands_items.py
++++ b/gogan/cli/commands_items.py
+@@ -5,7 +5,6 @@ from gogan.cli import formatting
+ from gogan.domain.errors import NotFound, ValidationError
+ from gogan.domain.models import Item, Supplier
+ from gogan.domain.sku import validate_sku
+-from gogan.storage import legacy_store
+ from gogan.storage.db import transaction
+ from gogan.storage.items_repo import ItemsRepo
+ from gogan.storage.movements_repo import MovementsRepo
+@@ -102,21 +101,21 @@ def list_items(conn, args, config):
+ 
+ 
+ def show_item(conn, args, config):
+-    item = legacy_store.fetch_item(conn, args.sku)
++    item = ItemsRepo(conn).find(args.sku)
+     if item is None:
+         raise NotFound(f"없는 품목이다: {args.sku}")
+-    stock = legacy_store.stock_of(conn, args.sku)
+-    supplier = legacy_store.supplier_name(conn, item["supplier_id"])
+-    last = MovementsRepo(conn).last_moved_at(item["sku"])
+-    print(f"SKU        {item['sku']}")
+-    print(f"이름       {item['name']}")
+-    print(f"단위       {item['unit']} (박스 입수 {item['pack_size']})")
++    stock = MovementsRepo(conn).stock_of(item.sku)
++    supplier = SuppliersRepo(conn).names().get(item.supplier_id, "")
++    last = MovementsRepo(conn).last_moved_at(item.sku)
++    print(f"SKU        {item.sku}")
++    print(f"이름       {item.name}")
++    print(f"단위       {item.unit} (박스 입수 {item.pack_size})")
+     print(f"재고       {formatting.qty(stock)}")
+-    print(f"재주문점   {formatting.qty(item['reorder_point'])} (발주 수량 {formatting.qty(item['reorder_qty'])})")
++    print(f"재주문점   {formatting.qty(item.reorder_point)} (발주 수량 {formatting.qty(item.reorder_qty)})")
+     print(f"공급처     {supplier or '-'}")
+-    print(f"단가       {formatting.won(item['unit_cost'])}")
++    print(f"단가       {formatting.won(item.unit_cost)}")
+     print(f"마지막 입출고  {timeutil.format_local(last) if last else '-'}")
+-    if item["archived"]:
++    if item.archived:
+         print("보관한 품목이다")
+ 
+ 
+diff --git a/gogan/jobs/reorder_job.py b/gogan/jobs/reorder_job.py
+index 5aa35ee..6fac79a 100644
+--- a/gogan/jobs/reorder_job.py
++++ b/gogan/jobs/reorder_job.py
+@@ -1,8 +1,10 @@
+ """발주 제안 작업. 재주문점 이하로 내려간 품목을 찾아 제안하고, 시키면 공급처별 발주서까지 만든다."""
+ from gogan.domain import reorder
+ from gogan.services import purchasing
+-from gogan.storage import legacy_store
++from gogan.storage.items_repo import ItemsRepo
++from gogan.storage.movements_repo import MovementsRepo
+ from gogan.storage.orders_repo import OrdersRepo
++from gogan.storage.suppliers_repo import SuppliersRepo
+ from gogan.util import log
+ 
+ logger = log.get("jobs.reorder")
+@@ -10,10 +12,13 @@ logger = log.get("jobs.reorder")
+ 
+ def suggestions(conn):
+     """지금 발주가 필요한 품목의 제안. SKU순이다."""
+-    stock = legacy_store.stock_table(conn)
++    stock = MovementsRepo(conn).stock_all()
++    names = SuppliersRepo(conn).names()
+     found = []
+-    for item in legacy_store.fetch_items(conn):
+-        suggestion = reorder.suggest(item, stock[item["sku"]], legacy_store.supplier_name(conn, item["supplier_id"]))
++    for item in ItemsRepo(conn).list():
++        if item.sku not in stock:
++            continue
++        suggestion = reorder.suggest(item.as_dict(), stock[item.sku], names.get(item.supplier_id, ""))
+         if suggestion is not None:
+             found.append(suggestion)
+     return found
+diff --git a/gogan/services/exporter.py b/gogan/services/exporter.py
+index 5ffe574..7bb45fe 100644
+--- a/gogan/services/exporter.py
++++ b/gogan/services/exporter.py
+@@ -1,5 +1,5 @@
+ """CSV 내보내기."""
+-from gogan.storage import legacy_store
++from gogan.storage.items_repo import ItemsRepo
+ from gogan.storage.movements_repo import MovementsRepo
+ from gogan.util import csvutil, timeutil
+ 
+@@ -11,12 +11,13 @@ LATEST = "9999-12-31T23:59:59Z"
+ 
+ def item_rows(conn):
+     """내보낼 품목 행. 쓰고 있는 품목만, SKU순이다."""
+-    stock = legacy_store.stock_table(conn)
++    stock = MovementsRepo(conn).stock_all()
+     rows = []
+-    for item in legacy_store.fetch_items(conn):
+-        row = {name: item[name] for name in ITEM_HEADERS if name in item}
+-        row["supplier_id"] = "" if item["supplier_id"] is None else item["supplier_id"]
+-        row["stock"] = stock.get(item["sku"], 0)
++    for item in ItemsRepo(conn).list():
++        fields = item.as_dict()
++        row = {name: fields[name] for name in ITEM_HEADERS if name in fields}
++        row["supplier_id"] = "" if item.supplier_id is None else item.supplier_id
++        row["stock"] = stock.get(item.sku, 0)
+         rows.append(row)
+     return rows
+ 
+diff --git a/gogan/services/importer.py b/gogan/services/importer.py
+index bb84b83..d7f29f9 100644
+--- a/gogan/services/importer.py
++++ b/gogan/services/importer.py
+@@ -7,9 +7,9 @@ from dataclasses import dataclass, field
+ 
+ from gogan.domain import quantity
+ from gogan.domain.errors import GoganError
+-from gogan.domain.models import Movement, Supplier
+-from gogan.storage import legacy_store
++from gogan.domain.models import Item, Movement, Supplier
+ from gogan.storage.db import transaction
++from gogan.storage.items_repo import ItemsRepo
+ from gogan.storage.movements_repo import MovementsRepo
+ from gogan.storage.suppliers_repo import SuppliersRepo
+ from gogan.util import csvutil, timeutil
+@@ -42,6 +42,7 @@ def import_items(conn, path):
+     rows = csvutil.read_rows(path, required=("sku", "name"))
+     result = ImportResult()
+     suppliers = SuppliersRepo(conn)
++    items = ItemsRepo(conn)
+     with transaction(conn):
+         for row in rows:
+             sku = row["sku"].strip().upper()
+@@ -64,10 +65,12 @@ def import_items(conn, path):
+             if row.get("supplier"):
+                 supplier = suppliers.find_by_name(row["supplier"]) or suppliers.add(Supplier(name=row["supplier"]))
+                 data["supplier_id"] = supplier.id
+-            if legacy_store.save_item(conn, data):
+-                result.created += 1
+-            else:
++            if items.exists(sku):
++                items.update(sku, **{name: value for name, value in data.items() if name != "sku"})
+                 result.updated += 1
++            else:
++                items.add(Item(**data))
++                result.created += 1
+     return result
+ 
+ 
+@@ -92,7 +95,8 @@ def import_movements(conn, path):
+ 
+ 
+ def _movement_from_row(conn, row):
+-    item = legacy_store.fetch_item(conn, row["sku"])
++    found = ItemsRepo(conn).find(row["sku"].strip().upper())
++    item = found.as_dict() if found else None
+     if item is None:
+         raise ValueError(f"없는 품목이다: {row['sku']}")
+     kind = row["kind"].lower()
+@@ -104,7 +108,7 @@ def _movement_from_row(conn, row):
+         raise ValueError(f"수량은 0보다 커야 한다: {row['qty']}")
+     if kind == "adjust" and qty == 0:
+         raise ValueError("조정 수량이 0이다")
+-    stock = legacy_store.stock_of(conn, item["sku"])
++    stock = MovementsRepo(conn).stock_of(item["sku"])
+     if kind == "out" and qty > stock:
+         raise ValueError(f"재고가 모자란다: {item['sku']} (요청 {qty}, 재고 {stock})")
+     if kind == "adjust" and stock + qty < 0:
+@@ -155,9 +159,10 @@ def _order_movements(conn, order_no, lines):
+     """주문 하나가 만드는 출고 기록들. 같은 품목은 합친다."""
+     wanted, stamp = {}, ""
+     for line in lines:
+-        item = legacy_store.fetch_item(conn, line["sku"])
+-        if item is None:
++        found = ItemsRepo(conn).find(line["sku"])
++        if found is None:
+             raise ValueError(f"주문 {order_no}: 없는 품목이다: {line['sku']}")
++        item = found.as_dict()
+         if item["archived"]:
+             raise ValueError(f"주문 {order_no}: 보관한 품목이다: {item['sku']}")
+         qty, unit = quantity.parse_quantity(line["qty"], default_unit=item["unit"])
+@@ -167,7 +172,7 @@ def _order_movements(conn, order_no, lines):
+         wanted[item["sku"]] = wanted.get(item["sku"], 0) + qty
+         stamp = stamp or line.get("at", "")
+     for sku, qty in wanted.items():
+-        stock = legacy_store.stock_of(conn, sku)
++        stock = MovementsRepo(conn).stock_of(sku)
+         if qty > stock:
+             raise ValueError(f"주문 {order_no}: 재고가 모자란다: {sku} (요청 {qty}, 재고 {stock})")
+     occurred = timeutil.to_storage(timeutil.parse_local(stamp) if stamp else timeutil.now())
+diff --git a/gogan/services/reports.py b/gogan/services/reports.py
+index 2a10617..5dd5465 100644
+--- a/gogan/services/reports.py
++++ b/gogan/services/reports.py
+@@ -1,6 +1,5 @@
+ """리포트. 입출고 기록을 기간별로 모은다."""
+ from gogan.domain import money
+-from gogan.storage import legacy_store
+ from gogan.storage.items_repo import ItemsRepo
+ from gogan.storage.movements_repo import MovementsRepo
+ from gogan.util import timeutil
+@@ -58,12 +57,13 @@ def totals(rows):
+ def stock_value(conn):
+     """지금 재고의 금액. (품목별 줄, 합계)."""
+     lines, total = [], 0
+-    for sku, qty in legacy_store.stock_table(conn).items():
++    items = ItemsRepo(conn)
++    for sku, qty in MovementsRepo(conn).stock_all().items():
+         if qty <= 0:
+             continue
+-        item = legacy_store.fetch_item(conn, sku)
+-        amount = money.line_amount(qty, item["unit_cost"])
+-        lines.append({"sku": sku, "name": item["name"], "qty": qty, "unit_cost": item["unit_cost"], "amount": amount})
++        item = items.get(sku)
++        amount = money.line_amount(qty, item.unit_cost)
++        lines.append({"sku": sku, "name": item.name, "qty": qty, "unit_cost": item.unit_cost, "amount": amount})
+         total += amount
+     return lines, total
+ 
+diff --git a/gogan/storage/legacy_store.py b/gogan/storage/legacy_store.py
+deleted file mode 100644
+index 12d87d8..0000000
+--- a/gogan/storage/legacy_store.py
++++ /dev/null
+@@ -1,81 +0,0 @@
+-"""0.4까지 쓰던 저장 함수들. 행을 딕셔너리로 주고받는다.
+-
+-새 코드는 items_repo, movements_repo, suppliers_repo를 쓴다. 이 모듈은 0.8에서 지운다.
+-아직 부르는 곳이 남아 있어서 두고 있다.
+-"""
+-from gogan.util import timeutil
+-
+-ITEM_COLUMNS = ("sku", "name", "unit", "pack_size", "reorder_point", "reorder_qty", "supplier_id", "unit_cost")
+-DEFAULTS = {"unit": "EA", "pack_size": 1, "reorder_point": 0, "reorder_qty": 0, "supplier_id": None, "unit_cost": 0}
+-
+-
+-def _key(sku):
+-    return str(sku or "").strip().upper()
+-
+-
+-def _row(row):
+-    data = {name: row[name] for name in ITEM_COLUMNS}
+-    data["archived"] = bool(row["archived"])
+-    data["updated_at"] = row["updated_at"]
+-    return data
+-
+-
+-def fetch_item(conn, sku):
+-    """품목 하나를 딕셔너리로 돌려준다. 없으면 None이다."""
+-    row = conn.execute("SELECT * FROM items WHERE sku = ?", (_key(sku),)).fetchone()
+-    return _row(row) if row else None
+-
+-
+-def fetch_items(conn):
+-    """품목 목록을 딕셔너리로 돌려준다."""
+-    rows = conn.execute("SELECT * FROM items WHERE archived = 0 ORDER BY sku")
+-    return [_row(row) for row in rows]
+-
+-
+-def save_item(conn, data):
+-    """품목을 저장한다. 새로 넣었으면 True를 돌려준다."""
+-    sku = _key(data.get("sku"))
+-    stamp = timeutil.to_storage(timeutil.now())
+-    existing = conn.execute("SELECT 1 FROM items WHERE sku = ?", (sku,)).fetchone()
+-    if existing is None:
+-        values = {**DEFAULTS, **{name: data[name] for name in ITEM_COLUMNS if name in data and data[name] is not None}}
+-        conn.execute(
+-            "INSERT INTO items (sku, name, unit, pack_size, reorder_point, reorder_qty, supplier_id, unit_cost, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+-            (sku, values["name"], values["unit"], values["pack_size"], values["reorder_point"], values["reorder_qty"], values["supplier_id"], values["unit_cost"], stamp, stamp),
+-        )
+-        return True
+-    changes = {name: data[name] for name in ITEM_COLUMNS[1:] if name in data and data[name] is not None}
+-    if changes:
+-        assignments = ", ".join(f"{name} = ?" for name in changes)
+-        conn.execute(f"UPDATE items SET {assignments}, updated_at = ? WHERE sku = ?", (*changes.values(), stamp, sku))
+-    return False
+-
+-
+-def stock_of(conn, sku):
+-    """품목 하나의 재고."""
+-    row = conn.execute(
+-        "SELECT COALESCE(SUM(CASE kind WHEN 'out' THEN -qty ELSE qty END), 0) FROM movements WHERE sku = ?",
+-        (_key(sku),),
+-    ).fetchone()
+-    return row[0]
+-
+-
+-def stock_table(conn):
+-    """재고를 {sku: 수량}으로 돌려준다."""
+-    rows = conn.execute(
+-        """
+-        SELECT i.sku AS sku, COALESCE(SUM(CASE m.kind WHEN 'out' THEN -m.qty ELSE m.qty END), 0) AS qty
+-        FROM items i LEFT JOIN movements m ON m.sku = i.sku
+-        WHERE i.archived = 0
+-        GROUP BY i.sku ORDER BY i.sku
+-        """
+-    )
+-    return {row["sku"]: row["qty"] for row in rows}
+-
+-
+-def supplier_name(conn, supplier_id):
+-    """공급처 이름."""
+-    if supplier_id is None:
+-        return ""
+-    row = conn.execute("SELECT name FROM suppliers WHERE id = ?", (supplier_id,)).fetchone()
+-    return row[0] if row else ""
+diff --git a/tests/test_legacy_store.py b/tests/test_legacy_store.py
+deleted file mode 100644
+index 7100276..0000000
+--- a/tests/test_legacy_store.py
++++ /dev/null
+@@ -1,54 +0,0 @@
+-import unittest
+-
+-from gogan.services import receiving, shipping
+-from gogan.storage import legacy_store
+-from gogan.storage.items_repo import ItemsRepo
+-from tests.helpers import add_item, add_supplier, memory_db
+-
+-
+-class LegacyStoreTest(unittest.TestCase):
+-    def setUp(self):
+-        self.conn = memory_db()
+-
+-    def tearDown(self):
+-        self.conn.close()
+-
+-    def test_save_inserts_then_updates(self):
+-        self.assertTrue(legacy_store.save_item(self.conn, {"sku": "a-1", "name": "녹차", "pack_size": 12}))
+-        self.assertFalse(legacy_store.save_item(self.conn, {"sku": "A-1", "name": "유기농 녹차"}))
+-        item = legacy_store.fetch_item(self.conn, "A-1")
+-        self.assertEqual((item["name"], item["pack_size"], item["unit"]), ("유기농 녹차", 12, "EA"))
+-
+-    def test_fetch_item_missing(self):
+-        self.assertIsNone(legacy_store.fetch_item(self.conn, "NOPE"))
+-
+-    def test_fetch_items(self):
+-        add_item(self.conn, "B-1", "커피")
+-        add_item(self.conn, "A-1", "녹차")
+-        self.assertEqual([row["sku"] for row in legacy_store.fetch_items(self.conn)], ["A-1", "B-1"])
+-
+-    def test_stock_of(self):
+-        add_item(self.conn, "A-1")
+-        receiving.receive(self.conn, "A-1", 10)
+-        shipping.ship(self.conn, "A-1", 4)
+-        self.assertEqual(legacy_store.stock_of(self.conn, "A-1"), 6)
+-
+-    def test_stock_table(self):
+-        add_item(self.conn, "A-1")
+-        add_item(self.conn, "B-1")
+-        receiving.receive(self.conn, "A-1", 10)
+-        self.assertEqual(legacy_store.stock_table(self.conn)["A-1"], 10)
+-
+-    def test_supplier_name(self):
+-        supplier = add_supplier(self.conn, "다원상회")
+-        self.assertEqual(legacy_store.supplier_name(self.conn, supplier.id), "다원상회")
+-        self.assertEqual(legacy_store.supplier_name(self.conn, None), "")
+-
+-    def test_archived_flag_is_read(self):
+-        add_item(self.conn, "A-1")
+-        ItemsRepo(self.conn).set_archived("A-1")
+-        self.assertTrue(legacy_store.fetch_item(self.conn, "A-1")["archived"])
+-
+-
+-if __name__ == "__main__":
+-    unittest.main()

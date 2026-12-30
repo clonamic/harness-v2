@@ -1,0 +1,38 @@
+{
+  "plugin": "clonamic-harness-common",
+  "modes": [
+    "session-start",
+    "prompt-submit",
+    "stop",
+    "question-card"
+  ],
+  "notice": {
+    "session-start": {
+      "injectSteps": [
+        {
+          "systemMessage": {
+            "systemMessage": "",
+            "metadata": {
+              "user_markdown": "{text}"
+            }
+          }
+        }
+      ]
+    },
+    "prompt-submit": {
+      "injectSteps": [
+        {
+          "systemMessage": {
+            "systemMessage": "",
+            "metadata": {
+              "user_markdown": "{text}"
+            }
+          }
+        }
+      ]
+    }
+  },
+  "input": {
+    "session": "conversationId"
+  }
+}

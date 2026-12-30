@@ -1,0 +1,19 @@
+{
+  "host": "opencode",
+  "context": {
+    "prompt-submit": {
+      "additionalContext": "{text}"
+    },
+    "after-edit": {
+      "additionalContext": "{text}"
+    }
+  },
+  "when": {
+    "after-edit": {
+      "agent_id": null
+    }
+  },
+  "inject-limit": {
+    "bytes": 10000
+  }
+}

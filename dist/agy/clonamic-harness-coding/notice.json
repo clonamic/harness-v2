@@ -1,0 +1,23 @@
+{
+  "plugin": "clonamic-harness-coding",
+  "modes": [
+    "prompt-submit"
+  ],
+  "notice": {
+    "prompt-submit": {
+      "injectSteps": [
+        {
+          "systemMessage": {
+            "systemMessage": "",
+            "metadata": {
+              "user_markdown": "{text}"
+            }
+          }
+        }
+      ]
+    }
+  },
+  "input": {
+    "session": "conversationId"
+  }
+}

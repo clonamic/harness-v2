@@ -1,0 +1,275 @@
+{
+  "agy": {
+    "models": {
+      "model-max": "gemini-4-carbon",
+      "model-high": "gemini-4-neon",
+      "model-std": "gemini-4-neon",
+      "model-lite": "gemini-helium"
+    },
+    "effort": {
+      "최고": "xhigh",
+      "높음": "high",
+      "보통": "medium",
+      "낮음": "low"
+    },
+    "effort-values": [
+      "low",
+      "medium",
+      "high",
+      "xhigh",
+      "max"
+    ],
+    "effort-patterns": [
+      {
+        "match": "carbon|claude-",
+        "efforts": [
+          "low",
+          "medium",
+          "high"
+        ]
+      },
+      {
+        "match": "neon|helium|hydrogen",
+        "efforts": [
+          "low",
+          "medium",
+          "high",
+          "xhigh"
+        ]
+      }
+    ],
+    "list-efforts": {
+      "command": [
+        "agy",
+        "models"
+      ],
+      "format": "suffix-lines"
+    },
+    "detect": {
+      "command": "agy"
+    },
+    "list-models": {
+      "command": [
+        "agy",
+        "models"
+      ],
+      "pattern": "^([a-z0-9._-]+?)(?:-(?:low|medium|high|xhigh|max|ultra))?\\t"
+    },
+    "subagent-accepts": [
+      "model",
+      "effort"
+    ]
+  },
+  "claude-code": {
+    "models": {
+      "model-max": "fable",
+      "model-high": "opus",
+      "model-std": "sonnet",
+      "model-lite": "haiku"
+    },
+    "effort": {
+      "최고": "xhigh",
+      "높음": "high",
+      "보통": "medium",
+      "낮음": "low"
+    },
+    "effort-values": [
+      "low",
+      "medium",
+      "high",
+      "xhigh",
+      "max"
+    ],
+    "detect": {
+      "command": "claude"
+    }
+  },
+  "codex": {
+    "models": {
+      "model-max": "gpt-6.3-astra",
+      "model-high": "gpt-6.2-sol",
+      "model-std": "gpt-6.1-terra",
+      "model-lite": "gpt-6-luna"
+    },
+    "effort": {
+      "최고": "xhigh",
+      "높음": "high",
+      "보통": "medium",
+      "낮음": "low"
+    },
+    "effort-values": [
+      "low",
+      "medium",
+      "high",
+      "xhigh",
+      "max",
+      "ultra"
+    ],
+    "effort-patterns": [
+      {
+        "match": "gpt-5\\.5",
+        "efforts": [
+          "low",
+          "medium",
+          "high",
+          "xhigh"
+        ]
+      },
+      {
+        "match": "luna",
+        "efforts": [
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max"
+        ]
+      }
+    ],
+    "list-efforts": {
+      "command": [
+        "codex",
+        "debug",
+        "models",
+        "--bundled"
+      ],
+      "format": "json-models"
+    },
+    "detect": {
+      "command": "codex"
+    },
+    "list-models": {
+      "command": [
+        "codex",
+        "debug",
+        "models",
+        "--bundled"
+      ],
+      "pattern": "\"slug\":\\s*\"([^\"]+)\""
+    },
+    "subagent-accepts": [
+      "model",
+      "effort"
+    ]
+  },
+  "grok-build": {
+    "models": {
+      "model-max": "grok-4.7",
+      "model-high": "grok-4.7",
+      "model-std": "grok-4.6",
+      "model-lite": "grok-4.5"
+    },
+    "effort": {
+      "최고": "xhigh",
+      "높음": "high",
+      "보통": "medium",
+      "낮음": "low"
+    },
+    "effort-values": [
+      "low",
+      "medium",
+      "high",
+      "xhigh"
+    ],
+    "detect": {
+      "command": "grok"
+    },
+    "list-models": {
+      "command": [
+        "grok",
+        "models"
+      ],
+      "pattern": "^\\s+[*-]\\s+(\\S+)"
+    },
+    "subagent-accepts": [
+      "model"
+    ]
+  },
+  "opencode": {
+    "models": {
+      "model-max": "google-ai-plan/gemini-4-carbon",
+      "model-high": "google-ai-plan/gemini-4-neon",
+      "model-std": "google-ai-plan/gemini-4-neon",
+      "model-lite": "google-ai-plan/gemini-helium"
+    },
+    "effort": {
+      "최고": "xhigh",
+      "높음": "high",
+      "보통": "medium",
+      "낮음": "low"
+    },
+    "effort-values": [
+      "low",
+      "medium",
+      "high",
+      "xhigh"
+    ],
+    "model-efforts": {
+      "google-ai-plan/gemini-4-carbon": [
+        "low",
+        "medium",
+        "high"
+      ],
+      "google-ai-plan/gemini-4-neon": [
+        "low",
+        "medium",
+        "high",
+        "xhigh"
+      ],
+      "google-ai-plan/gemini-helium": [
+        "low",
+        "medium",
+        "high",
+        "xhigh"
+      ],
+      "google-ai-plan/gemini-4-hydrogen": [
+        "low",
+        "medium",
+        "high",
+        "xhigh"
+      ]
+    },
+    "effort-patterns": [
+      {
+        "match": "carbon",
+        "efforts": [
+          "low",
+          "medium",
+          "high"
+        ]
+      },
+      {
+        "match": "neon|helium|hydrogen",
+        "efforts": [
+          "low",
+          "medium",
+          "high",
+          "xhigh"
+        ]
+      }
+    ],
+    "list-efforts": {
+      "command": [
+        "opencode",
+        "api",
+        "get",
+        "/api/model"
+      ],
+      "format": "json-variants"
+    },
+    "detect": {
+      "command": "opencode"
+    },
+    "list-models": {
+      "command": [
+        "opencode",
+        "models"
+      ],
+      "pattern": "^([A-Za-z0-9._-]+/[A-Za-z0-9._:/-]+)$"
+    },
+    "subagent-accepts": [
+      "model",
+      "effort"
+    ]
+  }
+}
